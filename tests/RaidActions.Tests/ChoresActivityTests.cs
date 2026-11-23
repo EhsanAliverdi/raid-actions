@@ -172,4 +172,27 @@ public class ChoresActivityTests
         Assert.Contains(host.Events, e => e.Kind == "reddot" && e.Text.Contains("later", StringComparison.Ordinal));
         Assert.False(chores.Full(ctx));
     }
+
+    [Fact]
+    public async Task Reward_screens_open_only_on_a_red_dot()
+    {
+        // 2026-11-24 (Ehsan): "there is no red dot in any of the rewards section and it wastes time checking them"; "whenever on the village and there
+        // is a red dot for any reward screen, event, tournament ... claim the reward".
+        var host = new FakeHost(Start) { Settings = new AutoplaySettings { Enabled = true, Chores = new ChoresSettings { Enabled = true, ClanCheckIn = false, MarketShards = false,
+            ArtifactUpgrades = false, Cleanup = new() { Enabled = false } } } };
+        var game = new Game();
+        var chores = new ChoresActivity(game);
+        var ctx = new PlayContext(host.Settings, new FakeArenaGame(() => host.UtcNow), host, false, host.Events.Add);
+        for (var i = 0; i < 8; i++) await chores.RunTurnAsync(ctx, CancellationToken.None);
+        Assert.DoesNotContain("pass", game.Calls);
+        Assert.DoesNotContain("pit", game.Calls);
+        Assert.DoesNotContain("free", game.Calls);
+
+        game.Dots.AddRange([("BattlePass_h", "Indicator_h"), ("Academy", "Indicator")]);
+        host.UtcNow += TimeSpan.FromMinutes(11);
+        for (var i = 0; i < 8; i++) await chores.RunTurnAsync(ctx, CancellationToken.None);
+        Assert.Contains("pass", game.Calls);
+        Assert.Contains("pit", game.Calls);
+        Assert.DoesNotContain("free", game.Calls);
+    }
 }

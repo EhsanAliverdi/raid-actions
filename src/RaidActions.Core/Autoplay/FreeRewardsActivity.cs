@@ -12,6 +12,9 @@ public interface IFreeRewardsGame
     /// game says a reward waits. How many tabs were claimed, and the quests read.
     /// </summary>
     Task<QuestPass> QuestPassAsync(bool claim, bool dryRun, CancellationToken ct, bool claimMissions = true);
+
+    /// <summary>Whether the village's Quests or Missions button has a red dot (a reward to claim); true when it cannot be told.</summary>
+    Task<bool> QuestDotAsync(CancellationToken ct) => Task.FromResult(true);
 }
 
 /// <summary>
@@ -85,6 +88,21 @@ public sealed class FreeRewardsActivity(IFreeRewardsGame game) : IActivity
                 }
             }
             catch (PlayStopException e) { ctx.Event(AreaId, "error", $"playtime gifts not collected (tried again at the next check): {e.Message}"); }
+        }
+        // A new bot's quest read is skipped when nothing would come of it (Ehsan 2026-11-24: "there is no red dot in any of the rewards section and it
+        // wastes time checking them"): no red dot on Quests or Missions (nothing to claim, nothing finished on another device) and the last read since
+        // the daily reset left no quest the bot can play.
+        if (ctx.QuestsStale && ctx.Utc < _questAt && ctx.Settings.Chores.RedDots && ctx.Host.LoadQuests() is { } last
+            && last.Utc >= ctx.Utc.Date && !last.Quests.Any(q => q.Playable))
+        {
+            bool dot;
+            try { dot = await game.QuestDotAsync(ct); }
+            catch (PlayStopException) { dot = true; }
+            if (!dot)
+            {
+                ctx.QuestsStale = false;
+                ctx.Event(AreaId, "info", "quests not opened: no red dot on Quests or Missions, and nothing playable was left at the last read today");
+            }
         }
         if ((s.Quests || ctx.Settings.Quests.Enabled) && (ctx.Utc >= _questAt || ctx.QuestsStale))
         {

@@ -45,6 +45,18 @@ public sealed partial class LivePlayGame : IFreeRewardsGame
         return got;
     }
 
+    public async Task<bool> QuestDotAsync(CancellationToken ct)
+    {
+        _nav.FitWindow();
+        var s = await Settled(ct);
+        if (!Input.NavigatingDriver.AtVillage(s)) await HomeAsync(Action("to the village"), ct);
+        var dots = (await Read(ct)).Play.RedDots ?? [];
+        var on = dots.Any(d => d.Button is "QuestButton" or "RecommendedQuestButton_h" || d.Path.Contains("/QuestButton/", StringComparison.Ordinal)
+            || d.Path.Contains("/RecommendedQuestButton_h/", StringComparison.Ordinal));
+        log($"autoplay: red dot on Quests or Missions: {(on ? "yes" : "no")}");
+        return on;
+    }
+
     public async Task<QuestPass> QuestPassAsync(bool claim, bool dryRun, CancellationToken ct, bool claimMissions = true)
     {
         var read = new Dictionary<(string, int, string), QuestRead>();

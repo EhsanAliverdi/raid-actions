@@ -153,16 +153,26 @@ public sealed class ChoresActivity(IChoresGame game) : IActivity
         if (s.AutoJoinClan && ctx.Utc >= _clanAt && Open(ctx, "clan")) return "clan";
         // The clan's day does not start at 00:00 UTC (Ehsan: "at the clan's reset"): looked at every 4 hours; the Members page's Check In says whether it is due.
         if (s.ClanCheckIn && ctx.Utc >= _checkInNext && Open(ctx, "checkin")) return "checkin";
-        if (s.InboxExpiringTokens && ctx.Utc >= _inboxAt && Open(ctx, "inbox")) return "inbox";
-        if (s.PassRewards && ctx.Utc >= _passAt && Open(ctx, "pass")) return "pass";
-        if (s.SparringPit && ctx.Utc >= _pitAt && Open(ctx, "pit")) return "pit";
-        if (s.FreeItems && ctx.Utc >= _freeAt && Open(ctx, "free")) return "free";
+        // Reward screens only on a red dot (Ehsan 2026-11-24: "whenever on the village and there is a red dot for any reward screen, event,
+        // tournament ... claim the reward"; "there is no red dot in any of the rewards section and it wastes time checking them"): with the red-dot
+        // round on, the inbox, the passes/events/tournaments, the Sparring Pit and the free items run only when a dot brought them; the inbox keeps a
+        // 12-hour fallback for items in their last day.
+        if (s.InboxExpiringTokens && ctx.Utc >= _inboxAt && Open(ctx, "inbox") && DotOrFallback(ctx, "inbox", TimeSpan.FromHours(12))) return "inbox";
+        if (s.PassRewards && ctx.Utc >= _passAt && Open(ctx, "pass") && DotOrFallback(ctx, "pass", null)) return "pass";
+        if (s.SparringPit && ctx.Utc >= _pitAt && Open(ctx, "pit") && DotOrFallback(ctx, "pit", null)) return "pit";
+        if (s.FreeItems && ctx.Utc >= _freeAt && Open(ctx, "free") && DotOrFallback(ctx, "free", null)) return "free";
         if (s.MarketShards && ctx.Utc >= _marketAt && Open(ctx, "market")) return "market";
         if (s.ArtifactUpgrades && ctx.Utc >= _upgradeAt && Open(ctx, "advised")) return "advised";
         // Clan vs Clan rewards (Ehsan 2026-11-19: "there are Clan vs Clan rewards you can collect"): looked at every 6 hours, after the other jobs.
         if (ctx.Utc >= _cvcAt && Open(ctx, "cvc")) return "cvc";
         return null;
     }
+
+    /// <summary>A reward job runs when the red-dot round is off, when a dot brought it, or (with a fallback) when it has not run for that long.</summary>
+    /// <remarks>Only the inbox has a fallback; its last run is read from its saved timer (set to the run + its interval), so it holds across bots.</remarks>
+    private bool DotOrFallback(PlayContext ctx, string job, TimeSpan? fallback) =>
+        !ctx.Settings.Chores.RedDots || _brought.Contains(job)
+        || fallback is { } f && (_inboxAt == DateTime.MinValue || ctx.Utc - _inboxAt + TimeSpan.FromMinutes(Math.Max(30, ctx.Settings.Chores.InboxEveryMinutes)) >= f);
 
     private sealed record Saved(DateTime Market, DateTime Upgrade, DateTime Free, DateTime Inbox, DateTime Pass, DateTime Pit, Dictionary<string, DateTime> Paused, DateTime Clan = default,
         DateOnly? CheckIn = null, DateOnly? Cleanup = null);
@@ -249,7 +259,7 @@ public sealed class ChoresActivity(IChoresGame game) : IActivity
                 }
                 case "dots":
                 {
-                    _dotsAt = ctx.Utc + TimeSpan.FromMinutes(20);
+                    _dotsAt = ctx.Utc + TimeSpan.FromMinutes(10);   // 2026-11-24: every 10 minutes (reward screens now open only on a dot)
                     var dots = await game.VillageRedDotsAsync(ct);
                     var acted = new List<string>();
                     foreach (var (button, dot) in dots)

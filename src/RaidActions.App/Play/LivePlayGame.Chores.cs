@@ -363,13 +363,21 @@ public sealed partial class LivePlayGame : IChoresGame
         _nav.FitWindow();
         var (s0, _, _) = await Read(ct);
         if (Top(s0) != PlayTargets.VillageHudView) await ToVillage(ct);
+        var opened = false;
         if (await TapBuilding("guardian", ct))
         {
             var until = DateTime.UtcNow + TimeSpan.FromSeconds(10);
             while (DateTime.UtcNow < until && Top(await ReadState(ct)) != "AcademyDialog") await Task.Delay(500, ct);
-            if (Top(await ReadState(ct)) != "AcademyDialog") throw new PlayStopException("A tap on the Guardian Ring's label opened nothing.");
+            opened = Top(await ReadState(ct)) == "AcademyDialog";
+            // 2026-11-24 (BlackLord65, Ehsan: "there is a red dot on the Guardian Ring and it doesn't check it"): the tap above the label opened nothing;
+            // the view is set back to the village and the building's fixed spot is tried before giving up.
+            if (!opened)
+            {
+                log("autoplay: a tap on the Guardian Ring's label opened nothing: trying the building's fixed spot");
+                if (Top(await ReadState(ct)) != PlayTargets.VillageHudView) await ToVillage(ct);
+            }
         }
-        else await Click("village-academy", null, (s2, _) => Top(s2) == "AcademyDialog", "the Guardian Ring opens", ct, within: TimeSpan.FromSeconds(10));
+        if (!opened) await Click("village-academy", null, (s2, _) => Top(s2) == "AcademyDialog", "the Guardian Ring opens", ct, within: TimeSpan.FromSeconds(10));
         await Pause(1500, ct);
         // "Level Ready" (the Guardian Ring's red dot; Ehsan 2026-11-17: "you need to click that whenever the champion reaches the top level"): its Level Up,
         // as many times as the game offers it.

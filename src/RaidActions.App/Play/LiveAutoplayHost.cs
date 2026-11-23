@@ -272,6 +272,8 @@ public sealed class LiveAutoplayHost(string dir, Action<string> print, bool watc
 
     public void SaveQuests(QuestSnapshot snapshot) => snapshot.Save(dir);
 
+    public QuestSnapshot? LoadQuests() => QuestSnapshot.Load(dir);
+
     public void SaveQuestBoard(QuestBoard board) => board.Save(dir);
 
     private (DateOnly Day, IReadOnlySet<string> Closed)? _schedule;

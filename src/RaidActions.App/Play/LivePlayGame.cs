@@ -302,7 +302,10 @@ public sealed partial class LivePlayGame(LiveGame game, UnityUi ui, string folde
     /// <param name="key">The team's own key on the page (Ehsan 2026-11-13: Doom Tower's floors per difficulty, "doom-tower:Hard:floors"); its choice
     /// first, else the area's. The team shown is noted under both.</param>
     /// <param name="contentArea">The Content teams fight the bot's pick is built for; the area's when null.</param>
-    private async Task<bool> ApplyDefaultTeam(string area, string teamView, CancellationToken ct, string? stage = null, string? key = null, string? contentArea = null)
+    /// <param name="simulated">The simulator's team for this stage, already geared up for it (Doom Tower bosses; 2026-11-23 13:49, BlackLord65: floor 40's
+    /// simulated team was geared, then another team from the tries list fought and lost): the team that fights, also after a loss.</param>
+    private async Task<bool> ApplyDefaultTeam(string area, string teamView, CancellationToken ct, string? stage = null, string? key = null, string? contentArea = null,
+        IReadOnlyList<int>? simulated = null)
     {
         _trying = null;
         var teams = (key is null ? null : TeamsOf(key)) ?? TeamsOf(area);
@@ -327,7 +330,9 @@ public sealed partial class LivePlayGame(LiveGame game, UnityUi ui, string folde
                 await Back(teamView, ct);
                 return false;
             }
-            if (TeamTries.Pick(variants, tried) is not { } choice)
+            // The simulated team again after a loss too (a boss floor takes its key only for a win: three tries of a 60% team win 94%); the three losses a
+            // day above still stop it.
+            if ((simulated is { Count: > 0 } ? simulated.ToList() : TeamTries.Pick(variants, tried)) is not { } choice)
             {
                 log($"autoplay: {area}: every team tried at {stage} lost: waiting");
                 await Back(teamView, ct);

@@ -259,12 +259,13 @@ public sealed partial class LivePlayGame : IDoomTowerGame
         var current = raw > 0 && openFloor > 0 ? raw / 10_000 * 10_000 + (hard ? 2 : 1) * 1000 + openFloor : 0;
         var floorBoss = openFloor % 10 == 0 && current > 0 ? RaidExtractor.GdTowerBoss.Load(Path.Combine(extractorRoot, "output", "gamedata")).GetValueOrDefault(current)?.Boss : null;
         log($"autoplay: Doom Tower {tower}: floor {openFloor} open{(floorBoss is null ? "" : $": {floorBoss}")}");
+        // A boss floor: the simulator's team, geared up for it, is the team that fights it (2026-11-23 13:49: another team fought and lost).
+        List<int>? simulatedTeam = null;
         if (floorBoss is not null)
         {
             var bossChoice = TeamsOf($"doom-tower:{tower}:boss:{floorBoss}") ?? TeamsOf($"doom-tower:{tower}:bosses") ?? TeamsOf("doom-tower");
             // Simulate, don't guess (Ehsan 2026-11-19: "the team you suggest must be able to pass ... try the next level only above 50%"): the best team
             // the simulator finds for this boss, simulated with the gear the bot will put on it; at 50% or less the floor is not tried.
-            List<int>? nextTry;
             {
                 var (sd, sgd, sr, sl) = await Account(ct);
                 log($"autoplay: STEP Doom Tower {tower} floor {openFloor} ({floorBoss}): simulating teams for stage {current}");
@@ -277,9 +278,9 @@ public sealed partial class LivePlayGame : IDoomTowerGame
                 SecondOpinion(DoomTowerActivity.AreaId, current, pick.Ids, plan, rate, sd, sgd);
                 if (!RaidExtractor.Battle.StageTeam.ShouldPush(rate))
                     return new BattleOutcome(BattleResult.NotStarted, $"floor {openFloor} ({floorBoss}): best team {string.Join(", ", pick.Names)} wins {rate:P0} in simulation (needs over 50%): not tried");
-                nextTry = pick.Ids;
+                simulatedTeam = pick.Ids;
             }
-            if ((await PrepareTeam($"Doom Tower {tower} {floorBoss}", "doom-tower", TowerContent(floorBoss), 5, bossChoice?.Default, dryRun, ct, team: nextTry)).Length > 0)
+            if ((await PrepareTeam($"Doom Tower {tower} {floorBoss}", "doom-tower", TowerContent(floorBoss), 5, bossChoice?.Default, dryRun, ct, team: simulatedTeam)).Length > 0)
             {
                 await OpenDoomTower(ct);
                 await SelectTowerDifficulty(tower, ct);
@@ -340,7 +341,7 @@ public sealed partial class LivePlayGame : IDoomTowerGame
                 log($"autoplay: the {tower} floor {openFloor} opened at ({at.X:0},{at.Y:0}) (stage {stage?.ToString() ?? "not read"})");
                 // A plain floor: the game's own auto-climb plays it and the floors after it in the background (Ehsan 2026-11-23); a boss floor: one battle,
                 // its team simulated and prepared above.
-                return await PlayTowerTeam(floorBoss is null ? $"{tower} floor {openFloor}" : $"{tower} boss floor {openFloor}", started, dryRun, ct, floorBoss, autoClimb: floorBoss is null);
+                return await PlayTowerTeam(floorBoss is null ? $"{tower} floor {openFloor}" : $"{tower} boss floor {openFloor}", started, dryRun, ct, floorBoss, autoClimb: floorBoss is null, simulated: simulatedTeam);
             }
         }
         try { await SelectTowerDifficulty("Normal", ct); }
@@ -351,9 +352,11 @@ public sealed partial class LivePlayGame : IDoomTowerGame
     /// <summary>From the stage's team screen to the result.</summary>
     private const string AutoClimbStarted = DoomTowerActivity.AutoClimbStarted;
 
+
     /// <param name="autoClimb">A floor climb: the team screen's auto-climb on, and after Start the game climbs in the background (the screen goes back to the
     /// tower's map); else the auto-climb off and one battle played to its result.</param>
-    private async Task<BattleOutcome> PlayTowerTeam(string name, DateTime started, bool dryRun, CancellationToken ct, string? boss = null, bool autoClimb = false)
+    private async Task<BattleOutcome> PlayTowerTeam(string name, DateTime started, bool dryRun, CancellationToken ct, string? boss = null, bool autoClimb = false,
+        IReadOnlyList<int>? simulated = null)
     {
         await Pause(800, ct);
         var after = await Settled(ct);
@@ -370,7 +373,7 @@ public sealed partial class LivePlayGame : IDoomTowerGame
         // A boss's own team first (Ehsan 2026-11-13: "a team for each boss"), else the difficulty's bosses team, else the tower's.
         if (boss is not null && TeamsOf($"doom-tower:{difficulty}:boss:{boss}") is not null) towerKey = $"doom-tower:{difficulty}:boss:{boss}";
         var bossArea = boss is null ? "dt-floors" : "dt-" + new string([.. boss.ToLowerInvariant().Where(char.IsLetter)]).Replace("celestial", "", StringComparison.Ordinal);
-        if (!await ApplyDefaultTeam("doom-tower", teamView, ct, name, key: towerKey, contentArea: bossArea)) return new BattleOutcome(BattleResult.NotStarted, "the Teams card's team was refused here (or every team tried lost here)");
+        if (!await ApplyDefaultTeam("doom-tower", teamView, ct, name, key: towerKey, contentArea: bossArea, simulated: simulated)) return new BattleOutcome(BattleResult.NotStarted, "the Teams card's team was refused here (or every team tried lost here)");
         if (((await Read(ct)).Play.TeamIds ?? []).Count == 0)
         {
             await Back(teamView, ct);

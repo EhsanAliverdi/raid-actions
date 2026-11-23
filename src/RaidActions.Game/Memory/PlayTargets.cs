@@ -318,7 +318,7 @@ public static partial class PlayTargets
         "mode-clan", "clan-quickjoin", "clan-demonlord", "clan-hydra", "clan-chimera", "clan-difficulty", "clan-battle", "clan-collect", "clan-continue", "clan-chests", "clan-score", "clan-chest", "live-open", "live-find", "live-register", "live-reward", "resource-add", "refill-use", "live-state", "live-phase", "live-slot", "live-confirm",
         "mode-dt", "dt-stage", "dt-final-boss", "live-badge", "pass-card", "menu-open", "menu-item", "reward-claim", "reward-tab", "event-card", "event-claimall", "event-close", "challenge-confirm", "wizard-next", "wizard-arrow", "mastery-tab", "mastery-open", "mastery-node", "mastery-learn", "mastery-getmax", "mastery-buy", "mastery-unlock", "village-academy", "pit-slot", "pit-hero", "pit-confirm", "dt-difficulty", "dt-difficulty-item", "battle-pause", "battle-giveup", "battle-giveup-yes", "village-market", "village-gems", "village-shop", "shop-free", "shop-gift", "shop-claim", "shop-section", "shop-subtab", "village-pass", "village-challenges", "village-clan", "clan-tab", "clan-checkin", "pass-tab", "challenge-tab", "pass-claim", "market-item", "market-get", "tavern-level-tab", "tavern-hero", "tavern-deselect", "tavern-levelup",
         "village-referral", "referral-getlink", "village-cvc", "cvc-tab", "cvc-claim", "cvc-reward", "cvc-status", "loyalty-claim",
-        "village-gifts", "gifts-status", "gift-prize", "village-quests", "quest-tab", "quest-claim-all", "quest-claim", "village-missions", "mission-item",
+        "village-gifts", "gifts-status", "battle-info", "gift-prize", "village-quests", "quest-tab", "quest-claim-all", "quest-claim", "village-missions", "mission-item",
         "arena-tag", "tag-opponent", "tag-refresh", "arena-defence-slot", "defence-save", "noaura-confirm", "tag-tab", "pit-levelup", "brew-open", "brew-grade", "brew-item", "brew-hero", "brew-upgrade", "brew-close", "ascend-tab", "ascend-max", "ascend-go", "bg-result", "bg-running", "autoclimb-checkbox",
     };
 
@@ -1140,6 +1140,14 @@ public static partial class PlayTargets
                     var (speedButton, speedWhy) = Named(i, SpeedName(), null);
                     targets.Add(Make("battle-speed", "battle: Speed", n, speedButton, $"speed {speedText ?? "?"} ({speedInt?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "?"})"
                         + (speedWhy is null ? "" : "; " + speedWhy)));
+                    // The battle in progress (2026-11-24, Ehsan: "we are not handling infinite loops when the enemy and our team can not eliminate each
+                    // other"): _startedBattleCount counts the battles of a run (Super Raid / auto repeat), so each battle gets its own time limit; the
+                    // long boss fights (Clan Boss, Hydra, Chimera) are marked and never skipped. Note "count N boss B".
+                    var started = Try(() => IntValue(g, g.Ref(c.Address, BattleHud, "_startedBattleCount")), null, notes, "BattleHUDContext._startedBattleCount");
+                    var longBoss = Try(() => BoolValue(g, g.Ref(c.Address, BattleHud, "_isDemonLordBattle")), null, notes, "BattleHUDContext._isDemonLordBattle") == true
+                        || Try(() => BoolValue(g, g.Ref(c.Address, BattleHud, "_isHydraBattle")), null, notes, "BattleHUDContext._isHydraBattle") == true
+                        || Try(() => BoolValue(g, g.Ref(c.Address, BattleHud, "_isChimeraBattle")), null, notes, "BattleHUDContext._isChimeraBattle") == true;
+                    targets.Add(Make("battle-info", "battle: in progress", n, null, $"count {started?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "?"} boss {(longBoss ? 1 : 0)}"));
                     break;
                 }
                 case ArenaResult:

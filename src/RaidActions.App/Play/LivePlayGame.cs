@@ -793,6 +793,9 @@ public sealed partial class LivePlayGame(LiveGame game, UnityUi ui, string folde
         throw new PlayStopException($"Opponent {userId} not reachable by scrolling.");
     }
 
+    /// <summary>A battle (other than an arena round or a long boss fight) that runs this long has stalled: skipped. Dungeon runs took 9-10 minutes at x1.</summary>
+    private static readonly TimeSpan StallMinutes = TimeSpan.FromMinutes(15);
+
     /// <summary>Waits for the battle to end (no input but the Auto button, once, when auto is off); the result screen's read, if any.</summary>
     private async Task<PlayScan?> WaitBattle(CancellationToken ct, string resultView = PlayTargets.ArenaResultView)
     {
@@ -806,6 +809,13 @@ public sealed partial class LivePlayGame(LiveGame game, UnityUi ui, string folde
         // between tries, the battle never stopped for it.
         var autoCheckAt = DateTime.MinValue;
         var speedTries = 0;
+        // Any other battle that never ends (2026-11-24, Ehsan: "we are not handling infinite loops in the game when the enemy and our team have similar
+        // power and can not eliminate each other"): each battle of a run (Super Raid counts them) gets StallMinutes; the long boss fights (Clan Boss,
+        // Hydra, Chimera) are left alone. The skip is a defeat; the run goes on with the next battle or area.
+        var pveSkip = skipAt is null;
+        string? battleCount = null;
+        var battleStart = DateTime.UtcNow;
+        var infoAt = DateTime.MinValue;
         while (DateTime.UtcNow < until)
         {
             // The account taken by another device mid-battle (2026-11-13 15:40: the bot waited 20 minutes behind the box): this account's turn ends.
@@ -852,6 +862,38 @@ public sealed partial class LivePlayGame(LiveGame game, UnityUi ui, string folde
                 catch (PlayStopException e) { log($"autoplay: the round was not skipped ({e.Message}); the battle goes on"); }
                 until = DateTime.UtcNow + TimeSpan.FromMinutes(20);
                 continue;
+            }
+            if (pveSkip && DateTime.UtcNow >= infoAt && Has(s, PlayTargets.BattleHudView) && !s.UiBlocked)
+            {
+                infoAt = DateTime.UtcNow + TimeSpan.FromSeconds(15);
+                var (_, bt, _) = await Read(ct);
+                if (bt.FirstOrDefault(t => t.Kind == "battle-info")?.Note is { } info)
+                {
+                    if (info.EndsWith("boss 1", StringComparison.Ordinal)) pveSkip = false;
+                    else if (info != battleCount)
+                    {
+                        // A new battle of the run: its own limit, and the run's overall wait goes on from here.
+                        (battleCount, battleStart) = (info, DateTime.UtcNow);
+                        until = DateTime.UtcNow + TimeSpan.FromMinutes(20);
+                    }
+                    // The count not read: a Super Raid run cannot be told from one long battle, so nothing is skipped.
+                    else if (!info.StartsWith("count ?", StringComparison.Ordinal) && DateTime.UtcNow - battleStart >= StallMinutes)
+                    {
+                        log($"autoplay: this battle has run {StallMinutes.TotalMinutes:0} minutes without ending (neither side can win): skipping it");
+                        try
+                        {
+                            await Click("battle-pause", null, (s2, _) => Top(s2) == "BattlePauseDialog", "the pause menu", ct, within: TimeSpan.FromSeconds(6));
+                            await Task.Delay(500, ct);
+                            await Click("battle-giveup", null, (s2, _) => Top(s2) == UiState.MessageBoxView, "Skip Battle", ct, within: TimeSpan.FromSeconds(6));
+                            await Task.Delay(500, ct);
+                            await Click("battle-giveup-yes", null, (s2, _) => Top(s2) != UiState.MessageBoxView, "the skip confirmed", ct, within: TimeSpan.FromSeconds(6));
+                        }
+                        catch (PlayStopException e) { log($"autoplay: the battle was not skipped ({e.Message}); the battle goes on"); }
+                        battleStart = DateTime.UtcNow;
+                        until = DateTime.UtcNow + TimeSpan.FromMinutes(20);
+                        continue;
+                    }
+                }
             }
             // Another battle's result screen (a name not known for this battle; 2026-10-31 the Iron Twins' waited 20 minutes): the end too.
             if (Top(s) is { } other && other.StartsWith("BattleFinish", StringComparison.Ordinal) && other != resultView)

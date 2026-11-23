@@ -824,6 +824,34 @@
           "field": "_speedString",
           "source": "field",
           "status": "direct"
+        },
+        "_startedBattleCount": {
+          "offset": "0xA0",
+          "type": "IntProperty",
+          "field": "_startedBattleCount",
+          "source": "field",
+          "status": "direct"
+        },
+        "_isDemonLordBattle": {
+          "offset": "0xF0",
+          "type": "BoolProperty",
+          "field": "_isDemonLordBattle",
+          "source": "field",
+          "status": "direct"
+        },
+        "_isHydraBattle": {
+          "offset": "0x108",
+          "type": "BoolProperty",
+          "field": "_isHydraBattle",
+          "source": "field",
+          "status": "direct"
+        },
+        "_isChimeraBattle": {
+          "offset": "0xF8",
+          "type": "BoolProperty",
+          "field": "_isChimeraBattle",
+          "source": "field",
+          "status": "direct"
         }
       }
     },

@@ -18,6 +18,18 @@ public sealed partial class LivePlayGame : IFreeRewardsGame
         var (_, targets, _) = await Read(ct);
         if (!targets.Any(t => t.Kind == "village-gifts" && t.NotClickable is null))
             throw new PlayStopException($"The village's playtime gifts button is not recognised. Screen dump: {DumpScreen("village gifts")}");
+        // The button's own state (2026-11-24, Ehsan: "fix playtime gifts too"): a countdown means no gift is ready, so the gifts are not opened.
+        // When the state cannot be read the gifts are opened as before.
+        if (targets.FirstOrDefault(t => t.Kind == "gifts-status") is { } status)
+        {
+            if (status.Note != "ready")
+            {
+                log($"autoplay: playtime gifts: none ready ({status.Note}): not opened");
+                return 0;
+            }
+            log("autoplay: playtime gifts: one is ready");
+        }
+        else log("autoplay: playtime gifts: the button's state was not read: opening the gifts to look");
         await Click("village-gifts", null, (_, scan) => scan().Targets.Any(t => t.Kind == "gift-prize"), "the playtime gifts open", ct, within: TimeSpan.FromSeconds(8));
         await Pause(800, ct);
         var got = 0;

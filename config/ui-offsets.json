@@ -1335,6 +1335,26 @@
         }
       }
     },
+    "Client.ViewModel.Contextes.HourlyGiftsButtonContext": {
+      "kind": "class",
+      "offsetsRelativeTo": "object",
+      "fields": {
+        "_timerEnded": {
+          "offset": "0x70",
+          "type": "BoolProperty",
+          "field": "_timerEnded",
+          "source": "field",
+          "status": "direct"
+        },
+        "_timer": {
+          "offset": "0x78",
+          "type": "StringProperty",
+          "field": "_timer",
+          "source": "field",
+          "status": "direct"
+        }
+      }
+    },
     "Client.ViewModel.Contextes.Quests.QuestClaimAllButtonContext": {
       "kind": "class",
       "offsetsRelativeTo": "object",

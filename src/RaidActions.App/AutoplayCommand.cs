@@ -99,6 +99,22 @@ public static class AutoplayCommand
         }
 
         var (live, problem) = LiveGame.Open(GameCommands.LivePaths(outDir));
+        // The game not running (2026-11-23 22:41-23:09: the internet dropped, the game closed, and every bot the app started quit at once with "Raid.exe is
+        // not running" until the app's 3 starts an hour were used): the bot starts it through Plarium Play and waits, retrying every 5 minutes while the
+        // game cannot come up (Plarium Play offline, a login lost), until it plays or Auto Play is stopped.
+        for (var attempt = 1; live is null && !dry && GameStart.ShouldStart(problem) && !host.StopRequested() && !abort.IsCancellationRequested; attempt++)
+        {
+            var started = GameStart.Message(attempt);
+            Print(started);
+            host.Event(new AutoplayEvent(DateTime.UtcNow, "engine", "restart", started));
+            host.WriteStatus(new AutoplayStatus(DateTime.UtcNow, Environment.ProcessId, dry, "waiting", started, null, [], [], []));
+            try { await RestartGameCommand.RunAsync(["restart-game"], AppPaths.Resolve(null, null).Output, output); }
+            catch (Exception e) when (e is not OperationCanceledException) { Print("The game start failed: " + e.Message); }
+            (live, problem) = LiveGame.Open(GameCommands.LivePaths(outDir));
+            if (live is not null) break;
+            try { await Task.Delay(GameStart.Wait, abort.Token); } catch (OperationCanceledException) { break; }
+            (live, problem) = LiveGame.Open(GameCommands.LivePaths(outDir));
+        }
         if (live is null)
         {
             Print(problem!);

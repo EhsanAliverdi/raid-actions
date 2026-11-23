@@ -1355,6 +1355,19 @@
         }
       }
     },
+    "Client.ViewModel.Contextes.VillageHUDContext": {
+      "kind": "class",
+      "offsetsRelativeTo": "object",
+      "fields": {
+        "_hourlyGiftsButtonContext": {
+          "offset": "0xE8",
+          "type": "HourlyGiftsButtonContext",
+          "field": "_hourlyGiftsButtonContext",
+          "source": "field",
+          "status": "direct"
+        }
+      }
+    },
     "Client.ViewModel.Contextes.Quests.QuestClaimAllButtonContext": {
       "kind": "class",
       "offsetsRelativeTo": "object",

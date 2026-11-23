@@ -236,6 +236,7 @@ public static partial class PlayTargets
     // Free rewards (plan/free-rewards.md; from the dump 2026-10-31): the village's playtime gifts.
     private const string GiftPrize = "Client.ViewModel.Contextes.HourlyGiftPrizeContext";
     private const string GiftsButton = "Client.ViewModel.Contextes.HourlyGiftsButtonContext";
+    private const string VillageHudCtx = "Client.ViewModel.Contextes.VillageHUDContext";
     private const string CvcReward = "Client.ViewModel.Contextes.CvcTournament.Tabs.Versus.CvcVersusRewardContext";
     private const string CvcButton = "Client.ViewModel.Contextes.CvcTournament.CvcTournamentButtonContext";
     private const string QuestClaimAll = "Client.ViewModel.Contextes.Quests.QuestClaimAllButtonContext";
@@ -845,13 +846,17 @@ public static partial class PlayTargets
                     targets.Add(Make("cvc-status", "village: Clan vs Clan status", n, null, $"{state}|{timer}|{title}", id: state));
                     break;
                 }
-                case GiftsButton:
+                case VillageHudCtx:
                 {
-                    // The village's playtime gifts button (2026-11-24, Ehsan: "fix playtime gifts too"): _timerEnded = a gift is ready, else _timer = the
-                    // countdown to the next one. Note "ready" or "timer <text>"; the bot opens the gifts only when ready.
-                    var ended = Try(() => BoolValue(g, g.Ref(c.Address, GiftsButton, "_timerEnded")), null, notes, "HourlyGiftsButtonContext._timerEnded");
-                    var timer = Try(() => StringValue(g, g.Ref(c.Address, GiftsButton, "_timer")), null, notes, "HourlyGiftsButtonContext._timer");
-                    targets.Add(Make("gifts-status", "village: playtime gifts status", n, null, ended == true ? "ready" : $"timer {timer}", id: ended == true ? 1 : ended == false ? 0 : -1));
+                    // The village's playtime gifts button (2026-11-24, Ehsan: "fix playtime gifts too"): its HourlyGiftsButtonContext hangs off the
+                    // village's own context (VillageHUDContext._hourlyGiftsButtonContext), not off the button. _timerEnded = a gift is ready, else _timer =
+                    // the countdown to the next one. Note "ready" or "timer <text>"; the bot opens the gifts only when ready.
+                    var gifts = Try(() => g.Ref(c.Address, VillageHudCtx, "_hourlyGiftsButtonContext"), 0UL, notes, "VillageHUDContext._hourlyGiftsButtonContext");
+                    if (gifts == 0) break;
+                    var ended = Try(() => BoolValue(g, g.Ref(gifts, GiftsButton, "_timerEnded")), null, notes, "HourlyGiftsButtonContext._timerEnded");
+                    var timer = Try(() => StringValue(g, g.Ref(gifts, GiftsButton, "_timer")), null, notes, "HourlyGiftsButtonContext._timer");
+                    if (ended is null) break;
+                    targets.Add(Make("gifts-status", "village: playtime gifts status", n, null, ended == true ? "ready" : $"timer {timer}", id: ended == true ? 1 : 0));
                     break;
                 }
                 case GiftPrize:

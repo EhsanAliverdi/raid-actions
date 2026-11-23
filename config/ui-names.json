@@ -237,6 +237,7 @@
                   "Client.ViewModel.Contextes.MapRegionItemContext":  [ "_regionType", "_regionName", "_isLocked" ],
                   "Client.ViewModel.Contextes.HourlyGiftPrizeContext":  [ "_state", "_title" ],
                   "Client.ViewModel.Contextes.HourlyGiftsButtonContext":  [ "_timerEnded", "_timer" ],
+                  "Client.ViewModel.Contextes.VillageHUDContext":  [ "_hourlyGiftsButtonContext" ],
                   "Client.ViewModel.Contextes.Quests.QuestClaimAllButtonContext":  [ "_available" ],
                   "Client.ViewModel.Contextes.Quests.QuestsDialogContext":  [ "_activeTabIndex" ],
                   "Client.ViewModel.Contextes.Arena3x3Dialog.Tabs.Battle.Arena3x3BattleOpponentItemContext":  [ "_arenaOpponent", "_teamPower", "_opponentStatusId", "_onQuarantine" ],

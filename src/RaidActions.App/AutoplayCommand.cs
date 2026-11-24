@@ -78,6 +78,7 @@ public static class AutoplayCommand
             return Cli.Refused;
         }
         try { File.Delete(AutoplayStatus.StopPathIn(dir)); } catch (IOException) { }
+        try { File.Delete(RaidActions.Autoplay.PauseGate.ResumeNowPathIn(dir)); } catch (IOException) { }   // a "Resume now" pressed for an earlier wait
 
         using var abort = new CancellationTokenSource();
         abortHook?.Invoke(() => { try { abort.Cancel(); } catch (ObjectDisposedException) { } });

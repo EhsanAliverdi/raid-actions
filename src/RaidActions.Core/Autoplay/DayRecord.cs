@@ -1,0 +1,129 @@
+using RaidExtractor.Autoplay;
+
+namespace RaidActions.Autoplay;
+
+/// <summary>Where an item of the day stands: still to do, done, or something the bot cannot do today (with the reason).</summary>
+public enum DayState { Todo, Done, Cannot }
+
+/// <summary>
+/// One planned thing of the day (bot round 7): "Arcane Keep Hard stage 3 (Super Raid)" 2 done, 1 left; "Clan check-in" done; "Tag Team quest" cannot (no tokens).
+/// <paramref name="Left"/> is the count still to do (-1: open-ended, as many as the resource allows); <paramref name="Done"/> the count done today.
+/// </summary>
+public sealed record DayItem(string Id, string Group, string Label, DayState State, int Done = 0, int Left = -1, string? Reason = null, DateTime UpdatedUtc = default);
+
+/// <summary>One quest tab of the day: how many quests are done, how many there are, how many the bot cannot do.</summary>
+public sealed record DayQuestTab(string Tab, int Done, int Total, int Cannot);
+
+/// <summary>
+/// The day record of one account (output\accounts\&lt;id&gt;\autoplay\today-&lt;date&gt;.json, bot round 7; Ehsan 2026-11-25: "the bot is stateless: every time it comes
+/// to an account it starts everything from the beginning"). One file per account per game day (the game's day is the UTC day): what is planned, what is done (with
+/// the count), what is to do (with the count left), what cannot be done (with the reason), and the quest board's counts. Each activity updates it as it acts
+/// (<see cref="IActivity.DayItems"/>, the engine's counters); a new bot reads it and carries on, and the banner shows it.
+/// </summary>
+public sealed class DayRecord
+{
+    public string Date { get; set; } = "";
+    public DateTime UpdatedUtc { get; set; }
+    public List<DayItem> Items { get; set; } = [];
+    public List<DayQuestTab> Quests { get; set; } = [];
+
+    /// <summary>When the quest board was last read (UTC); null: not today.</summary>
+    public DateTime? QuestsReadUtc { get; set; }
+
+    /// <summary>The open quests as needs at the last read (what is left of each; the areas spend them down): a new bot plays them without opening the quests again.</summary>
+    public List<QuestNeed> Needs { get; set; } = [];
+
+    /// <summary>The quest board was read on this game day and nothing has changed it since.</summary>
+    public bool QuestsKnown => QuestsReadUtc is { } t && IsDay(t) && !QuestsDirty;
+
+    /// <summary>A quest fight or claim since the read changed the board: the next read is needed.</summary>
+    public bool QuestsDirty { get; set; }
+
+    /// <summary>Counts kept by key (battles per area today): added to as the bot acts, never lost across a restart.</summary>
+    public Dictionary<string, int> Counts { get; set; } = [];
+
+    public static string DateOf(DateTime utc) => utc.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
+
+    public static DayRecord New(DateTime utc) => new() { Date = DateOf(utc), UpdatedUtc = utc };
+
+    public static string PathIn(string accountDir, string date) => Path.Combine(accountDir, AutoplaySettings.Folder, $"today-{date}.json");
+
+    /// <summary>The record of this game day, or a new one (a file of another day is never taken).</summary>
+    public static DayRecord LoadOrNew(string accountDir, DateTime utc)
+    {
+        var date = DateOf(utc);
+        try
+        {
+            var path = PathIn(accountDir, date);
+            if (File.Exists(path) && System.Text.Json.JsonSerializer.Deserialize<DayRecord>(File.ReadAllText(path), AutoplayJson.Options) is { } r && r.Date == date) return r;
+        }
+        catch (Exception e) when (e is System.Text.Json.JsonException or IOException or UnauthorizedAccessException) { }
+        return New(utc);
+    }
+
+    public void Save(string accountDir) => AutoplayJson.WriteAtomic(PathIn(accountDir, Date), this);
+
+    /// <summary>Whether this record is for the game day of <paramref name="utc"/>.</summary>
+    public bool IsDay(DateTime utc) => Date == DateOf(utc);
+
+    public DayItem? Get(string id) => Items.FirstOrDefault(i => i.Id == id);
+
+    /// <summary>Done today by an earlier look, run or bot.</summary>
+    public bool IsDone(string id) => Get(id) is { State: DayState.Done };
+
+    public int Count(string key) => Counts.GetValueOrDefault(key);
+
+    public void Bump(string key, int n)
+    {
+        if (n > 0) Counts[key] = Count(key) + n;
+    }
+
+    /// <summary>
+    /// Sets an item. A done count never goes down within the day (a bot that restarts and has not counted yet must not wipe what was done); a
+    /// <see cref="DayState.Done"/> item stays done unless the new one says there is more to do (<paramref name="reopen"/>).
+    /// </summary>
+    public void Upsert(DayItem item, DateTime utc, bool reopen = true)
+    {
+        var at = Items.FindIndex(i => i.Id == item.Id);
+        var next = item with { UpdatedUtc = utc };
+        if (at < 0) { Items.Add(next); UpdatedUtc = utc; return; }
+        var old = Items[at];
+        next = next with { Done = Math.Max(old.Done, next.Done) };
+        if (old.State == DayState.Done && next.State != DayState.Done && !reopen) next = old;
+        if (next with { UpdatedUtc = old.UpdatedUtc } == old) return;
+        Items[at] = next;
+        UpdatedUtc = utc;
+    }
+
+    /// <summary>Items by state, for the banner's headline ("5 done, 7 to do, 2 cannot").</summary>
+    public (int Done, int Todo, int Cannot) Totals() =>
+        (Items.Count(i => i.State == DayState.Done), Items.Count(i => i.State == DayState.Todo), Items.Count(i => i.State == DayState.Cannot));
+}
+
+/// <summary>Items an area builds the same way.</summary>
+public static class DayItemKit
+{
+    /// <summary>An area that fights as often as a resource allows: the battles done today (kept in the record), how many it can fight now (null: not known).</summary>
+    public static DayItem Fights(PlayContext ctx, string areaId, string group, string label, int? left, string? reason = null) =>
+        new(areaId, group, label, DayState.Todo, ctx.Day.Count(areaId + ":battles"), left ?? -1, reason);
+}
+
+/// <summary>The quest board's counts per tab, pure.</summary>
+public static class DayQuests
+{
+    private static readonly string[] Tabs = ["Daily", "Weekly", "Monthly"];
+
+    /// <summary>
+    /// Daily, Weekly and Monthly: the quests done of all on the board, and those open that the bot cannot do (not playable: switched off or not built).
+    /// <paramref name="open"/> is the snapshot of the open quests with the bot's plan for each.
+    /// </summary>
+    public static List<DayQuestTab> Summarize(QuestBoard board, QuestSnapshot? open) =>
+    [
+        .. Tabs.Select(t =>
+        {
+            var all = board.Quests.Where(q => q.Tab == t).ToList();
+            var cannot = open?.Quests.Count(q => q.Tab == t && !q.Playable) ?? 0;
+            return new DayQuestTab(t, all.Count(q => q.Done), all.Count, cannot);
+        }).Where(t => t.Total > 0),
+    ];
+}

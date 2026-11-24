@@ -122,6 +122,8 @@ public sealed class LiveArenaActivity(ILiveArenaGame game) : IActivity
         }
     }
 
+    public IReadOnlyList<DayItem>? DayItems(PlayContext ctx) => [DayItemKit.Fights(ctx, Id, "Arenas", "Live Arena", null)];
+
     public AreaStatus Status(PlayContext ctx, Decision decision)
     {
         var s = ctx.Settings.LiveArena;

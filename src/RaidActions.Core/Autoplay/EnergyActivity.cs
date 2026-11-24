@@ -854,6 +854,25 @@ public sealed class EnergyActivity(IEnergyGame game) : IActivity
         if (after.Stopped is not null && before.Stopped is null) ctx.Event(AreaId, "stop", $"row {row.Id}: {after.Stopped}; the rows below get the energy (the app's Start over plays it again)");
     }
 
+    /// <summary>The energy rows as the last plan saw them: runs done and left today, "cannot" for a row that cannot play today (closed, nothing beaten).</summary>
+    public IReadOnlyList<DayItem>? DayItems(PlayContext ctx)
+    {
+        if (_plan is null) return null;
+        var items = new List<DayItem>();
+        foreach (var r in _plan.Rows.Where(r => r.State != "off"))
+        {
+            var t = r.Target;
+            var id = $"{AreaId}:{t.Id}";
+            var label = EnergyPlanner.Where(t);
+            var done = r.RunsToday;
+            if (r.State.StartsWith("done", StringComparison.Ordinal)) items.Add(new DayItem(id, "Energy", label, DayState.Done, done, 0, null));
+            else if (r.State.StartsWith("every one is closed", StringComparison.Ordinal) || r.State.StartsWith("no stage beaten", StringComparison.Ordinal))
+                items.Add(new DayItem(id, "Energy", label, DayState.Cannot, done, 0, r.State));
+            else items.Add(new DayItem(id, "Energy", label, DayState.Todo, done, t.RunsPerDay is { } max ? Math.Max(0, max - done) : -1, r.State));
+        }
+        return items;
+    }
+
     public AreaStatus Status(PlayContext ctx, Decision decision)
     {
         var s = ctx.Settings.Energy;

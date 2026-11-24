@@ -271,6 +271,9 @@ public sealed class CursedCityActivity(ICursedCityGame game) : IActivity
         return (null, pending > 0);
     }
 
+    public IReadOnlyList<DayItem>? DayItems(PlayContext ctx) =>
+        [DayItemKit.Fights(ctx, Id, "Keys", "Cursed City", _plan is { } p ? (int)Math.Floor(p.Keys) : null, _plan is { } p0 && Math.Floor(p0.Keys) < 1 ? "no key now" : null)];
+
     public AreaStatus Status(PlayContext ctx, Decision decision)
     {
         var s = ctx.Settings.CursedCity;

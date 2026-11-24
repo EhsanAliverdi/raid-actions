@@ -210,6 +210,13 @@ public sealed class FakeHost(DateTime start) : IAutoplayHost
     public int ProcessId => Environment.ProcessId;
     public AutoplaySettings Settings { get; set; } = new();
     public bool Stop { get; set; }
+
+    /// <summary>The day record as the file would keep it (JSON), so a new bot reads a copy; a test may read <see cref="DayJson"/>.</summary>
+    public string? DayJson { get; set; }
+    public int DaySaves { get; private set; }
+    public DayRecord? LoadDay(DateTime utc) =>
+        DayJson is null ? null : System.Text.Json.JsonSerializer.Deserialize<DayRecord>(DayJson, AutoplayJson.Options) is { } r && r.IsDay(utc) ? r : null;
+    public void SaveDay(DayRecord day) { DayJson = System.Text.Json.JsonSerializer.Serialize(day, AutoplayJson.Options); DaySaves++; }
     public DateTime? Person { get; set; }
     public List<AutoplayEvent> Events { get; } = [];
     public AutoplayStatus? Last { get; private set; }
@@ -252,6 +259,10 @@ public sealed class FakeHost(DateTime start) : IAutoplayHost
     public void PauseBegan() => PauseStarts++;
     public string? PauseEnded(TimeSpan pausedFor) { Resumes.Add(pausedFor); return PauseEndedFor; }
     public DateTime? PersonLastInputUtc() => Person;
+
+    /// <summary>A test sets it to press the banner's "Resume now"; read once.</summary>
+    public bool ResumeNow { get; set; }
+    public bool TakeResumeNow() { var r = ResumeNow; ResumeNow = false; return r; }
 
     public void WriteStatus(AutoplayStatus status)
     {

@@ -83,6 +83,7 @@ public sealed class FreeRewardsActivity(IFreeRewardsGame game) : IActivity
                 if (got > 0 && !ctx.DryRun)
                 {
                     _collected += got;
+                    ctx.Day.Bump(Id + ":gifts", got);
                     ctx.Event(AreaId, "collect", $"collected {got} playtime gift(s)");
                     done.Add($"playtime gifts: {got}");
                 }
@@ -92,8 +93,9 @@ public sealed class FreeRewardsActivity(IFreeRewardsGame game) : IActivity
         // A new bot's quest read is skipped when nothing would come of it (Ehsan 2026-11-24: "there is no red dot in any of the rewards section and it
         // wastes time checking them"): no red dot on Quests or Missions (nothing to claim, nothing finished on another device) and the last read since
         // the daily reset left no quest the bot can play.
-        if (ctx.QuestsStale && ctx.Utc < _questAt && ctx.Settings.Chores.RedDots && ctx.Host.LoadQuests() is { } last
-            && last.Utc >= ctx.Utc.Date && !last.Quests.Any(q => q.Playable))
+        // Bot round 7: the day record knows the board (read today, nothing played or claimed since): the same rule, with the quests it left to play kept in the record.
+        if (ctx.QuestsStale && ctx.Settings.Chores.RedDots && (ctx.Day.QuestsKnown
+            || ctx.Utc < _questAt && ctx.Host.LoadQuests() is { } last && last.Utc >= ctx.Utc.Date && !last.Quests.Any(q => q.Playable)))
         {
             bool dot;
             try { dot = await game.QuestDotAsync(ct); }
@@ -101,7 +103,8 @@ public sealed class FreeRewardsActivity(IFreeRewardsGame game) : IActivity
             if (!dot)
             {
                 ctx.QuestsStale = false;
-                ctx.Event(AreaId, "info", "quests not opened: no red dot on Quests or Missions, and nothing playable was left at the last read today");
+                if (ctx.Day.QuestsKnown) ctx.QuestNeeds = [.. ctx.Day.Needs];
+                ctx.Event(AreaId, "info", "quests not opened: no red dot on Quests or Missions, and today's record knows the board" + (ctx.Day.Needs.Any(n => n.Playable) ? " (the quests left to play are kept)" : ""));
             }
         }
         if ((s.Quests || ctx.Settings.Quests.Enabled) && (ctx.Utc >= _questAt || ctx.QuestsStale))
@@ -128,7 +131,12 @@ public sealed class FreeRewardsActivity(IFreeRewardsGame game) : IActivity
                     {
                         var snap = QuestSnapshot.From(ctx.Utc, pass.Quests, ctx.Settings.Quests);
                         ctx.Host.SaveQuests(snap);
-                        ctx.Host.SaveQuestBoard(QuestBoard.From(ctx.Utc, pass.Quests));
+                        var board = QuestBoard.From(ctx.Utc, pass.Quests);
+                        ctx.Host.SaveQuestBoard(board);
+                        ctx.Day.Quests = DayQuests.Summarize(board, snap);
+                        ctx.Day.QuestsReadUtc = ctx.Utc;
+                        ctx.Day.QuestsDirty = false;
+                        ctx.Day.Needs = [.. ctx.QuestNeeds];
                         if (ctx.Settings.Planner.QuestTasks && ctx.Host.Tasks is { } book) QuestTasks.Sync(book, snap);
                     }
                     var open = ctx.QuestNeeds.Where(n => n.Playable).ToList();
@@ -147,6 +155,21 @@ public sealed class FreeRewardsActivity(IFreeRewardsGame game) : IActivity
         if (ctx.DryRun) { _dryShown = true; ctx.Event(AreaId, "dry-run", "free rewards shown"); return ""; }
         return string.Join("; ", done);
     }
+
+    public IReadOnlyList<DayItem>? DayItems(PlayContext ctx)
+    {
+        var s = ctx.Settings.FreeRewards;
+        var items = new List<DayItem>();
+        if (s.PlaytimeGifts)
+        {
+            var n = ctx.Day.Count(Id + ":gifts");
+            items.Add(new DayItem(Id + ":gifts", "Chores", "Playtime gifts", n >= PlaytimeGiftsPerDay ? DayState.Done : DayState.Todo, n, Math.Max(0, PlaytimeGiftsPerDay - n)));
+        }
+        return items;
+    }
+
+    /// <summary>The playtime gifts the game offers in a day (the bot's logs: 10 collected in one visit).</summary>
+    public const int PlaytimeGiftsPerDay = 10;
 
     public AreaStatus Status(PlayContext ctx, Decision decision)
     {

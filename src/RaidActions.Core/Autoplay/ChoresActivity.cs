@@ -204,7 +204,8 @@ public sealed class ChoresActivity(IChoresGame game) : IActivity
         || fallback is { } f && (_inboxAt == DateTime.MinValue || ctx.Utc - _inboxAt + TimeSpan.FromMinutes(Math.Max(30, ctx.Settings.Chores.InboxEveryMinutes)) >= f);
 
     private sealed record Saved(DateTime Market, DateTime Upgrade, DateTime Free, DateTime Inbox, DateTime Pass, DateTime Pit, Dictionary<string, DateTime> Paused, DateTime Clan = default,
-        DateOnly? CheckIn = null, DateOnly? Cleanup = null);
+        DateOnly? CheckIn = null, DateOnly? Cleanup = null, DateTime CheckInNext = default, DateTime CvcAt = default, Dictionary<string, DateTime>? NotClaimable = null,
+        Dictionary<string, int>? DotClaims = null, List<string>? EmptyRun = null, DateOnly? DotsNotedDay = null);
 
     private DateOnly? _checkInDay, _cleanupDay;
     private DateTime _cvcAt;
@@ -216,7 +217,8 @@ public sealed class ChoresActivity(IChoresGame game) : IActivity
     private bool _cleanedThisRun;
 
     // The checks' next times kept for the next bot on the account (2026-11-06: each rotation restarted the bot and every reward page was opened again).
-    public string? SaveState() => System.Text.Json.JsonSerializer.Serialize(new Saved(_marketAt, _upgradeAt, _freeAt, _inboxAt, _passAt, _pitAt, new(_paused), _clanAt, _checkInDay, _cleanupDay), AutoplayJson.Options);
+    public string? SaveState() => System.Text.Json.JsonSerializer.Serialize(new Saved(_marketAt, _upgradeAt, _freeAt, _inboxAt, _passAt, _pitAt, new(_paused), _clanAt, _checkInDay, _cleanupDay,
+        _checkInNext, _cvcAt, new(_notClaimable), new(_dotClaims), [.. _emptyRun]), AutoplayJson.Options);
 
     public void LoadState(string json, DateTime utc)
     {
@@ -224,6 +226,13 @@ public sealed class ChoresActivity(IChoresGame game) : IActivity
         (_marketAt, _upgradeAt, _freeAt, _inboxAt, _passAt, _pitAt, _clanAt) = (s.Market, s.Upgrade, s.Free, s.Inbox, s.Pass, s.Pit, s.Clan);
         (_checkInDay, _cleanupDay) = (s.CheckIn, s.Cleanup);
         foreach (var (k, v) in s.Paused) _paused[k] = v;
+        // Bot round 7: what the last bot learnt about the dots and the timed visits (a restart used to forget them: the Pass, the clan check-in and the
+        // Clan vs Clan page were opened again at every start, 9 of 29 starts the pass visit claimed nothing).
+        (_checkInNext, _cvcAt) = (s.CheckInNext, s.CvcAt);
+        foreach (var (k, v) in s.NotClaimable ?? []) _notClaimable[k] = v;
+        foreach (var (k, v) in s.DotClaims ?? []) _dotClaims[k] = v;
+        foreach (var j in s.EmptyRun ?? []) _emptyRun.Add(j);
+        foreach (var j in _notClaimable.Keys) _notedStuck.Add(j);   // already said by the last bot
     }
 
     public Decision Decide(PlayContext ctx)
@@ -270,6 +279,7 @@ public sealed class ChoresActivity(IChoresGame game) : IActivity
                     var done = await game.ClanCheckInAsync(ctx.DryRun, ct);
                     _checkInNext = ctx.Utc + TimeSpan.FromHours(done == "checked in" ? 12 : 4);
                     Judge("checkin", done == "checked in" ? 1 : 0);
+                    if (!ctx.DryRun && (done == "checked in" || done.StartsWith("already", StringComparison.Ordinal))) ctx.Day.Bump($"{AreaId}:checkin", 1);
                     return done == "not supported" || done.StartsWith("already", StringComparison.Ordinal) ? "" : Report(ctx, "checkin", done);
                 }
                 case "putback":
@@ -297,6 +307,7 @@ public sealed class ChoresActivity(IChoresGame game) : IActivity
                     _inboxAt = ctx.Utc + TimeSpan.FromMinutes(Math.Max(30, s.InboxEveryMinutes));
                     var tokens = await game.CollectExpiringTokensAsync(ctx.DryRun, ct);
                     Judge("inbox", tokens);
+                    ctx.Day.Bump($"{AreaId}:inbox", tokens);
                     return tokens > 0 ? Report(ctx, "inbox", $"claimed {tokens} inbox item(s) in their last day (tokens, gifts)") : "";
                 case "masteries":
                     return Report(ctx, "masteries", await game.ApplyMasteriesAsync(ct));
@@ -305,6 +316,7 @@ public sealed class ChoresActivity(IChoresGame game) : IActivity
                 {
                     var trained = await game.FillSparringPitAsync(ctx.DryRun, ct);
                     Judge("pit", trained is null ? 0 : 1);
+                    ctx.Day.Bump($"{AreaId}:pit", trained is null ? 0 : 1);
                     return trained is not null ? Report(ctx, "pit", $"Sparring Pit: {trained} training") : "";
                 }
                 case "pass":
@@ -312,12 +324,14 @@ public sealed class ChoresActivity(IChoresGame game) : IActivity
                     _passAt = ctx.Utc + TimeSpan.FromMinutes(Math.Max(15, s.PassEveryMinutes));
                     var claims = await game.ClaimPassRewardsAsync(ctx.DryRun, ct);
                     Judge("pass", claims);
+                    ctx.Day.Bump($"{AreaId}:pass", claims);
                     return claims > 0 ? Report(ctx, "pass", $"claimed {claims} pass, challenge or event reward(s)") : "";
                 case "free":
                     _freeAt = ctx.Utc + TimeSpan.FromMinutes(Math.Max(10, s.FreeEveryMinutes));
                     var free = await game.CollectFreeAsync(ctx.DryRun, ct);
                     _free += free;
                     Judge("free", free);
+                    ctx.Day.Bump($"{AreaId}:free", free);
                     return free > 0 ? Report(ctx, "free", $"claimed {free} free Shop offer(s)") : "";
                 case "market":
                     var quest = ctx.QuestLeft(QuestNeedKind.Market) > 0;
@@ -436,6 +450,33 @@ public sealed class ChoresActivity(IChoresGame game) : IActivity
         if (!_byDot.Remove(job)) return;
         if (claimed > 0) { _dotClaims[job] = _dotClaims.GetValueOrDefault(job) + 1; _emptyRun.Remove(job); }
         else _emptyRun.Add(job);
+    }
+
+    /// <summary>The day's chores as the record shows them (bot round 7): a reward job a dot brought is to do; the others are done (nothing waits) with what they claimed today.</summary>
+    public IReadOnlyList<DayItem>? DayItems(PlayContext ctx)
+    {
+        var s = ctx.Settings.Chores;
+        var today = DateOnly.FromDateTime(ctx.Utc);
+        var items = new List<DayItem>();
+        void Reward(string job, string label, bool on)
+        {
+            if (!on) return;
+            var n = ctx.Day.Count($"{AreaId}:{job}");
+            var waiting = _brought.Contains(job) && Open(ctx, job);
+            var stuck = _notClaimable.ContainsKey(job);
+            items.Add(new DayItem($"{AreaId}:{job}", "Chores", label, waiting ? DayState.Todo : stuck ? DayState.Cannot : DayState.Done, n, waiting ? 1 : 0,
+                waiting ? "a red dot is lit" : stuck ? "the dot stays lit but nothing can be claimed" : null));
+        }
+        Reward("pass", "Pass and challenge rewards", s.PassRewards);
+        Reward("free", "Free Shop offers", s.FreeItems);
+        Reward("inbox", "Inbox items about to expire", s.InboxExpiringTokens);
+        Reward("pit", "Sparring Pit", s.SparringPit);
+        if (s.ClanCheckIn)
+            items.Add(new DayItem($"{AreaId}:checkin", "Chores", "Clan check-in", _checkInDay == today && ctx.Day.Count($"{AreaId}:checkin") > 0 ? DayState.Done : DayState.Todo,
+                ctx.Day.Count($"{AreaId}:checkin"), ctx.Day.Count($"{AreaId}:checkin") > 0 ? 0 : 1));
+        if (s.Cleanup.Enabled)
+            items.Add(new DayItem($"{AreaId}:cleanup", "Chores", "Gear clean-up", _cleanupDay == CleanupToday(ctx) ? DayState.Done : DayState.Todo, 0, _cleanupDay == CleanupToday(ctx) ? 0 : 1));
+        return items;
     }
 
     private string Report(PlayContext ctx, string kind, string text)

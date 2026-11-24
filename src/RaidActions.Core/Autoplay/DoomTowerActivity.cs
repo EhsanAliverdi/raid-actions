@@ -315,6 +315,9 @@ public sealed class DoomTowerActivity(IDoomTowerGame game) : IActivity
         return $"{outcome.Result}: {name}";
     }
 
+    public IReadOnlyList<DayItem>? DayItems(PlayContext ctx) =>
+        [DayItemKit.Fights(ctx, Id, "Keys", "Doom Tower", _map is { } m ? (int)Math.Floor(m.Silver) + (int)Math.Floor(m.Gold) : null, _map is { } m0 && Math.Floor(m0.Silver) + Math.Floor(m0.Gold) < 1 ? "no key now" : null)];
+
     public AreaStatus Status(PlayContext ctx, Decision decision)
     {
         var s = ctx.Settings.DoomTower;

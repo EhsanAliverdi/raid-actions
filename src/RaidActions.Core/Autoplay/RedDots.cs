@@ -17,6 +17,9 @@ public static class RedDots
         // The side menu's Plarium Points and Progression Rewards are claimed by the pass job (ClaimMenuRewardsAsync).
         // The Events button's dot (2026-11-17): the pass job ends with the events, and claims only on the cards with a dot.
         "BattlePass_h" or "ChallengesButton_h" or "PlariumProgram_h" or "MilestoneReward" or "EventsButton" or "TournamentsButton_h" => new("pass", null),
+        // The side menu's other reward programs (2026-11-24, 165001576: "red dot on MonthlyGifts_h / LoyaltyProgramsAggregator_h: not handled"): the
+        // pass job's side-menu claim (ClaimMenuRewardsAsync) already opens them.
+        "MonthlyGifts_h" or "LoyaltyProgramsAggregator_h" or "Loyalty7DayProgram_h" or "Loyalty14DayProgram_h" or "AdventCalendar_h" => new("pass", null),
         // The village scene's buildings (2026-11-17), by their BuildingUI binding: Academy is the Guardian Ring (its Sparring Pit).
         "AcademyButton" or "GuardianRingButton" or "Academy" => new("pit", null),
         "Market" => new("market", null),

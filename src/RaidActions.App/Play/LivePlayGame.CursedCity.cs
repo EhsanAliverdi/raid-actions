@@ -160,8 +160,8 @@ public sealed partial class LivePlayGame : ICursedCityGame
     Task<string> ICursedCityGame.RemoveGearAsync(IReadOnlyList<int> ids, bool dryRun, CancellationToken ct) => RemoveGearAsync(ids, dryRun, ct, cursedCity: true);
 
     /// <summary>
-    /// The simulator's view of a level (Ehsan 2026-11-20): with <paramref name="searchTeam"/> the best team over the account's champions (StageTeam.Best,
-    /// vaults included; minutes, cached on disk and per day by the activity), else the level's own team; either geared as the bot will gear it.
+    /// The simulator's view of a level (Ehsan 2026-11-20): with <paramref name="searchTeam"/> the best team over the account's champions (SearchTeam, under a time budget,
+    /// vaults included; cached on disk and per day by the activity; run by the activity's background search), else the level's own team; either geared as the bot will gear it.
     /// </summary>
     public async Task<CcSim?> SimulateAsync(CcLevel level, bool searchTeam, CancellationToken ct)
     {
@@ -170,18 +170,34 @@ public sealed partial class LivePlayGame : ICursedCityGame
         List<int> ids;
         List<string> names;
         PrepareResult? plan = null;
+        double rate;
+        string why;
         if (searchTeam)
         {
-            log($"autoplay: STEP Cursed City: simulating teams for {CursedCityPlanner.Where(level.Stage)} (stage {level.Stage.Id})");
-            var pick = RaidExtractor.Battle.StageTeam.Best(d, g, ExtractorOutput, level.Stage.Id, r, l);
+            // Runs on the activity's background search (bot round 3): the bot plays other areas meanwhile.
+            log($"autoplay: Cursed City: team search started in the background for {CursedCityPlanner.Where(level.Stage)} (stage {level.Stage.Id})");
+            RaidExtractor.Battle.StageTeam.Pick? pick;
+            try { pick = SearchTeam(d, g, r, l, level.Stage.Id); }
+            catch (InvalidOperationException e) when (e.Message.Contains("not in the static data", StringComparison.Ordinal)) { return null; }
             if (pick is null) return new CcSim([], [], 0, "no team could be simulated");
             ids = pick.Ids; names = pick.Names; plan = pick.Gear;
+            // A fresh search already simulated the team with that gear plan at the full run count: not simulated a second time.
+            if (plan is not null) { rate = pick.WinRate; why = pick.Why; }
+            else
+            {
+                plan = RaidExtractor.Battle.Prepare.Make(d, g, r, ids, what, locks: l);
+                (rate, why) = RaidExtractor.Battle.StageSim.WinRate(d, g, ExtractorOutput, level.Stage.Id, ids, gear: plan);
+            }
         }
-        else { ids = [.. level.Team.Members.Select(m => m.Id)]; names = [.. level.Team.Members.Select(m => m.Name)]; }
-        plan ??= RaidExtractor.Battle.Prepare.Make(d, g, r, ids, what, locks: l);
-        var (rate, why) = RaidExtractor.Battle.StageSim.WinRate(d, g, ExtractorOutput, level.Stage.Id, ids, gear: plan);
-        if (!why.Contains("not in the static data", StringComparison.Ordinal)) SecondOpinion(CursedCityActivity.AreaId, level.Stage.Id, ids, plan, rate, d, g);
-        return why.Contains("not in the static data", StringComparison.Ordinal) ? null : new CcSim(ids, names, rate, why);
+        else
+        {
+            ids = [.. level.Team.Members.Select(m => m.Id)]; names = [.. level.Team.Members.Select(m => m.Name)];
+            plan = RaidExtractor.Battle.Prepare.Make(d, g, r, ids, what, locks: l);
+            (rate, why) = RaidExtractor.Battle.StageSim.WinRate(d, g, ExtractorOutput, level.Stage.Id, ids, gear: plan);
+        }
+        if (why.Contains("not in the static data", StringComparison.Ordinal)) return null;
+        SecondOpinion(CursedCityActivity.AreaId, level.Stage.Id, ids, plan, rate, d, g);
+        return new CcSim(ids, names, rate, why);
     }
 
     public async Task<CcLevel> WithTeamAsync(CcLevel level, IReadOnlyList<int> ids, CancellationToken ct)

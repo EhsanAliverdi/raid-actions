@@ -70,3 +70,38 @@ Tests: `BotRound2Tests` (stillness rule, event screens, nothing-to-open rule, Cl
 Needs a live test before deploying: the Esc-free faster home on a real stack (the 0.5 s rule: a popup that queues up later than that on a middle screen),
 an Events tap with no event started (cooldown) and with one started (the native screen's buttons: log line "no Claim All button found (its buttons: ...)"),
 and the dungeon map's states on a Keep day and a closed day (the sanity guard stops a misread from marking everything shut).
+
+## Round 3 (2026-11-25, branch bot-ui3): team searches beside the bot
+
+What blocked (account 165001576, `bot.log`): "STEP Cursed City: simulating teams for Cobblemarket Normal level 20" at 08:27:49, the next action at 08:37:19:
+9.5 minutes on the village with the whole bot standing still; more searches at 08:40, 08:43 and 08:49 (levels 15, Hard 15, Hard 14), a few minutes each. Doom
+Tower's boss floors do the same ("simulating teams for stage", inside the climb, with the tower open).
+
+What a search costs (`StageTeam.Find`, read from raid-extractor's source, not edited): seeds (saved teams plus the pool's top), then up to 6 rounds of swapping
+one member for one of 18-20 pool champions in each of the 5 best teams (about 5 x 5 x 15 = 375 teams a round, each 40 runs of the old simulator), then 8 teams
+at 200 runs, then 3 teams gear-up variants (100 runs each, then 200). `StageTeam.Best` had no time limit. `SimulateAsync` then simulated the picked team again
+(`StageSim.WinRate`, same team and gear as the search's last run) and ran the second engine (`SecondOpinion`: 50 runs, 10 s box).
+
+Changes:
+- **Background search** (`BackgroundSearch<TKey,TResult>`, Core): one search at a time on a worker thread, first come first served; the caller polls. Cursed City
+  (`ChooseBySimAsync`) polls the candidates in its order (unbeaten first, higher first); a level whose result is not in is skipped for now, up to 3 levels are
+  searched ahead, a ready level that passes 30% is played at once (a ready lower level is played while a higher one still runs). With nothing ready the area waits
+  1 minute (`Decision.Wait`) and looks again; a search that fails leaves its level for the day (event "team search failed"). A turn waits at most 2 s for a search it
+  just asked for (quick ones are used in the same turn). The per-day result cache (`_sim`) is unchanged; a gear change still invalidates the disk cache.
+- **Budget** (`LivePlayGame.SearchTeam`): `StageTeam.Find` with `Allowed` ending the local search after 60 s (best so far goes on), the confirmation cut from 8 to 4 teams
+  and the gear-up from 3 to 2; its own disk cache (`cache/bot-team-<stage>.json`, key: stage, runs, gear of the 18 strongest). A stage missing from the static data gives
+  "no forecast" instead of an exception. Log line "team search for stage N: X team simulations in Y s (budget ...)".
+- **No duplicate runs**: a freshly searched team is not simulated again (its win rate is the search's own, same plan); `SecondOpinion` runs once per area, stage, team and day,
+  and now inside the background search.
+- **Doom Tower**: the boss floor's search is asked on the first climb and answers "team search running in the background"; the climb rests 3 minutes
+  (`DoomTowerActivity.SimPendingRest`) instead of 6-12 hours and the next climb uses the result (`_dtSearch`).
+- Thread safety: `_names` is a ConcurrentDictionary (the search reads the account from its thread; the account reader is already locked).
+
+Estimate: the 5 searches on 2026-11-25 cost about 25-30 minutes of standing still on that account; with the budget a search is about 2-3 minutes of CPU (the 60 s local
+search plus the shorter confirmation) and none of it holds the bot, so about 25-30 minutes a day on an account that searches that often (fewer on days with cached levels).
+
+Tests: `BotRound3Tests` (scheduler order and once-per-key, failure, expiry; Cursed City not blocked, waiting then playing, failed search). The full suite: 30 failures, all
+environmental (repo-root lookups fail because the build goes to scratch\bot3-bin: CliTests, WindowFitTests, VisionTests, UnityUiTests, ReferenceScreenshotTests, OffsetMergeTests, RealStepTests).
+
+Needs a live look: CPU load of a background search beside the bot's screen reading (the search is one thread; it was a blocking one before), the budget's quality (a 60 s
+local search may pick a weaker team than before: compare the "sim" events' win rates with earlier days), the 3-minute Doom Tower retries (one "skip" event each).

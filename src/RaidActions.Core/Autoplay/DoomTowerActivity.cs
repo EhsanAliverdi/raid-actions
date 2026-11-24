@@ -138,6 +138,10 @@ public sealed class DoomTowerActivity(IDoomTowerGame game) : IActivity
     /// <summary>How long a climb rests after the team was refused.</summary>
     public static readonly TimeSpan RefusedRest = TimeSpan.FromMinutes(15);
 
+    /// <summary>The outcome text while the boss floor's team search runs beside the bot (bot round 3): the climb is tried again in <see cref="SimPendingRest"/>.</summary>
+    public const string SimPending = "team search running in the background";
+    public static readonly TimeSpan SimPendingRest = TimeSpan.FromMinutes(3);
+
     private async Task<string> Climb(PlayContext ctx, bool hard, CancellationToken ct)
     {
         var tower = hard ? "Hard" : "Normal";
@@ -157,7 +161,8 @@ public sealed class DoomTowerActivity(IDoomTowerGame game) : IActivity
             // A refused team (a champion of it busy or missing; 2026-11-20 Kael: floor 1's team could not be set and the tower rested 12 hours with 15 silver and
             // 10 gold keys unused) is tried again in 15 minutes, not after hours: the team is chosen again then.
             var refused = outcome.Text.Contains("refused here", StringComparison.Ordinal);
-            Rest(ctx.Utc + (refused ? RefusedRest : TimeSpan.FromHours(hard ? 6 : 12)), $"{tower} tower: {outcome.Text}");
+            var searching = outcome.Text.Contains(SimPending, StringComparison.Ordinal);
+            Rest(ctx.Utc + (searching ? SimPendingRest : refused ? RefusedRest : TimeSpan.FromHours(hard ? 6 : 12)), $"{tower} tower: {outcome.Text}");
             ctx.Event(AreaId, ctx.DryRun ? "dry-run" : "skip", $"{tower} tower: {outcome.Text}");
             return "";
         }

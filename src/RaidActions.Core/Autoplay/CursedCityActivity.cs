@@ -66,6 +66,20 @@ public sealed class CursedCityActivity(ICursedCityGame game) : IActivity
     private DateOnly _simDay;
     private bool _fromSim;
 
+    /// <summary>Team searches run beside the bot (bot round 3): a level's search takes minutes, so it never holds a turn; the level is judged when its result is in.</summary>
+    private readonly BackgroundSearch<int, CcSim?> _search = new();
+    private readonly HashSet<int> _simFailed = [];
+    private DateTime _searchWaitUntil = DateTime.MinValue;
+
+    /// <summary>How long a turn waits for a search it just asked for (a quick one is used at once); tests set it to zero.</summary>
+    public TimeSpan SearchGrace { get; set; } = TimeSpan.FromSeconds(2);
+
+    /// <summary>When nothing can be played and searches are running, the area looks again after this.</summary>
+    public static readonly TimeSpan SearchRecheck = TimeSpan.FromMinutes(1);
+
+    /// <summary>Levels searched ahead at once (running and waiting): the search is CPU the live bot shares, so only the next few levels.</summary>
+    public const int SearchAhead = 3;
+
     /// <summary>The play gate (Ehsan 2026-11-20, replacing the level-50 readiness rule and the 70% push gate): a level, beaten or not, is played when the
     /// simulator's best team for it wins over 30% after the bot's gear-up; the highest such level first.</summary>
     public const double PushThreshold = 0.30;
@@ -88,6 +102,8 @@ public sealed class CursedCityActivity(ICursedCityGame game) : IActivity
     public Decision Decide(PlayContext ctx)
     {
         var s = ctx.Settings.CursedCity;
+        if (_searchWaitUntil > DateTime.MinValue && _plan is not null)
+            return ctx.Utc < _searchWaitUntil ? Decision.Wait(_searchWaitUntil, "team search running in the background") : Decision.Now("team search may be ready");
         if (_plan is null || ctx.Utc - _planAt > PlanStale || _planForQuest != ForQuest(ctx)) return Decision.Now("reading Cursed City");
         if (Next(s, ctx.DryRun) is { } why) return Decision.Now(why);
         return Decision.Wait(ctx.Utc + TimeSpan.FromHours(1), _plan.Next is null ? _plan.Why : $"{Math.Floor(_plan.Keys):0} key(s): waiting for keys");
@@ -97,7 +113,8 @@ public sealed class CursedCityActivity(ICursedCityGame game) : IActivity
     {
         var s = ctx.Settings.CursedCity;
         _planForQuest = ForQuest(ctx);
-        if (_simDay != DateOnly.FromDateTime(ctx.Utc)) { _simDay = DateOnly.FromDateTime(ctx.Utc); _sim.Clear(); _simOwnTeam.Clear(); }
+        if (_simDay != DateOnly.FromDateTime(ctx.Utc)) { _simDay = DateOnly.FromDateTime(ctx.Utc); _sim.Clear(); _simOwnTeam.Clear(); _search.Clear(); _simFailed.Clear(); }
+        _searchWaitUntil = DateTime.MinValue;
         _plan = await game.PlanAsync(Math.Max(1, s.LossesToSkip), _dryShown, s.TryRisky, s.Difficulty, _planForQuest, ct);
         _planAt = ctx.Utc;
         var level = _plan.Next;
@@ -106,11 +123,12 @@ public sealed class CursedCityActivity(ICursedCityGame game) : IActivity
         if (!_planForQuest && !ctx.DryRun)
         {
             // The simulator chooses (highest level first, not beaten ones before beaten ones): one new team search per turn, each level once a day.
-            var (chosen, searched) = await ChooseBySimAsync(s, ctx, level, ct);
-            if (searched) { _planAt = DateTime.MinValue; return ""; }
+            var (chosen, searching) = await ChooseBySimAsync(s, ctx, level, ct);
             level = chosen;
+            if (searching && level is null) _searchWaitUntil = ctx.Utc + SearchRecheck;
             _plan = _plan with { Next = level };   // Decide() and the status follow the simulator's choice
-            if (level is null) simWhy = "no level the simulator's best team wins over " + PushThreshold.ToString("P0") + " today";
+            if (level is null && searching) simWhy = "team search running in the background (looking again in a minute)";
+            else if (level is null) simWhy = "no level the simulator's best team wins over " + PushThreshold.ToString("P0") + " today";
         }
         var playable = level is not null && Spendable(s) >= Cost(level) && level.Team.Feasible && !_dryShown.Contains(level.Stage.Id);
         // Nothing to play: why, once per reason (seen 2026-10-31: a whole day without one line from Cursed City).
@@ -202,36 +220,51 @@ public sealed class CursedCityActivity(ICursedCityGame game) : IActivity
     /// <summary>
     /// The level to play by the simulator: candidates are the reachable levels of the plan's difficulty (not lost too often, a team that meets the criterion
     /// possible), not beaten ones first, higher first; each is searched once a day (<see cref="ICursedCityGame.SimulateAsync"/>) and the first whose best team
-    /// wins over <see cref="PushThreshold"/> is played with that team. Searched: a new search ran and failed this turn (the next one runs next turn).
+    /// wins over <see cref="PushThreshold"/> is played with that team. Searching: no level is ready to play and searches are still running (looked at again in a minute).
     /// With no forecast from the game, the planner's level as it is.
     /// </summary>
-    private async Task<(CcLevel? Level, bool Searched)> ChooseBySimAsync(CursedCityPlaySettings s, PlayContext ctx, CcLevel? planned, CancellationToken ct)
+    private async Task<(CcLevel? Level, bool Searching)> ChooseBySimAsync(CursedCityPlaySettings s, PlayContext ctx, CcLevel? planned, CancellationToken ct)
     {
         var plan = _plan!;
         var candidates = plan.Levels.Where(l => l.Stage.Difficulty == plan.Difficulty && l.Reachable && !l.Unbeatable && l.Team.Feasible
-                && !_dryShown.Contains(l.Stage.Id) && Spendable(s) >= Cost(l))
+                && !_dryShown.Contains(l.Stage.Id) && !_simFailed.Contains(l.Stage.Id) && Spendable(s) >= Cost(l))
             .OrderBy(l => l.Stage.Beaten).ThenBy(l => l.Stage.District.Contains("MainBoss", StringComparison.Ordinal))
             .ThenByDescending(l => l.Stage.Number).ThenByDescending(l => l.Stage.District).ToList();
+        var pending = 0;
         foreach (var c in candidates)
         {
             var own = _simOwnTeam.Contains(c.Stage.Id);
-            var searchedNow = false;
             if (!_sim.TryGetValue(c.Stage.Id, out var r))
             {
-                r = await game.SimulateAsync(c, !own, ct);
+                // The search runs beside the bot: a result that is not in yet skips the level for now (the next ones are searched while this one runs).
+                if (pending >= SearchAhead) break;
+                Task<CcSim?> Work(CancellationToken t) => game.SimulateAsync(c, !own, t);
+                var state = _search.Poll(c.Stage.Id, Work, out r, out var error);
+                if (state == SearchState.Pending && pending == 0)
+                {
+                    await _search.WaitAsync(c.Stage.Id, SearchGrace, ct);
+                    state = _search.Poll(c.Stage.Id, Work, out r, out error);
+                }
+                if (state == SearchState.Pending) { pending++; continue; }
+                if (state == SearchState.Failed)
+                {
+                    _simFailed.Add(c.Stage.Id);
+                    ctx.Event(AreaId, "sim", $"{CursedCityPlanner.Where(c.Stage)}: the team search failed ({error?.GetType().Name}: {error?.Message}); the level is left for today");
+                    continue;
+                }
+                _search.Remove(c.Stage.Id);
                 _sim[c.Stage.Id] = r;
-                searchedNow = true;
                 if (r is null) return (planned, false);   // the game has no forecast: the planner's choice
                 var verdict = r.WinRate > PushThreshold ? "played" : $"not played today (needs over {PushThreshold:P0})";
                 ctx.Event(AreaId, "sim", $"{CursedCityPlanner.Where(c.Stage)}: {(c.Stage.Beaten ? "beaten" : "not beaten")}; best team {string.Join(", ", r.Names)} " +
                     $"(#{string.Join(", #", r.Ids)}): simulated win {r.WinRate:P0} after gear-up: {verdict}. {r.Text}");
             }
             if (r is null) return (planned, false);
-            if (r.WinRate <= PushThreshold) { if (searchedNow) return (null, true); continue; }
+            if (r.WinRate <= PushThreshold) continue;
             _fromSim = !own;
             return (own ? c : await game.WithTeamAsync(c, r.Ids, ct), false);
         }
-        return (null, false);
+        return (null, pending > 0);
     }
 
     public AreaStatus Status(PlayContext ctx, Decision decision)

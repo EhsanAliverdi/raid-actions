@@ -567,7 +567,7 @@ public sealed partial class LivePlayGame : IFactionWarsGame
         return (data, gd, ChampionRatings.Load(extractorRoot), WithPrepared(Prepare.LocksFor(data, LockStore.Load(ExtractorOutput)), data));
     }
 
-    private readonly Dictionary<int, string> _names = [];
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<int, string> _names = [];
 
     /// <summary>A champion as the log names it: "Kael (#1)".</summary>
     private string Who(int id) => _names.TryGetValue(id, out var n) ? $"{n} (#{id})" : $"#{id}";

@@ -34,12 +34,15 @@ public sealed class FakeCursedCityGame : ICursedCityGame
     public Dictionary<int, double> ForecastByLevel { get; } = [];
     public List<(int Level, bool Search)> Simulations { get; } = [];
 
-    public Task<CcSim?> SimulateAsync(CcLevel level, bool searchTeam, CancellationToken ct)
+    /// <summary>A search of the level number that waits for this source (a slow background search); a search with no gate ends at once.</summary>
+    public Dictionary<int, TaskCompletionSource> Gates { get; } = [];
+
+    public async Task<CcSim?> SimulateAsync(CcLevel level, bool searchTeam, CancellationToken ct)
     {
-        Forecasts.Add(level.Stage.Number);
-        Simulations.Add((level.Stage.Number, searchTeam));
+        lock (Simulations) { Forecasts.Add(level.Stage.Number); Simulations.Add((level.Stage.Number, searchTeam)); }
+        if (Gates.TryGetValue(level.Stage.Number, out var gate)) await gate.Task.WaitAsync(ct);
         double? rate = ForecastByLevel.TryGetValue(level.Stage.Number, out var r) ? r : Forecast;
-        return Task.FromResult(rate is { } x ? new CcSim([.. level.Team.Members.Select(m => m.Id)], [.. level.Team.Members.Select(m => m.Name)], x, "fake") : null);
+        return rate is { } x ? new CcSim([.. level.Team.Members.Select(m => m.Id)], [.. level.Team.Members.Select(m => m.Name)], x, "fake") : null;
     }
     private readonly HashSet<int> _wearing = [];
 

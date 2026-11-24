@@ -10,6 +10,7 @@ public sealed partial class LivePlayGame
     /// <summary>Runs of the new engine per second opinion, and its time box (seconds): the bot's gates wait for it, so it stays short.</summary>
     public const int SecondOpinionRuns = 50;
     public const double SecondOpinionSeconds = 10;
+    private readonly HashSet<string> _secondDone = [];
 
     /// <summary>
     /// The second opinion of a simulating gate (Ehsan 2026-11-21): the same stage, team and gear plan through the ported engine (GameSimBuilder.WinRate), logged as `sim2: ...` and appended to
@@ -17,6 +18,10 @@ public sealed partial class LivePlayGame
     /// </summary>
     private void SecondOpinion(string area, int stageId, IReadOnlyList<int> team, PrepareResult? plan, double oldRate, SavedExport d, GameDataLookup g)
     {
+        // Once per area, stage, team and day (bot round 3): the same team is not run through the second engine again for every repeat of a gate.
+        bool fresh;
+        lock (_secondDone) fresh = _secondDone.Add($"{DateTime.Now:yyyy-MM-dd}|{area}|{stageId}|{string.Join(",", team)}");
+        if (!fresh) return;
         try
         {
             var (rate, runs, errors, _, firstError) = GameSimBuilder.WinRate(d, g, ExtractorOutput, stageId, team, SecondOpinionRuns, 1, plan, SecondOpinionSeconds);

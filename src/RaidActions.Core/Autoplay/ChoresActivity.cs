@@ -95,6 +95,9 @@ public sealed class ChoresActivity(IChoresGame game) : IActivity
 
     private readonly HashSet<string> _brought = [];
 
+    /// <summary>The quest dot was handed to Free rewards; again only after a look without it (a dot that stays lit is not sent every 3 minutes).</summary>
+    private bool _questDotSent;
+
     /// <summary>When each job last ran: a red dot brings a job back only after <see cref="DotJobGap"/> (2026-11-16: the Shop's dot stays lit, so every
     /// look brought the free-offer job again and it broke each chain of runs; Ehsan: "you play one level then go back and check market??").</summary>
     private readonly Dictionary<string, DateTime> _ranAt = [];
@@ -267,6 +270,15 @@ public sealed class ChoresActivity(IChoresGame game) : IActivity
                     _dotsAt = ctx.Utc + TimeSpan.FromMinutes(3);   // 2026-11-24 (Ehsan: "every time it goes back to the village it should check the red dots"): every 3 minutes between other areas; a chain of runs is cut only when 40 minutes late
                     var dots = await game.VillageRedDotsAsync(ct);
                     var acted = new List<string>();
+                    // A dot on Quests or Missions (2026-11-24, Ehsan: "there is a red dot on quests but it doesn't go there to collect it"): the Free
+                    // rewards area reads and claims them on its next turn (QuestsStale makes it urgent), not at its own interval.
+                    if (dots.Any(d => d.Button is "QuestButton" or "RecommendedQuestButton_h") && !_questDotSent)
+                    {
+                        ctx.QuestsStale = true;
+                        _questDotSent = true;
+                        acted.Add("QuestButton → quests (claimed next)");
+                    }
+                    else if (!dots.Any(d => d.Button is "QuestButton" or "RecommendedQuestButton_h")) _questDotSent = false;
                     foreach (var (button, dot) in dots)
                     {
                         var what = RedDots.For(button, dot);

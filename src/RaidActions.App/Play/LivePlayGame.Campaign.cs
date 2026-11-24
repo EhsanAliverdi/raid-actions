@@ -550,6 +550,14 @@ public sealed partial class LivePlayGame
             var s = await Settled(ct);
             var (_, targets, _) = await Read(ct);
             if (targets.Any(t => t.Kind == "portal-shard")) return;
+            // A summoned champion's card over the Portal (2026-11-24, 165078741: "portal-shard: not on screen (top PortalHeroInfoDialog)" paused the
+            // summon quest for the day): closed, and the Portal looked at again.
+            if (Top(s) is "PortalHeroInfoDialog" or "HeroInfoDialog")
+            {
+                await Back(Top(s)!, ct);
+                await Pause(1000, ct);
+                continue;
+            }
             if (!Input.NavigatingDriver.AtVillage(s)) { await HomeAsync(Action("to the village"), ct); continue; }
             if (await TapBuilding("portal", ct)) await Pause(1500, ct);
             else try

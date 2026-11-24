@@ -297,11 +297,11 @@ public sealed class AutoplayEngine(IReadOnlyList<IActivity> activities, IPlayGam
                     var wait = enabled.Select(a => _decisions[a.Id].UntilUtc).Where(t => t is not null).Min();
                     if (once) return Stop("nothing to do now" + (wait is { } w ? $" (next at {w.ToLocalTime():HH:mm:ss})" : ""));
                     var first = enabled.FirstOrDefault(a => _decisions[a.Id].UntilUtc == wait) ?? enabled[0];
-                    await Idle("waiting", $"{first.Name}: {_decisions[first.Id].Why}", wait, ct);
+                    await Idle("waiting", $"{Say(first.Name)}: {_decisions[first.Id].Why}", wait, ct);
                     continue;
                 }
 
-                (_engine, _detail, _next) = ("playing", $"{act.Name}: {_decisions[act.Id].Why}", null);
+                (_engine, _detail, _next) = ("playing", $"{Say(act.Name)}: {_decisions[act.Id].Why}", null);
                 _now = null;
                 _current = act;
                 ctx.ClearTask(new BotTask(act.Name, _decisions[act.Id].Why, 1, 1, ""));
@@ -585,11 +585,11 @@ public sealed class AutoplayEngine(IReadOnlyList<IActivity> activities, IPlayGam
     {
         if (_ctx is not { } ctx) return null;
         var current = _detail;
-        var waiting = activities.Where(a => a.IsEnabled(ctx.Settings) && _decisions.TryGetValue(a.Id, out var d) && d.UntilUtc is not null && !current.StartsWith(a.Name + ":", StringComparison.Ordinal))
+        var waiting = activities.Where(a => a.IsEnabled(ctx.Settings) && _decisions.TryGetValue(a.Id, out var d) && d.UntilUtc is not null && !current.StartsWith(Say(a.Name) + ":", StringComparison.Ordinal))
             .OrderBy(a => _decisions[a.Id].UntilUtc).FirstOrDefault();
         if (waiting is null) return null;
         var d0 = _decisions[waiting.Id];
-        return $"{waiting.Name} at {d0.UntilUtc!.Value.ToLocalTime():HH:mm}: {d0.Why}";
+        return $"{Say(waiting.Name)} at {d0.UntilUtc!.Value.ToLocalTime():HH:mm}: {d0.Why}";
     }
 
     /// <summary>The ordered plan after the current task: the areas due now in priority order, then the ones waiting by their time (the banner shows two).</summary>
@@ -597,9 +597,9 @@ public sealed class AutoplayEngine(IReadOnlyList<IActivity> activities, IPlayGam
     {
         if (_ctx is null || _enabledOrder.Count == 0) return null;
         var rest = _enabledOrder.Where(a => a != (_engine == "playing" ? _current : null) && _decisions.ContainsKey(a.Id)).ToList();
-        var due = rest.Where(a => _decisions[a.Id].Act).Select(a => $"{a.Name}: {_decisions[a.Id].Why}");
+        var due = rest.Where(a => _decisions[a.Id].Act).Select(a => $"{Say(a.Name)}: {_decisions[a.Id].Why}");
         var later = rest.Where(a => !_decisions[a.Id].Act && _decisions[a.Id].UntilUtc is not null).OrderBy(a => _decisions[a.Id].UntilUtc)
-            .Select(a => $"{a.Name} at {_decisions[a.Id].UntilUtc!.Value.ToLocalTime():HH:mm}");
+            .Select(a => $"{Say(a.Name)} at {_decisions[a.Id].UntilUtc!.Value.ToLocalTime():HH:mm}");
         return [.. due.Concat(later).Take(3)];
     }
 
@@ -617,8 +617,26 @@ public sealed class AutoplayEngine(IReadOnlyList<IActivity> activities, IPlayGam
     /// The status in more exact words (bot round 4; the fields are the same, only fuller): a step names its area, a running team search says its stage, time and
     /// best so far, a wait says until when. Pure.
     /// </summary>
+    /// <summary>An area's name as a player says it (bot round 5): the bot's own words for its jobs are turned into plain ones; game areas keep the game's names.</summary>
+    public static string Say(string areaName) => areaName switch
+    {
+        "Chores" => "Daily upkeep",
+        "Energy" => "Spending energy",
+        _ => areaName,
+    };
+
+    /// <summary>The bot's step text without its log prefixes ("STEP ", "autoplay: ").</summary>
+    public static string PlainStep(string step)
+    {
+        var x = step.Trim();
+        if (x.StartsWith("autoplay:", StringComparison.OrdinalIgnoreCase)) x = x[9..].TrimStart();
+        if (x.StartsWith("STEP ", StringComparison.Ordinal)) x = x[5..];
+        return x;
+    }
+
     public static (string? Now, string Detail) StatusWords(string engine, string? now, string detail, DateTime? until, string? area, string? searchNote)
     {
+        if (now is not null) now = PlainStep(now);
         if (engine == "playing")
         {
             if (searchNote is not null) now = now is null ? searchNote : $"{now} | {searchNote}";
@@ -636,7 +654,7 @@ public sealed class AutoplayEngine(IReadOnlyList<IActivity> activities, IPlayGam
         var ctx = _ctx;
         var areas = ctx is null ? [] : activities.Select(a => a.Status(ctx, _decisions.GetValueOrDefault(a.Id) ?? Decision.Off(a.IsEnabled(ctx.Settings) ? "starting" : "switched off"))).ToList();
         var clocks = ctx is null ? [] : ctx.Clocks.Values.Select(c => c.Out()).OfType<ClockOut>().ToList();
-        var (now, detail) = StatusWords(_engine, _now, _detail, _next, _current?.Name, game.ActivityNote);
+        var (now, detail) = StatusWords(_engine, _now, _detail, _next, _current is null ? null : Say(_current.Name), game.ActivityNote);
         host.WriteStatus(new AutoplayStatus(host.UtcNow, host.ProcessId, dryRun, _engine, detail, _next, clocks, areas, [.. _recent.TakeLast(20)])
             { Now = _engine == "playing" ? now : null, Next = NextText(), Task = _engine == "playing" ? ctx?.Task : null, NextTasks = NextTasks(), Goal = GoalNow(), Switch = SwitchNow() });
     }

@@ -177,7 +177,7 @@ public sealed partial class LivePlayGame : ICursedCityGame
             // Runs on the activity's background search (bot round 3): the bot plays other areas meanwhile.
             log($"autoplay: Cursed City: team search started in the background for {CursedCityPlanner.Where(level.Stage)} (stage {level.Stage.Id})");
             RaidExtractor.Battle.StageTeam.Pick? pick;
-            try { pick = SearchTeam(d, g, r, l, level.Stage.Id); }
+            try { pick = SearchTeam(d, g, r, l, level.Stage.Id, pool: CursedCityPool(d, level), label: $"Cursed City {CursedCityPlanner.Where(level.Stage)}"); }
             catch (InvalidOperationException e) when (e.Message.Contains("not in the static data", StringComparison.Ordinal)) { return null; }
             if (pick is null) return new CcSim([], [], 0, "no team could be simulated");
             ids = pick.Ids; names = pick.Names; plan = pick.Gear;
@@ -198,6 +198,27 @@ public sealed partial class LivePlayGame : ICursedCityGame
         if (why.Contains("not in the static data", StringComparison.Ordinal)) return null;
         SecondOpinion(CursedCityActivity.AreaId, level.Stage.Id, ids, plan, rate, d, g);
         return new CcSim(ids, names, rate, why);
+    }
+
+    /// <summary>
+    /// The champions a Cursed City level's team search may use (bot round 5, 2026-11-25: the search drew from all champions, so it picked teams the team screen refused:
+    /// "N planned champion(s) are locked on this level (193 in all)"): those that meet the level's criterion (every member must, see plan/cursed-city.md) and are not
+    /// known locked in the city this rotation or disabled on this level, strongest first. Null: no restriction known (the search's own pool).
+    /// </summary>
+    internal List<int>? CursedCityPool(SavedExport d, CcLevel level)
+    {
+        var locked = Snapshot(_ccLocked);
+        var disabled = _ccDisabled.TryGetValue(level.Stage.Id, out var dis) ? Snapshot(dis) : [];
+        return CursedCitySearchPool.From(d.Champions, level.Stage.Active, locked, disabled);
+    }
+
+    /// <summary>A copy of a set the bot's thread may be changing (the search runs on another thread).</summary>
+    private static HashSet<int> Snapshot(HashSet<int> set)
+    {
+        for (var i = 0; i < 5; i++)
+            try { return [.. set]; }
+            catch (InvalidOperationException) { }
+        return [];
     }
 
     public async Task<CcLevel> WithTeamAsync(CcLevel level, IReadOnlyList<int> ids, CancellationToken ct)
@@ -472,18 +493,21 @@ public sealed partial class LivePlayGame : ICursedCityGame
     /// <summary>Every slot of the team screen emptied (the game keeps the last team in them): only then does Locked mean "not for this level".</summary>
     private async Task EmptySlots(CancellationToken ct)
     {
-        for (var i = 0; i < 6; i++)
+        // A champion that stays after the tap was sent again (the driver repeats team-slot taps) is left in its slot (a locked one cannot be taken out,
+        // 2026-11-25 09:42: #1707, in the city's rotation lock list, stopped the level with "expected #1707 leaves the team"): the next one is emptied.
+        var stuck = new HashSet<int>();
+        for (var i = 0; i < 8; i++)
         {
             var (_, _, play) = await Read(ct);
-            var id = (play.TeamIds ?? []).FirstOrDefault();
+            var slots = play.TeamIds ?? [];
+            var id = slots.FirstOrDefault(x => x != 0 && !stuck.Contains(x));
             if (id == 0) return;
-            // The last one may refuse to leave (2026-11-01: three left, Vagabond stayed): not fatal, it goes once another is in.
-            var last = (play.TeamIds ?? []).Count == 1;
+            var last = slots.Count == 1;
             try { await Click("team-slot", x => x.Id == id && x.View == PlayTargets.CcTeamView, (_, lazy) => !(lazy().TeamIds ?? []).Contains(id), $"{Who(id)} leaves the team", ct); }
-            catch (PlayStopException e) when (last && e.Message.StartsWith("After clicking", StringComparison.Ordinal))
+            catch (PlayStopException e) when (e.Message.StartsWith("After clicking", StringComparison.Ordinal))
             {
-                log($"autoplay: {Who(id)} stays in the last slot for now");
-                return;
+                log($"autoplay: {Who(id)} stays in its slot{(last ? " (the last one)" : "")}: {e.Message}");
+                stuck.Add(id);
             }
         }
     }

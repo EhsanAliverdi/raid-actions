@@ -121,6 +121,8 @@ public static class AutoplayCommand
             host.WriteStatus(new AutoplayStatus(DateTime.UtcNow, Environment.ProcessId, dry, "error", problem!, null, [], [], []));
             return Cli.Failed;
         }
+        // Every battle recorded (Ehsan 2026-11-24: "from now on make sure you record everything"): the battle recorder started when it is not running.
+        if (!dry) Print(BattleRecorder.Ensure(GameCommands.LivePaths(outDir).RaidExtractorRoot));
         using (live)
         {
             // The bot plays the account the app shows (raid-extractor plan/multi-account.md): another account in the game is not played.

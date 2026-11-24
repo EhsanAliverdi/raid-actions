@@ -216,3 +216,44 @@ Tests: `BotRound6Tests` (repeat while claiming then left, nothing claimed left u
 the old "dot stays lit ... within the hour" test is replaced by these. Full suite: 30 failures, all environmental (scratch build, as in earlier rounds).
 Needs a live look: `PeekVillageRedDotsAsync` on the real village (the read cost and the "village arrival" log line), a lit Shop dot with a free offer (repeat then stop), the Events dot after a claim,
 the first "dot stays lit" lines for Market/Academy/Inbox on a real account.
+
+## Bot round 7 (2026-11-25, branch bot-ui7; banner: raid-extractor branch banner7): the day record, a banner that covers the bot, Resume now
+
+Ehsan: "I want the bot banner to be fixed size and styled better ... a section showing what needs to be done today and what is already done ... The banner should cover the bot in
+one glance." "The buttons on the banner need proper style." "The bot is stateless: every time it comes to an account it starts everything from the beginning."
+
+**1. The day record.** One file per account per game day (UTC date, the game's day): `output\accounts\<id>\autoplay\today-yyyy-MM-dd.json` (`DayRecord`, Core). Fields:
+`date`, `updatedUtc`, `items[]` (`id`, `group`, `label`, `state` = Todo | Done | Cannot, `done` count, `left` count (-1: as many as the resource allows), `reason`, `updatedUtc`),
+`quests[]` (`tab`, `done`, `total`, `cannot`: Daily, Weekly, Monthly), `questsReadUtc`, `questsDirty`, `needs[]` (the open quests as the areas spend them down), `counts{}` (battles per area).
+An item's done count never goes down within the day; a file of another day is never taken (a new day starts a new record, quests read again).
+Who writes it: the engine after every turn and at every stop (`AutoplayEngine.RefreshDay`), from `IActivity.DayItems` (new, optional): Energy rows (runs done and left, "cannot" for a closed
+dungeon or nothing beaten), Classic Arena / Tag Team / Live Arena (battles done today, fights left from the tokens), Clan Boss / Hydra / Chimera / Doom Tower / Cursed City / Faction Wars
+(battles done, keys left), Free rewards (playtime gifts), Chores (pass, free offers, inbox, Sparring Pit as done with their claims, "to do" while a dot brings them, "cannot" while the dot
+stays lit with nothing to claim; clan check-in; gear clean-up). An area without its own items gets one from its decision. A hold of two hours or more shows as "cannot" with its reason.
+Battles are counted by the engine from each area's counter around every turn (so a restart keeps counting; battles fought earlier today by a bot before this build are not in the record).
+The quest board counts come from every read of the quests window (`DayQuests.Summarize`: done of all per tab, and the open quests the bot cannot play).
+
+**What a new bot redid at every start (bot.log of the four accounts, 29 starts, 22-25 Nov), and what is stopped.**
+- Quests window and Missions opened and all tabs read: 29 of 29 starts (20 of them "Claim all: not found", i.e. read only). The old skip needed "nothing playable at the last read".
+  Now: the record knows the board (read today, nothing played or claimed since: `QuestsDirty`) and the quest dot is not lit -> not opened; the quests left to play come from the record
+  (`needs`). A quest fight, a lit dot, a new day or the fallback minutes still read it.
+- Pass/Events visit that claimed nothing while the dot stayed lit: 9 of 29 starts. The "not claimable" memory (and the repeat counters, the clan check-in and Clan vs Clan timers) was not
+  kept across bots; they are now part of Chores' saved state, so the next bot leaves a dot that stayed lit with nothing to claim until it goes out (or 4 hours).
+- Clan check-in and the Clan vs Clan page: their next-visit times were lost at every start (a visit at each start if switched on); kept now.
+- Not changed: the arena board look (a battle changes the board, so the next bot must read it; the visit is also the fight), the gear clean-up (setting "every run"), playtime gifts
+  ("none ready: not opened" costs nothing), the red-dot round (a memory read, no taps).
+
+**2. Resume now.** The engine's yield on the person's own input (`PersonLastInputUtc`, status "yielding", "you are using the PC: hands off"; `--no-yield` sets `YieldToPersonMinutes` to 0 and so
+never yields) now also reads `autoplay\resume-now.request` through `IAutoplayHost.TakeResumeNow` (consumed when read). It is its own file, not `pause.request`: no Pause or Resume of the app.
+After it the person's input is ignored for 5 minutes (`ResumeNowGrace`), so a moving mouse does not put the bot straight back to waiting; the event "Resume now from the banner" is logged.
+A stale request is deleted when the bot starts.
+
+**3. The banner (raid-extractor `Raid.Desktop`, branch banner7).** Fixed 690 x 270. Header (account, minutes left in the turn, next account), Now / detail / Next in plain words, the "Today" headline
+and list from the day record (two columns of six: `[ ]` to do with the count left and done, `[x]` done, `[-]` cannot with a short reason; more than twelve fold into "+N more", all on hover),
+the quest line. One row of buttons, same size and rounded shape: Pause/Resume amber, Stop red, Resume now green (only while the hands-off wait is active), Kill now neutral; tooltips carry the shortcut
+(P, S, R while the banner is in front; Ctrl+Alt+Esc anywhere for Kill). Long text: ellipsis, full text on hover.
+
+Tests: `BotRound7Tests` (Resume now ends the wait and is no pause), `BotRound7DayTests` (record follows the arena, carry-on across a bot, new game day, update rules, file per day, quest counts,
+quests not reopened with a known board and no dot / reopened with a dot or a quest fight, a stuck pass dot not visited by the next bot); desktop `BannerTodayTests`.
+Needs a live look: the banner layout on a real screen (nothing could be run here), the day record's first files on each account, a restart with the quest dot dark (the log line "quests not opened:
+... today's record knows the board"), and Resume now while "you are using the PC" shows.

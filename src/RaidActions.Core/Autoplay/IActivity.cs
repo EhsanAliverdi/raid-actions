@@ -35,6 +35,13 @@ public interface IActivity
 
     /// <summary>Takes back <see cref="SaveState"/>'s JSON from the last bot on this account (at <paramref name="utc"/>, the new bot's start).</summary>
     void LoadState(string json, DateTime utc) { }
+
+    /// <summary>
+    /// What this area has planned for the game day and how far it is (the day record, bot round 7): one item per thing ("Arcane Keep Hard stage 3": 2 done, 1 left;
+    /// "Clan check-in": done; "Tag Team": cannot, no tokens). Cheap, reads nothing from the game. Null: the engine writes one item from the area's decision.
+    /// </summary>
+    IReadOnlyList<DayItem>? DayItems(PlayContext ctx) => null;
+
     Task<string> RunTurnAsync(PlayContext ctx, CancellationToken ct);
     AreaStatus Status(PlayContext ctx, Decision decision);
 }
@@ -65,7 +72,19 @@ public sealed class PlayContext(AutoplaySettings settings, IPlayGame game, IAuto
     public List<QuestNeed> QuestNeeds { get; set; } = [];
 
     /// <summary>A quest row was won: read the quests at the next chance.</summary>
-    public bool QuestsStale { get; set; }
+    public bool QuestsStale
+    {
+        get => _questsStale;
+        set
+        {
+            _questsStale = value;
+            if (value && Day is { } d) d.QuestsDirty = true;   // the board no longer matches the record: the next bot must read it too
+        }
+    }
+    private bool _questsStale;
+
+    /// <summary>The day record of this account and game day (bot round 7); the engine keeps it, the areas read it and report into it.</summary>
+    public DayRecord Day { get; set; } = DayRecord.New(host.UtcNow);
 
     /// <summary>What is left of a quest kind now (0: no open quest asks it, or quests are off).</summary>
     public int QuestLeft(QuestNeedKind kind) => Settings.Quests.Enabled ? QuestPlanner.Left(QuestNeeds, kind) : 0;

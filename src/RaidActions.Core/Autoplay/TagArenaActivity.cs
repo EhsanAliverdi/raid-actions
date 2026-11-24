@@ -173,6 +173,9 @@ public sealed class TagArenaActivity(ITagArenaGame game) : IActivity
         return "";
     }
 
+    public IReadOnlyList<DayItem>? DayItems(PlayContext ctx) =>
+        [DayItemKit.Fights(ctx, Id, "Arenas", "Tag Team Arena", _tokens is { } t ? ArenaRules.SpendableTokens(t, ctx.Settings.TagArena) : null, _tokens is { } t0 && ArenaRules.SpendableTokens(t0, ctx.Settings.TagArena) == 0 ? "no token now" : null)];
+
     public AreaStatus Status(PlayContext ctx, Decision decision)
     {
         var s = ctx.Settings.TagArena;

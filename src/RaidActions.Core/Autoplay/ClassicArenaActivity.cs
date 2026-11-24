@@ -249,6 +249,15 @@ public sealed class ClassicArenaActivity : IActivity
         return why.Count == 0 ? "" : "; skipped: " + string.Join(", ", why) + $" (powers {string.Join(", ", _board.Opponents.Select(o => o.Power.ToString("N0")))})";
     }
 
+    public IReadOnlyList<DayItem>? DayItems(PlayContext ctx)
+    {
+        var s = ctx.Settings.ClassicArena;
+        var spend = ctx.Expected("Token") is { } t ? ArenaRules.SpendableTokens(t, s) : (int?)null;
+        var item = DayItemKit.Fights(ctx, Id, "Arenas", "Classic Arena", spend is { } n ? (int)n : null, spend == 0 ? "no token now" : null);
+        if (s.MaxBattlesPerDay > 0 && ctx.Day.Count(Id + ":battles") >= s.MaxBattlesPerDay) item = item with { State = DayState.Done, Left = 0, Reason = "the daily limit" };
+        return [item];
+    }
+
     public AreaStatus Status(PlayContext ctx, Decision decision)
     {
         var s = ctx.Settings.ClassicArena;

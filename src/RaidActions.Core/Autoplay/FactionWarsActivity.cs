@@ -281,6 +281,12 @@ public sealed class FactionWarsActivity(IFactionWarsGame game) : IActivity
         }
     }
 
+    public IReadOnlyList<DayItem>? DayItems(PlayContext ctx)
+    {
+        if (_day?.Open is not { Count: > 0 } open) return [DayItemKit.Fights(ctx, Id, "Keys", "Faction Wars", _day is null ? null : 0, _day is null ? null : "no crypt open")];
+        return [.. open.Select(c => new DayItem($"{Id}:{c.Faction}", "Keys", $"Faction Wars: {c.Name}", DayState.Todo, 0, c.Keys, c.Keys == 0 ? "no key now" : null))];
+    }
+
     public AreaStatus Status(PlayContext ctx, Decision decision)
     {
         var s = ctx.Settings.FactionWars;

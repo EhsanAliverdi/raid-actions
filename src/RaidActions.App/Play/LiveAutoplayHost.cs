@@ -46,6 +46,19 @@ public sealed class LiveAutoplayHost(string dir, Action<string> print, bool watc
         catch (IOException) { return DateTime.UtcNow; }
     }
 
+    /// <summary>The banner's "Resume now" (resume-now.request, not the pause file): consumed when read.</summary>
+    public bool TakeResumeNow()
+    {
+        var path = RaidActions.Autoplay.PauseGate.ResumeNowPathIn(dir);
+        try
+        {
+            if (!File.Exists(path)) return false;
+            File.Delete(path);
+            return true;
+        }
+        catch (IOException) { return false; }
+    }
+
     public void PauseBegan() => MouseInput.ReleaseStuck();
 
     /// <summary>Set by the command: re-reads the game after a pause (the account it shows, whether it is still open); null: go on.</summary>
@@ -307,6 +320,14 @@ public sealed class LiveAutoplayHost(string dir, Action<string> print, bool watc
     public QuestSnapshot? LoadQuests() => QuestSnapshot.Load(dir);
 
     public void SaveQuestBoard(QuestBoard board) => board.Save(dir);
+
+    public DayRecord? LoadDay(DateTime utc) => File.Exists(DayRecord.PathIn(dir, DayRecord.DateOf(utc))) ? DayRecord.LoadOrNew(dir, utc) : null;
+
+    public void SaveDay(DayRecord day)
+    {
+        try { day.Save(dir); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+    }
 
     private (DateOnly Day, IReadOnlySet<string> Closed)? _schedule;
 

@@ -18,6 +18,9 @@ public interface IAutoplayHost
     /// <summary>When the app asked for a pause (UTC); null: not paused. While it is set the bot sends no input.</summary>
     DateTime? PausedSince() => null;
 
+    /// <summary>The banner's "Resume now" was asked while the bot waits for the person's input to go quiet: true once (the request is consumed).</summary>
+    bool TakeResumeNow() => false;
+
     /// <summary>The pause begins: the host lets go of any held input.</summary>
     void PauseBegan() { }
 
@@ -70,6 +73,12 @@ public interface IAutoplayHost
 
     /// <summary>The last quest read kept by <see cref="SaveQuests"/> (by an earlier bot on this account too); null when none.</summary>
     QuestSnapshot? LoadQuests() => null;
+
+    /// <summary>The day record kept for this game day (UTC date), by an earlier bot on this account too; null when none (a new record starts).</summary>
+    DayRecord? LoadDay(DateTime utc) => null;
+
+    /// <summary>Keeps the day record (today-&lt;date&gt;.json) for the next bot and the banner.</summary>
+    void SaveDay(DayRecord day) { }
 
     /// <summary>Every quest of the read, done ones too (the app's quest table).</summary>
     void SaveQuestBoard(QuestBoard board) { }
@@ -153,6 +162,9 @@ public sealed class AutoplayEngine(IReadOnlyList<IActivity> activities, IPlayGam
         // Spirit Keep potions on Monday at 11:10; the bot coming at 14:00 must not act on the old read): the read closes the tasks of quests gone.
         var ctx = _ctx = new PlayContext(settings, game, host, dryRun, Remember) { QuestNeeds = [.. StartNeeds], QuestsStale = StartNeeds.Count == 0 };
         ctx.Reported = () => { if (host.UtcNow - _nowWritten >= TimeSpan.FromSeconds(2) || _now is null) WriteStatus(); };
+        // The day record (bot round 7): what the account's earlier bots did today; a new bot carries on from it.
+        ctx.Day = host.LoadDay(host.UtcNow) is { } kept && kept.IsDay(host.UtcNow) ? kept : DayRecord.New(host.UtcNow);
+        if (StartNeeds.Count == 0 && ctx.Day.QuestsKnown) ctx.QuestNeeds = [.. ctx.Day.Needs];   // known today: planned on from the record (the read itself is skipped when no dot says otherwise)
         ctx.RestoreHolds(host.RecentEvents());
         // What the areas knew when the last bot here stopped (Ehsan 2026-11-06: "track stuff, don't just check them": the arena's board and refresh, the
         // reward checks' times), so a rotation's new bot does not go and look again.
@@ -212,8 +224,15 @@ public sealed class AutoplayEngine(IReadOnlyList<IActivity> activities, IPlayGam
                     await Idle("waiting", "no input reaches the game: " + blocked, now + TimeSpan.FromMinutes(1), ct, untilOnly: true);
                     continue;
                 }
-                if (host.PersonLastInputUtc() is { } person && now - person < TimeSpan.FromMinutes(Math.Max(0, p.YieldToPersonMinutes)))
+                if (host.PersonLastInputUtc() is { } person && now - person < TimeSpan.FromMinutes(Math.Max(0, p.YieldToPersonMinutes)) && now >= _noYieldUntil)
                 {
+                    // "Resume now" on the banner (not the app's pause): the person's input is ignored for a while, so the bot goes on at once.
+                    if (host.TakeResumeNow())
+                    {
+                        _noYieldUntil = now + ResumeNowGrace;
+                        Remember(new AutoplayEvent(now, "engine", "resume", $"Resume now from the banner: the bot goes on though the PC is in use (for {ResumeNowGrace.TotalMinutes:0} min)"));
+                        continue;
+                    }
                     await Idle("yielding", "you are using the PC: hands off", person.AddMinutes(p.YieldToPersonMinutes), ct);
                     continue;
                 }
@@ -318,7 +337,10 @@ public sealed class AutoplayEngine(IReadOnlyList<IActivity> activities, IPlayGam
                     // 2-3 s and two were made per turn: 84 minutes in three days over four accounts).
                     var before = ReusableHoldings() ?? await Holdings(ct);
                     _lastHoldings = null;
+                    var battlesBefore = BattlesOf(act, ctx);
                     var done = await act.RunTurnAsync(ctx, ct);
+                    // The day record counts the area's battles whatever bot fights them (bot round 7); the area's own counter starts at 0 in each bot.
+                    ctx.Day.Bump(act.Id + ":battles", BattlesOf(act, ctx) - battlesBefore);
                     // What the turn brought in, and from where (the rewards log; nothing in a dry run).
                     Holdings? afterHoldings = null;
                     if (!dryRun && before is not null)
@@ -414,6 +436,10 @@ public sealed class AutoplayEngine(IReadOnlyList<IActivity> activities, IPlayGam
     }
 
     private DateTime _dotPeekAt = DateTime.MinValue;
+
+    /// <summary>After "Resume now" the person's input is not waited for this long.</summary>
+    public static readonly TimeSpan ResumeNowGrace = TimeSpan.FromMinutes(5);
+    private DateTime _noYieldUntil = DateTime.MinValue;
 
     /// <summary>
     /// The village's red dots read on every arrival at the village (no taps; the game says by a null that it is elsewhere), and handed to Chores, whose jobs
@@ -576,6 +602,62 @@ public sealed class AutoplayEngine(IReadOnlyList<IActivity> activities, IPlayGam
         states[PlayedKey] = System.Text.Json.JsonSerializer.Serialize(_lastPlayedUtc);
         try { host.SaveActivityState(states); }
         catch (IOException) { }
+        RefreshDay();
+    }
+
+    private string _daySaved = "";
+
+    private int BattlesOf(IActivity a, PlayContext ctx)
+    {
+        try { return a.Status(ctx, _decisions.GetValueOrDefault(a.Id) ?? Decision.Off("")).Counters.GetValueOrDefault("Battles"); }
+        catch (Exception e) when (e is not OperationCanceledException) { return 0; }
+    }
+
+    /// <summary>A hold this long is more than a wait: the area cannot play today (not open yet, no team, errors).</summary>
+    public static readonly TimeSpan LongHold = TimeSpan.FromHours(2);
+
+    /// <summary>
+    /// The day record brought up to date (bot round 7): each enabled area's items (<see cref="IActivity.DayItems"/>, else one item from its decision), a new record
+    /// when the game day (UTC) has turned, saved only when something changed.
+    /// </summary>
+    private void RefreshDay()
+    {
+        if (_ctx is not { } ctx) return;
+        var now = host.UtcNow;
+        if (!ctx.Day.IsDay(now))
+        {
+            ctx.Day = host.LoadDay(now) is { } kept && kept.IsDay(now) ? kept : DayRecord.New(now);
+            ctx.QuestsStale = true;   // a new game day: new quests
+        }
+        if (ctx.Day.QuestsReadUtc is not null) ctx.Day.Needs = [.. ctx.QuestNeeds];
+        foreach (var a in activities.Where(a => a.IsEnabled(ctx.Settings)))
+        {
+            IReadOnlyList<DayItem>? items;
+            try { items = a.DayItems(ctx) ?? DayItemFor(a, ctx); }
+            catch (Exception e) when (e is not OperationCanceledException) { items = null; }
+            foreach (var i in items ?? []) ctx.Day.Upsert(i, now);
+            // Held for hours (locked, no team, repeated errors): to the day's list as "cannot", with the reason.
+            if (ctx.Held(a.Id) is { } held && held.Until - now >= LongHold)
+                ctx.Day.Upsert(new DayItem(a.Id + ":held", "Areas", Say(a.Name), DayState.Cannot, 0, 0, held.Why), now);
+            else if (ctx.Day.Get(a.Id + ":held") is not null)
+                ctx.Day.Items.RemoveAll(x => x.Id == a.Id + ":held");
+        }
+        try
+        {
+            var json = System.Text.Json.JsonSerializer.Serialize(ctx.Day);
+            if (json == _daySaved) return;
+            _daySaved = json;
+            host.SaveDay(ctx.Day);
+        }
+        catch (Exception e) when (e is IOException or System.Text.Json.JsonException) { }
+    }
+
+    /// <summary>An area that reports no items of its own: one item from what it wants now (to do), or from having nothing left (done).</summary>
+    private IReadOnlyList<DayItem>? DayItemFor(IActivity a, PlayContext ctx)
+    {
+        var d = a.Decide(ctx);
+        var state = d.Act || d.UntilUtc is not null ? DayState.Todo : DayState.Done;
+        return [new DayItem(a.Id, "Areas", Say(a.Name), state, 0, state == DayState.Todo ? -1 : 0, d.Why)];
     }
 
     private string Stop(string why, bool error = false)

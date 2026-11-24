@@ -16,6 +16,12 @@ public static class PauseGate
 
     public static string PathIn(string accountDir) => Path.Combine(accountDir, "autoplay", "pause.request");
 
+    /// <summary>
+    /// The banner's "Resume now" request (bot round 7, Ehsan 2026-11-25): ends the hands-off wait for the person's own input at once. It is not the app's pause:
+    /// a separate file the bot deletes when it honours it, so it never counts as Pause or Resume.
+    /// </summary>
+    public static string ResumeNowPathIn(string accountDir) => Path.Combine(accountDir, "autoplay", "resume-now.request");
+
     /// <summary>Set by the live host: whether a pause is asked now.</summary>
     public static Func<bool>? IsPaused { get; set; }
 

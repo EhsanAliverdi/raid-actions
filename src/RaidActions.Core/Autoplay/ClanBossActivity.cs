@@ -105,6 +105,12 @@ public sealed class HydraActivity(IClanBossGame game) : IActivity
         return _last;
     }
 
+    public IReadOnlyList<DayItem>? DayItems(PlayContext ctx)
+    {
+        var keys = _account is { } a ? (int)Math.Floor(a.Keys) : (int?)null;
+        return [DayItemKit.Fights(ctx, Id, "Keys", "Hydra", keys, keys == 0 ? "no key now" : null)];
+    }
+
     public AreaStatus Status(PlayContext ctx, Decision decision)
     {
         var s = ctx.Settings.Hydra;
@@ -176,6 +182,12 @@ public sealed class ChimeraActivity(IClanBossGame game) : IActivity
         _account = await game.ReadChimeraAsync(ct);
         _readAt = ctx.Utc;
         return _last;
+    }
+
+    public IReadOnlyList<DayItem>? DayItems(PlayContext ctx)
+    {
+        var keys = _account is { } a ? (int)Math.Floor(a.Keys) : (int?)null;
+        return [DayItemKit.Fights(ctx, Id, "Keys", "Chimera", keys, keys == 0 ? "no key now" : null)];
     }
 
     public AreaStatus Status(PlayContext ctx, Decision decision)
@@ -375,6 +387,12 @@ public sealed class ClanBossActivity(IClanBossGame game) : IActivity
         _account = await game.ReadClanBossAsync(ct);
         _readAt = ctx.Utc;
         return _last;
+    }
+
+    public IReadOnlyList<DayItem>? DayItems(PlayContext ctx)
+    {
+        var keys = _account is { } a ? (int)Math.Floor(a.Keys) : (int?)null;
+        return [DayItemKit.Fights(ctx, Id, "Keys", "Clan Boss", keys, keys == 0 ? "no key now" : null)];
     }
 
     public AreaStatus Status(PlayContext ctx, Decision decision)

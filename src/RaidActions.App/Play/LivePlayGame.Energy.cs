@@ -151,6 +151,17 @@ public sealed partial class LivePlayGame : IEnergyGame
                 var merged = farmers.Concat(kept).Concat(team.Where(id => !farmers.Contains(id) && !kept.Contains(id))).Distinct().Take(slots).ToList();
                 if (kept.Count > 0) log($"autoplay: kept in the team (not maxed): {string.Join(", ", kept.Select(Who))}");
                 team = merged;
+                // A slot freed by a left-out food champion is filled with other food (2026-11-24, 165078741 Ice Golem 13: Gliseah not pickable, the
+                // run went in with 4 of 5; Ehsan: "bot with only 4 champions not 5, why?").
+                if (team.Count < slots && gone.Count > 0)
+                {
+                    var rules = AutoplaySettings.Load(ExtractorOutput).Energy.Food with { UseVault = true };
+                    var more = champs.Values.Where(c => !team.Contains(c.Id) && !c.InBathhouse && !_notPickable.Contains(c.Id) && !_unpickable.Contains(c.Id)
+                            && !FoodPlanner.Maxed(c) && FoodPlanner.IsFood(c, rules, run.Target.Team))
+                        .OrderByDescending(c => c.Level > 1).ThenBy(c => c.Rank).Take(slots - team.Count).Select(c => c.Id).ToList();
+                    if (more.Count > 0) log($"autoplay: the team had {team.Count} of {slots}: food added: {string.Join(", ", more.Select(Who))}");
+                    team = [.. team, .. more];
+                }
             }
             if (team.Count == 0)
             {

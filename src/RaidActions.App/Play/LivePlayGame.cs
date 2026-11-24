@@ -1068,7 +1068,11 @@ public sealed partial class LivePlayGame(LiveGame game, UnityUi ui, string folde
     private async Task Back(string view, CancellationToken ct)
     {
         var (_, targets, _) = await Read(ct);
-        var kind = targets.Any(t => t.View == view && t.Kind == "dialog-close" && t.NotClickable is null) ? "dialog-close" : "back";
+        // The champion screen's close is its own kind (2026-11-24, 165078741: HeroesInfoOverlay over a dungeon result, "back: not on screen", the bot
+        // looped on going home): used when the screen has no dialog close.
+        var kind = targets.Any(t => t.View == view && t.Kind == "dialog-close" && t.NotClickable is null) ? "dialog-close"
+            : !targets.Any(t => t.View == view && t.Kind == "back" && t.NotClickable is null) && targets.Any(t => t.View == view && t.Kind == "screen-close" && t.NotClickable is null) ? "screen-close"
+            : "back";
         try { await Click(kind, null, (s2, _) => Top(s2) != view, $"{view} closes", ct, view: view); }
         catch (PlayStopException e) when (e.Message.Contains("outside the client area", StringComparison.Ordinal))
         {

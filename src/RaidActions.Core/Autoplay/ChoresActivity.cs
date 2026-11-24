@@ -264,7 +264,7 @@ public sealed class ChoresActivity(IChoresGame game) : IActivity
                 }
                 case "dots":
                 {
-                    _dotsAt = ctx.Utc + TimeSpan.FromMinutes(10);   // 2026-11-24: every 10 minutes (reward screens now open only on a dot)
+                    _dotsAt = ctx.Utc + TimeSpan.FromMinutes(3);   // 2026-11-24 (Ehsan: "every time it goes back to the village it should check the red dots"): every 3 minutes between other areas; a chain of runs is cut only when 40 minutes late
                     var dots = await game.VillageRedDotsAsync(ct);
                     var acted = new List<string>();
                     foreach (var (button, dot) in dots)

@@ -471,8 +471,19 @@ public sealed partial class LivePlayGame : IChoresGame
                 var cards = (await Read(ct)).Targets.Count(t => t.Kind == "pass-card");
                 for (var k = 0; k < cards; k++)
                 {
-                    try { await Click("pass-card", t => t.Id == k, (s2, _) => Top(s2) == view, $"pass {k + 1} opens", ct, within: TimeSpan.FromSeconds(6)); }
-                    catch (PlayStopException e) when (e.Message.StartsWith("After clicking", StringComparison.Ordinal)) { continue; }
+                    // A card outside the hub's scroll view is dragged in first (2026-11-24: "pass-card: not fully visible (outside its scroll
+                    // viewport)" stopped the whole pass job for an hour, the Events and Tournaments rewards with it); one that still cannot be reached is left.
+                    try
+                    {
+                        await DragIntoView("pass-card", ct, t => t.Id == k);
+                        await Click("pass-card", t => t.Id == k, (s2, _) => Top(s2) == view, $"pass {k + 1} opens", ct, within: TimeSpan.FromSeconds(6));
+                    }
+                    catch (PlayStopException e) when (e.Message.StartsWith("After clicking", StringComparison.Ordinal) || e.Message.Contains("not fully visible", StringComparison.Ordinal)
+                        || e.Message.Contains("scroll", StringComparison.OrdinalIgnoreCase))
+                    {
+                        log($"autoplay: pass {k + 1} left: {e.Message}");
+                        continue;
+                    }
                     await Pause(1500, ct);
                     claimed += await ClaimOn(view, tab, dryRun, ct);
                     await Back(view, ct);

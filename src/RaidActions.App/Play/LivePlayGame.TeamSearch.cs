@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Globalization;
+using RaidActions.Autoplay;
 using RaidExtractor;
 using RaidExtractor.Battle;
 
@@ -23,23 +24,25 @@ public sealed partial class LivePlayGame
     /// gear plan (<see cref="StageTeam.Pick.FromCache"/>): the caller makes the bot's own plan. Throws InvalidOperationException when the stage is not in the static data.
     /// </summary>
     private readonly System.Collections.Concurrent.ConcurrentDictionary<int, (DateTime Start, double? Best)> _searchesRunning = new();
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<int, string> _searchLabels = new();
 
     /// <summary>"simulating teams for stage N (42 s, best so far 63%)" for each search running now, foreground or background (the status's words).</summary>
     public string? ActivityNote => _searchesRunning.IsEmpty ? null
-        : string.Join("; ", _searchesRunning.Select(kv => $"simulating teams for stage {kv.Key} ({(DateTime.UtcNow - kv.Value.Start).TotalSeconds:0} s{(kv.Value.Best is { } b ? $", best so far {b:P0}" : "")})"));
+        : string.Join("; ", _searchesRunning.Select(kv => $"picking a team for {(_searchLabels.TryGetValue(kv.Key, out var l) ? l : "this stage")} ({(DateTime.UtcNow - kv.Value.Start).TotalSeconds:0} s{(kv.Value.Best is { } b ? $", best so far {b:P0} win" : "")})"));
 
-    internal StageTeam.Pick? SearchTeam(SavedExport data, GameDataLookup gd, ChampionRatings ratings, Locks locks, int stageId, double budgetSeconds = TeamSearchBudgetSeconds)
+    internal StageTeam.Pick? SearchTeam(SavedExport data, GameDataLookup gd, ChampionRatings ratings, Locks locks, int stageId, double budgetSeconds = TeamSearchBudgetSeconds, IReadOnlyList<int>? pool = null, string? label = null)
     {
         _searchesRunning[stageId] = (DateTime.UtcNow, null);
-        try { return SearchTeamCore(data, gd, ratings, locks, stageId, budgetSeconds); }
-        finally { _searchesRunning.TryRemove(stageId, out _); }
+        _searchLabels[stageId] = label ?? StageNames.Of(data.Progress?.StageCosts, stageId) ?? "this stage";
+        try { return SearchTeamCore(data, gd, ratings, locks, stageId, budgetSeconds, pool); }
+        finally { _searchesRunning.TryRemove(stageId, out _); _searchLabels.TryRemove(stageId, out _); }
     }
 
-    private StageTeam.Pick? SearchTeamCore(SavedExport data, GameDataLookup gd, ChampionRatings ratings, Locks locks, int stageId, double budgetSeconds = TeamSearchBudgetSeconds)
+    private StageTeam.Pick? SearchTeamCore(SavedExport data, GameDataLookup gd, ChampionRatings ratings, Locks locks, int stageId, double budgetSeconds = TeamSearchBudgetSeconds, IReadOnlyList<int>? onlyFrom = null)
     {
         const int runs = 200;
-        var pool = data.Champions.Where(c => c.Level >= 40).OrderByDescending(c => c.Power ?? 0).Take(18).Select(c => c.Id).ToList();
-        var key = $"{stageId}|{runs}|{StageSim.GearKey(data, pool)}";
+        var pool = onlyFrom is { Count: > 0 } ? [.. onlyFrom] : data.Champions.Where(c => c.Level >= 40).OrderByDescending(c => c.Power ?? 0).Take(18).Select(c => c.Id).ToList();
+        var key = $"{stageId}|{runs}|{StageSim.GearKey(data, pool)}|{(onlyFrom is null ? "all" : string.Join(',', pool.Order()))}";
         var path = Path.Combine(ExtractorOutput, "cache", $"bot-team-{stageId}.json");
         try
         {
@@ -55,7 +58,7 @@ public sealed partial class LivePlayGame
             over = true;
             return false;
         }
-        var result = StageTeam.Find(data, gd, ExtractorOutput, stageId, new StageTeam.Options(Runs: runs, GearUp: true, Ratings: ratings, Locks: locks, Confirm: TeamSearchConfirm,
+        var result = StageTeam.Find(data, gd, ExtractorOutput, stageId, new StageTeam.Options(Runs: runs, GearUp: true, Ratings: ratings, Locks: locks, PoolList: onlyFrom is { Count: > 0 } ? pool : null, Confirm: TeamSearchConfirm,
             GearConfirm: TeamSearchGearConfirm, Allowed: Allowed,
             Log: line => { if (System.Text.RegularExpressions.Regex.Match(line, @"best .* (\d+)%") is { Success: true } m && double.TryParse(m.Groups[1].Value, out var pct)) _searchesRunning[stageId] = (_searchesRunning.TryGetValue(stageId, out var s0) ? s0.Start : DateTime.UtcNow, pct / 100); }));
         log($"autoplay: team search for stage {stageId}: {result.Simulated} team simulations in {clock.Elapsed.TotalSeconds:0} s{(over ? $" (budget of {budgetSeconds:0} s reached: best so far)" : "")}");

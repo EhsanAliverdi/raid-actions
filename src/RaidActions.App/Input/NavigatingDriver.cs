@@ -46,6 +46,8 @@ public sealed partial class NavigatingDriver(LiveGame game, UnityUi ui, Plan? pl
     {
         "inventory-item", "picker-filter-kind", "picker-filter", "picker-filter-free", "picker-filter-equipped", "gear-slot", "gear-tab", "champion-tile",
         "popup-upgrade", "popup-upgrade-worn", "open-champions", "vaults-open", "sell-mode",
+        // Team screens (2026-11-25 09:42, Cursed City: one tap on a slot was lost and stopped the level; the check of the slot makes a repeat safe).
+        "team-slot", "team-list",
     };
 
     /// <summary>The ways back go home may take, innermost first: in the top view, the first of these kinds found is clicked.</summary>

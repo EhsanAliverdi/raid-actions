@@ -274,9 +274,9 @@ public class BotRound4Tests
     [Fact]
     public void Status_names_the_area_the_search_and_the_end_of_a_wait()
     {
-        var (now, _) = AutoplayEngine.StatusWords("playing", "STEP going to Dragon's Lair Hard 6", "", null, "Energy", "simulating teams for stage 4012 (42 s, best so far 63%)");
-        Assert.StartsWith("Energy: STEP going to", now);
-        Assert.Contains("simulating teams for stage 4012 (42 s, best so far 63%)", now);
+        var (now, _) = AutoplayEngine.StatusWords("playing", "STEP going to Dragon's Lair Hard 6", "", null, "Energy", "picking a team for Dragon's Lair Hard 6 (42 s, best so far 63% win)");
+        Assert.StartsWith("Energy: going to", now);
+        Assert.Contains("picking a team for Dragon's Lair Hard 6 (42 s, best so far 63% win)", now);
         var (_, detail) = AutoplayEngine.StatusWords("waiting", null, "no key to spend", Start, "Hydra", null);
         Assert.Contains("until", detail);
         Assert.Equal("already there", AutoplayEngine.StatusWords("waiting", null, "already there", null, null, null).Detail);

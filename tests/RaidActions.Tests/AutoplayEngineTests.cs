@@ -270,7 +270,7 @@ public class AutoplayEngineTests
         playing.Engine = engine;
         playing.Seen = () => host.Last;
         await engine.RunAsync(once: false, Limit());
-        Assert.Equal("going to Dragon's Lair stage 12: 14 Energy", playing.DuringTurn?.Now);
+        Assert.Equal("Spending energy: going to Dragon's Lair stage 12: 14 Energy", playing.DuringTurn?.Now);
         Assert.StartsWith("Clan Boss at ", playing.DuringTurn?.Next);
         Assert.EndsWith(": a key comes back", playing.DuringTurn?.Next);
         Assert.Null(host.Last!.Now); // stopped: no step in progress

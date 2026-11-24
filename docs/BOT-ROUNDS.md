@@ -142,3 +142,34 @@ background) adds "simulating teams for stage N (42 s, best so far 63%)" (`IPlayG
 
 Tests: `BotRound4Tests`. Full suite: 30 failures, all environmental (as round 3).
 Needs a live look: the Tag/Live no-trip rule on a day with a free refresh due; the stage-team log lines ("stage team ...") on Dragon Hard 6 with a hand-set team; a stopped-bot restart.
+
+## Round 5 (2026-11-25, branch bot-ui5; banner in raid-extractor branch banner5): Cursed City searches that respect locks, status words
+
+**1. Cursed City loop.** Evidence (account 165001576, `bot.log` 08:27-09:06; account 163404481, events 09:35-09:42): the background search picks a team at 100% (Dorothy, Kael, ...),
+the bot travels to the city, the team screen refuses the team ("N planned champion(s) are locked on this level (193 in all): planning it again without them"), the re-plan
+simulates 0-1% and the level is left; repeated for levels 14, 15, 20, 23, 24.
+Cause: `LivePlayGame.SearchTeam` (via `StageTeam.Find`) drew the 18 strongest champions of the whole account. It knew nothing of the game's rules for the level:
+- the level's criterion (`CursedCityLockCause`, built from the stage's conditions: `HeroLockCause.WrongFraction`): every member must meet it (the team screen shows the others disabled/locked;
+  "193 in all" is mostly this, not rotation locks);
+- champions used in the city this rotation (`HeroLockCause.CursedCity`, learnt by the bot at the team screen: `cc-locked-<difficulty>.json`, `_ccLocked`);
+- champions the screen showed disabled on that level (`_ccDisabled`).
+The refusal then only moved the level to "own team" (the planner's team, which respects the criterion but is weak), simulated as it is: 0-1%.
+What the game keeps: `CursedCityData` (rotation time, active condition per stage) is in the export; the used-in-the-city list is not exported by raid-extractor's reader
+(not edited here), so locks are still learnt from the team screen; reading them from memory is left to a reader change in raid-extractor (cause 11, `CursedCity`, in `HeroLockCause`).
+Fix: `CursedCitySearchPool.From` (Core): the pool = champions that meet the level's criterion, not in `_ccLocked`, not in the level's `_ccDisabled`, strongest 18 (level 40+, else level 2+),
+passed as `StageTeam.Options.PoolList`; the disk cache key includes the pool. A refused team is searched again once with the newly learnt exclusions (`_simRefusals`; a second refusal
+falls back to the planner's team); a level whose best allowed team forecasts 30% or less is never travelled to (existing gate, now on the right team).
+**Slot that would not empty** (account 163404481, 09:42, "After clicking team slot: #1707 ... the screen shows CursedCityHeroesSelectionDialog"; #1707 Conellia is in that account's
+rotation lock list): one tap on a team slot was sent once (`team-slot` was not a repeat kind, no "N times" in the message) and `EmptySlots` tolerated a stuck champion only for the last slot.
+Fix: `team-slot` and `team-list` taps are repeated like the picker's (after a longer wait, only while the screen still does not show the result; a toggle is checked before a repeat), and
+`EmptySlots` leaves a champion that still stays (locked-selected cannot be taken out) and empties the others (log "stays in its slot").
+Honest limit: the logs of that moment were not kept in `bot.log` (the account's file ends at 08:11), only the event; whether it was a lost tap or a locked champion is decided by the next
+occurrence's log line.
+
+**2. Status words.** `AutoplayEngine.Say` (Chores = "Daily upkeep", Energy = "Spending energy"; the game's own area names stay), `PlainStep` (no "STEP "/"autoplay:" in "now"),
+a running search says "picking a team for Dragon's Lair Hard 6 (42 s, best so far 63% win)" with the stage's name (`StageNames` from the account's stage list; Cursed City and Doom Tower pass their own names).
+The banner (raid-extractor, `Raid.Desktop/Views/BannerWords.cs`) is a fixed 690 x 150 window with four one-line rows (Now, detail, Next, Account), long text cut with an ellipsis (full text on hover).
+
+Tests: `BotRound5Tests` (pool: criterion, locks, disabled, cap; refused team searched again; stage names; area words). Full suite as before except environmental failures (scratch build).
+Needs a live look: Cursed City on an account with many locks (the search log "team search for stage N" and the pool size), a level refused once (second search), the team-slot repeat on a real team screen,
+and the banner after `scripts\publish.ps1` of raid-extractor and an app restart.

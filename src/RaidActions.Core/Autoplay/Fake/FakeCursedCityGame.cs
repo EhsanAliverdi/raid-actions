@@ -26,6 +26,9 @@ public sealed class FakeCursedCityGame : ICursedCityGame
     public bool SpareTeamNotReady { get; set; }
     public List<string> Calls { get; } = [];
 
+    /// <summary>Level numbers whose first fight the team screen refuses (locked champions): the outcome is Retry once.</summary>
+    public HashSet<int> RefuseFirstFight { get; } = [];
+
     /// <summary>The simulated win rate the push gate sees (null: no forecast).</summary>
     public double? Forecast { get; set; }
     public List<int> Forecasts { get; } = [];
@@ -84,6 +87,11 @@ public sealed class FakeCursedCityGame : ICursedCityGame
         {
             Calls.Add($"show-fight {l.Number}");
             return Task.FromResult(new BattleOutcome(BattleResult.NotStarted, "Start shown"));
+        }
+        if (RefuseFirstFight.Remove(l.Number))
+        {
+            Calls.Add($"refused {l.Number}");
+            return Task.FromResult(new BattleOutcome(BattleResult.Retry, "1 planned champion(s) are locked on this level"));
         }
         Calls.Add($"fight {l.Number}");
         Keys--;

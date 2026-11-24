@@ -63,6 +63,7 @@ public sealed class CursedCityActivity(ICursedCityGame game) : IActivity
     private readonly Dictionary<int, CcSim?> _sim = [];
     /// <summary>Levels whose simulated team the game would not take (locked champions): today they use the planner's team, simulated as it is.</summary>
     private readonly HashSet<int> _simOwnTeam = [];
+    private readonly Dictionary<int, int> _simRefusals = [];
     private DateOnly _simDay;
     private bool _fromSim;
 
@@ -113,7 +114,7 @@ public sealed class CursedCityActivity(ICursedCityGame game) : IActivity
     {
         var s = ctx.Settings.CursedCity;
         _planForQuest = ForQuest(ctx);
-        if (_simDay != DateOnly.FromDateTime(ctx.Utc)) { _simDay = DateOnly.FromDateTime(ctx.Utc); _sim.Clear(); _simOwnTeam.Clear(); _search.Clear(); _simFailed.Clear(); }
+        if (_simDay != DateOnly.FromDateTime(ctx.Utc)) { _simDay = DateOnly.FromDateTime(ctx.Utc); _sim.Clear(); _simOwnTeam.Clear(); _simRefusals.Clear(); _search.Clear(); _simFailed.Clear(); }
         _searchWaitUntil = DateTime.MinValue;
         _plan = await game.PlanAsync(Math.Max(1, s.LossesToSkip), _dryShown, s.TryRisky, s.Difficulty, _planForQuest, ct);
         _planAt = ctx.Utc;
@@ -214,7 +215,10 @@ public sealed class CursedCityActivity(ICursedCityGame game) : IActivity
     {
         if (!_fromSim) return;
         _sim.Remove(stageId);
-        _simOwnTeam.Add(stageId);
+        // The search leaves out the champions known locked (the team screen's list is learnt on the refusal), so the level is searched again once
+        // with them excluded; a second refusal falls back to the planner's team.
+        _simRefusals[stageId] = _simRefusals.GetValueOrDefault(stageId) + 1;
+        if (_simRefusals[stageId] >= 2) _simOwnTeam.Add(stageId);
     }
 
     /// <summary>

@@ -25,7 +25,7 @@ public sealed partial class LivePlayGame : IDoomTowerGame
     {
         var (sd, sgd, sr, sl) = await Account(CancellationToken.None);
         log($"autoplay: Doom Tower {tower} floor {floor} ({boss}): team search started in the background for stage {stage}");
-        var pick = SearchTeam(sd, sgd, sr, sl, stage);
+        var pick = SearchTeam(sd, sgd, sr, sl, stage, label: $"Doom Tower {tower} floor {floor}");
         if (pick is null) return new DoomSim(null, 0, "");
         var plan = pick.Gear ?? RaidExtractor.Battle.Prepare.Make(sd, sgd, sr, pick.Ids, $"Auto Play: Doom Tower {tower} {boss}", locks: sl);
         var (rate, why) = pick.Gear is not null ? (pick.WinRate, pick.Why) : RaidExtractor.Battle.StageSim.WinRate(sd, sgd, ExtractorOutput, stage, pick.Ids, gear: plan);

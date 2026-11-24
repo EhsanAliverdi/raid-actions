@@ -19,6 +19,9 @@ public sealed class FakeEnergyGame(Func<DateTime> now) : IEnergyGame
     public TimeSpan RunTime { get; set; } = TimeSpan.FromMinutes(1);
     public int SuperRaidMultiplier { get; set; } = 2;
     public bool LoseAll { get; set; }
+    /// <summary>The dungeons the (fake) dungeon map shows shut today.</summary>
+    public HashSet<string> ClosedOnMapSet { get; } = [];
+    public IReadOnlySet<string> ClosedOnMap => ClosedOnMapSet;
     /// <summary>A run really costs this much instead of the exported price (the learnt cost test).</summary>
     public double? RealCost { get; set; }
     public List<StageCostOut> Costs { get; set; } =

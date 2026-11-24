@@ -143,6 +143,11 @@ public sealed class ChoresActivity(IChoresGame game) : IActivity
         if (CleanupDue(ctx)) return "cleanup";
         // Champions the bot took out of a vault for a fight go back an hour after (their area played meanwhile; Ehsan 2026-11-13).
         if (Open(ctx, "putback") && game.PutBackDue(PutBackAfter).Count > 0) return "putback";
+        // The red dots and the rewards they brought come before the quest jobs (2026-11-24, Ehsan: "lots of red dots on the screen, a lot of things to
+        // collect"; the quest jobs came first on every turn and the red-dot look never ran in a bot's first 18 minutes).
+        if (s.RedDots && ctx.Utc >= _dotsAt && Open(ctx, "dots")) return "dots";
+        foreach (var (job, on) in new[] { ("pass", s.PassRewards), ("free", s.FreeItems), ("inbox", s.InboxExpiringTokens), ("pit", s.SparringPit) })
+            if (on && _brought.Contains(job) && Open(ctx, job)) return job;
         if (ctx.QuestLeft(QuestNeedKind.Market) > 0 && Open(ctx, "market")) return "market";
         if (ctx.QuestLeft(QuestNeedKind.ReferralLink) > 0 && Open(ctx, "referral")) return "referral";
         if (s.TavernLevelUps && ctx.QuestLeft(QuestNeedKind.LevelUp) > 0 && Open(ctx, "level")) return "level";

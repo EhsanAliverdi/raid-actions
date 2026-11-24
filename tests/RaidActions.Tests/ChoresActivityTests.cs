@@ -109,6 +109,7 @@ public class ChoresActivityTests
     {
         var (ctx, game, chores) = Make(Need(QuestNeedKind.Market, 1), Need(QuestNeedKind.LevelUp, 1));
         game.FailMarket = true;
+        await chores.RunTurnAsync(ctx, CancellationToken.None);   // the red-dot look comes first (2026-11-24)
         await Assert.ThrowsAsync<PlayStopException>(() => chores.RunTurnAsync(ctx, CancellationToken.None));
         await chores.RunTurnAsync(ctx, CancellationToken.None);
         Assert.Equal(["market quest=True", "level"], game.Calls);

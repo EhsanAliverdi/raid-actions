@@ -15,6 +15,24 @@ public sealed partial class LivePlayGame : IDoomTowerGame
 {
     private bool _dtDumped;
 
+    /// <summary>Doom Tower's team searches (by stage id), run beside the bot; a result is used once (the disk cache covers repeats).</summary>
+    private readonly BackgroundSearch<int, DoomSim> _dtSearch = new(maxAge: TimeSpan.FromHours(6));
+
+    private sealed record DoomSim(RaidExtractor.Battle.StageTeam.Pick? Pick, double Rate, string Why);
+
+    /// <summary>The boss floor's best team and its simulated win rate with the gear the bot will put on it (the work of <see cref="_dtSearch"/>).</summary>
+    private async Task<DoomSim> SimulateTower(int stage, string tower, string boss, int floor)
+    {
+        var (sd, sgd, sr, sl) = await Account(CancellationToken.None);
+        log($"autoplay: Doom Tower {tower} floor {floor} ({boss}): team search started in the background for stage {stage}");
+        var pick = SearchTeam(sd, sgd, sr, sl, stage);
+        if (pick is null) return new DoomSim(null, 0, "");
+        var plan = pick.Gear ?? RaidExtractor.Battle.Prepare.Make(sd, sgd, sr, pick.Ids, $"Auto Play: Doom Tower {tower} {boss}", locks: sl);
+        var (rate, why) = pick.Gear is not null ? (pick.WinRate, pick.Why) : RaidExtractor.Battle.StageSim.WinRate(sd, sgd, ExtractorOutput, stage, pick.Ids, gear: plan);
+        SecondOpinion(DoomTowerActivity.AreaId, stage, pick.Ids, plan, rate, sd, sgd);
+        return new DoomSim(pick, rate, why);
+    }
+
     /// <summary>
     /// The top boss: the only stage the bot reaches. The tower is a 3D scene with no screen rectangles; with every floor beaten the map opens
     /// on this boss (seen 2026-10-31), a fixed spot, and a click opens its team screen.
@@ -274,17 +292,25 @@ public sealed partial class LivePlayGame : IDoomTowerGame
             // Simulate, don't guess (Ehsan 2026-11-19: "the team you suggest must be able to pass ... try the next level only above 50%"): the best team
             // the simulator finds for this boss, simulated with the gear the bot will put on it; at 50% or less the floor is not tried.
             {
-                var (sd, sgd, sr, sl) = await Account(ct);
-                log($"autoplay: STEP Doom Tower {tower} floor {openFloor} ({floorBoss}): simulating teams for stage {current}");
-                var pick = RaidExtractor.Battle.StageTeam.Best(sd, sgd, ExtractorOutput, current, sr, sl);
-                if (pick is null)
+                // The team search runs beside the bot (bot round 3): the climb that asks first starts it and rests a few minutes; the next one uses the result.
+                var stageNow = current;
+                Task<DoomSim> Search(CancellationToken t) => SimulateTower(stageNow, tower, floorBoss, openFloor);
+                var state = _dtSearch.Poll(stageNow, Search, out var sim, out var error);
+                if (state == SearchState.Pending) { await _dtSearch.WaitAsync(stageNow, TimeSpan.FromSeconds(2), ct); state = _dtSearch.Poll(stageNow, Search, out sim, out error); }
+                if (state == SearchState.Pending)
+                    return new BattleOutcome(BattleResult.NotStarted, $"floor {openFloor} ({floorBoss}): {DoomTowerActivity.SimPending} (stage {stageNow})");
+                if (state == SearchState.Failed)
+                {
+                    _dtSearch.Remove(stageNow);
+                    return new BattleOutcome(BattleResult.NotStarted, $"floor {openFloor} ({floorBoss}): the team search failed ({error?.GetType().Name}: {error?.Message}); {DoomTowerActivity.SimPending}");
+                }
+                _dtSearch.Remove(stageNow);
+                if (sim!.Pick is null)
                     return new BattleOutcome(BattleResult.NotStarted, $"floor {openFloor} ({floorBoss}): no team could be simulated for stage {current}");
-                var plan = pick.Gear ?? RaidExtractor.Battle.Prepare.Make(sd, sgd, sr, pick.Ids, $"Auto Play: Doom Tower {tower} {floorBoss}", locks: sl);
-                var (rate, simWhy) = RaidExtractor.Battle.StageSim.WinRate(sd, sgd, ExtractorOutput, current, pick.Ids, gear: plan);
-                log($"autoplay: Doom Tower {tower} floor {openFloor}: best team {string.Join(", ", pick.Names)}: simulated win {rate:P0} after gear-up ({simWhy})");
-                SecondOpinion(DoomTowerActivity.AreaId, current, pick.Ids, plan, rate, sd, sgd);
-                if (!RaidExtractor.Battle.StageTeam.ShouldPush(rate))
-                    return new BattleOutcome(BattleResult.NotStarted, $"floor {openFloor} ({floorBoss}): best team {string.Join(", ", pick.Names)} wins {rate:P0} in simulation (needs over 50%): not tried");
+                var pick = sim.Pick;
+                log($"autoplay: Doom Tower {tower} floor {openFloor}: best team {string.Join(", ", pick.Names)}: simulated win {sim.Rate:P0} after gear-up ({sim.Why})");
+                if (!RaidExtractor.Battle.StageTeam.ShouldPush(sim.Rate))
+                    return new BattleOutcome(BattleResult.NotStarted, $"floor {openFloor} ({floorBoss}): best team {string.Join(", ", pick.Names)} wins {sim.Rate:P0} in simulation (needs over 50%): not tried");
                 simulatedTeam = pick.Ids;
             }
             if ((await PrepareTeam($"Doom Tower {tower} {floorBoss}", "doom-tower", TowerContent(floorBoss), 5, bossChoice?.Default, dryRun, ct, team: simulatedTeam)).Length > 0)

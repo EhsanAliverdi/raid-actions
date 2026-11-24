@@ -1,0 +1,57 @@
+using System.Diagnostics;
+using System.Globalization;
+using RaidExtractor;
+using RaidExtractor.Battle;
+
+namespace RaidActions.App.Play;
+
+public sealed partial class LivePlayGame
+{
+    /// <summary>
+    /// Time budget of one team search (bot round 3, 2026-11-25): StageTeam.Best has none (about 9 minutes seen for Cobblemarket Normal 20: the local search
+    /// tries up to Rounds x Beam x team size x pool swaps, each at 40 runs, then confirms 8 teams at 200 runs and gear-variants 3 more). The budget ends the local
+    /// search (the best teams so far go on to the confirmation); the confirmation is cut to 4 teams and 2 gear-ups.
+    /// </summary>
+    public const double TeamSearchBudgetSeconds = 60;
+    public const int TeamSearchConfirm = 4, TeamSearchGearConfirm = 2;
+
+    private sealed record CachedBotPick(string Key, List<int> Ids, List<string> Names, double WinRate, string Why, DateTime At);
+
+    /// <summary>
+    /// The best team for a stage after the bot's gear-up (what StageTeam.Best does) under a time budget, cached per stage under the account folder
+    /// (cache/bot-team-&lt;stage&gt;.json) while the strongest champions' levels, skills and gear are unchanged. Null: nothing could be simulated. A cached pick has no
+    /// gear plan (<see cref="StageTeam.Pick.FromCache"/>): the caller makes the bot's own plan. Throws InvalidOperationException when the stage is not in the static data.
+    /// </summary>
+    internal StageTeam.Pick? SearchTeam(SavedExport data, GameDataLookup gd, ChampionRatings ratings, Locks locks, int stageId, double budgetSeconds = TeamSearchBudgetSeconds)
+    {
+        const int runs = 200;
+        var pool = data.Champions.Where(c => c.Level >= 40).OrderByDescending(c => c.Power ?? 0).Take(18).Select(c => c.Id).ToList();
+        var key = $"{stageId}|{runs}|{StageSim.GearKey(data, pool)}";
+        var path = Path.Combine(ExtractorOutput, "cache", $"bot-team-{stageId}.json");
+        try
+        {
+            if (File.Exists(path) && System.Text.Json.JsonSerializer.Deserialize<CachedBotPick>(File.ReadAllText(path)) is { } c && c.Key == key)
+                return new StageTeam.Pick(c.Ids, c.Names, c.WinRate, c.Why + " (cached " + c.At.ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture) + ")", null, true);
+        }
+        catch (Exception e) when (e is IOException or System.Text.Json.JsonException) { }
+        var clock = Stopwatch.StartNew();
+        var over = false;
+        bool Allowed(IReadOnlyList<int> _)
+        {
+            if (clock.Elapsed.TotalSeconds < budgetSeconds) return true;
+            over = true;
+            return false;
+        }
+        var result = StageTeam.Find(data, gd, ExtractorOutput, stageId, new StageTeam.Options(Runs: runs, GearUp: true, Ratings: ratings, Locks: locks, Confirm: TeamSearchConfirm,
+            GearConfirm: TeamSearchGearConfirm, Allowed: Allowed));
+        log($"autoplay: team search for stage {stageId}: {result.Simulated} team simulations in {clock.Elapsed.TotalSeconds:0} s{(over ? $" (budget of {budgetSeconds:0} s reached: best so far)" : "")}");
+        if (result.Best is not { } best) return null;
+        try
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+            File.WriteAllText(path, System.Text.Json.JsonSerializer.Serialize(new CachedBotPick(key, best.Ids, best.Names, best.WinRate, best.Summary.Why, DateTime.Now)));
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+        return new StageTeam.Pick(best.Ids, best.Names, best.WinRate, best.Summary.Why, best.Gear, false);
+    }
+}

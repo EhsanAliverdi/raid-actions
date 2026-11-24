@@ -179,8 +179,12 @@ public sealed partial class LivePlayGame : IDoomTowerGame
         var sc = w.Client.Width / 1298f;
         var up = true;   // up the tower first, as the map opens on the current (higher) floors... unless a lower one is seen
         var tried = 0;
-        for (var view = 0; view < 10; view++)
+        var learnt = false;
+        for (var view = 0; view < 12; view++)
         {
+            // No floor opened to tell the way after 3 views (2026-11-24, BlackLord65 past floor 59: the silver-key boss floor 50 lay below the
+            // map's opening view, and every look went further up): the other way, past the start.
+            if (view == 4 && !learnt) up = !up;
             if (view > 0)
             {
                 // Up the tower: the finger moves down; down the tower: up.
@@ -214,7 +218,7 @@ public sealed partial class LivePlayGame : IDoomTowerGame
                     await Back(opened, ct);
                     await Pause(800, ct);
                     up = g % 1000 < floor;
-                    moved = true;
+                    moved = learnt = true;
                     break;
                 }
                 log($"autoplay: the {tower} floor {floor} opened at ({at.X:0},{at.Y:0})");

@@ -13,6 +13,12 @@ public sealed partial class LivePlayGame : ILiveArenaGame
 {
     private const string LiveDraftView = "LiveArenaDraftDialog", LiveResultView = "BattleFinishLiveArenaDialog", LiveDialogView = "LiveArenaDialog";
 
+    public async Task<double?> ReadLiveTokensAsync(CancellationToken ct)
+    {
+        var (data, _, _, _) = await Account(ct);
+        return data.Account.Resources.TryGetValue("LiveArenaToken", out var n) ? n : null;
+    }
+
     public async Task<LiveArenaState> ReadLiveArenaAsync(CancellationToken ct)
     {
         // From the village its badge tells, without opening anything.

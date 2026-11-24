@@ -22,7 +22,20 @@ public sealed partial class LivePlayGame
     /// (cache/bot-team-&lt;stage&gt;.json) while the strongest champions' levels, skills and gear are unchanged. Null: nothing could be simulated. A cached pick has no
     /// gear plan (<see cref="StageTeam.Pick.FromCache"/>): the caller makes the bot's own plan. Throws InvalidOperationException when the stage is not in the static data.
     /// </summary>
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<int, (DateTime Start, double? Best)> _searchesRunning = new();
+
+    /// <summary>"simulating teams for stage N (42 s, best so far 63%)" for each search running now, foreground or background (the status's words).</summary>
+    public string? ActivityNote => _searchesRunning.IsEmpty ? null
+        : string.Join("; ", _searchesRunning.Select(kv => $"simulating teams for stage {kv.Key} ({(DateTime.UtcNow - kv.Value.Start).TotalSeconds:0} s{(kv.Value.Best is { } b ? $", best so far {b:P0}" : "")})"));
+
     internal StageTeam.Pick? SearchTeam(SavedExport data, GameDataLookup gd, ChampionRatings ratings, Locks locks, int stageId, double budgetSeconds = TeamSearchBudgetSeconds)
+    {
+        _searchesRunning[stageId] = (DateTime.UtcNow, null);
+        try { return SearchTeamCore(data, gd, ratings, locks, stageId, budgetSeconds); }
+        finally { _searchesRunning.TryRemove(stageId, out _); }
+    }
+
+    private StageTeam.Pick? SearchTeamCore(SavedExport data, GameDataLookup gd, ChampionRatings ratings, Locks locks, int stageId, double budgetSeconds = TeamSearchBudgetSeconds)
     {
         const int runs = 200;
         var pool = data.Champions.Where(c => c.Level >= 40).OrderByDescending(c => c.Power ?? 0).Take(18).Select(c => c.Id).ToList();
@@ -43,7 +56,8 @@ public sealed partial class LivePlayGame
             return false;
         }
         var result = StageTeam.Find(data, gd, ExtractorOutput, stageId, new StageTeam.Options(Runs: runs, GearUp: true, Ratings: ratings, Locks: locks, Confirm: TeamSearchConfirm,
-            GearConfirm: TeamSearchGearConfirm, Allowed: Allowed));
+            GearConfirm: TeamSearchGearConfirm, Allowed: Allowed,
+            Log: line => { if (System.Text.RegularExpressions.Regex.Match(line, @"best .* (\d+)%") is { Success: true } m && double.TryParse(m.Groups[1].Value, out var pct)) _searchesRunning[stageId] = (_searchesRunning.TryGetValue(stageId, out var s0) ? s0.Start : DateTime.UtcNow, pct / 100); }));
         log($"autoplay: team search for stage {stageId}: {result.Simulated} team simulations in {clock.Elapsed.TotalSeconds:0} s{(over ? $" (budget of {budgetSeconds:0} s reached: best so far)" : "")}");
         if (result.Best is not { } best) return null;
         try

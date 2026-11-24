@@ -76,6 +76,7 @@ public sealed class TagArenaActivity(ITagArenaGame game) : IActivity
     public bool Urgent(PlayContext ctx) => ctx.Settings.TagArena.UseFreeRefresh && _board is { FreeRefreshAvailable: true } && Eligible(ctx.Settings.TagArena).Count == 0;
 
     private DateTime _inboxAfter = DateTime.MinValue;
+    private DateTime _skipToldAt = DateTime.MinValue;
 
     public bool Full(PlayContext ctx) => _tokens >= 10 - ctx.Settings.Rules.TokenMargin;
 
@@ -107,15 +108,26 @@ public sealed class TagArenaActivity(ITagArenaGame game) : IActivity
     {
         var s = ctx.Settings.TagArena;
         _tokens = await game.ReadTagTokensAsync(ct);
-        // Out of tokens: the inbox's first (Ehsan 2026-11-08: "all arena tokens must be used by default, classic, live and tag team"), at most once an hour.
-        if (ArenaRules.SpendableTokens(_tokens.Value, s) == 0 && s.CollectInboxTokens && ctx.Utc >= _inboxAfter)
+        // Out of tokens: the inbox's first (Ehsan 2026-11-08: "all arena tokens must be used by default, classic, live and tag team"); a visit that finds
+        // nothing is not repeated for 4 hours (bot round 4; was every hour).
+        var inboxDue = ArenaRules.SpendableTokens(_tokens.Value, s) == 0 && s.CollectInboxTokens && ctx.Utc >= _inboxAfter;
+        if (inboxDue)
         {
-            _inboxAfter = ctx.Utc + TimeSpan.FromHours(1);
-            if (await game.CollectInboxTagTokensAsync(ctx.DryRun, ct) is var got and > 0)
+            var got = await game.CollectInboxTagTokensAsync(ctx.DryRun, ct);
+            _inboxAfter = KeyGate.InboxNext(ctx.Utc, got);
+            if (got > 0)
             {
                 ctx.Event(AreaId, "inbox", $"took {got} Tag Team token(s) from the inbox");
                 _tokens = await game.ReadTagTokensAsync(ct);
             }
+        }
+        // No token in the account (read from the village) and none from the inbox: the arena is opened only for a free refresh that may be due.
+        if (_board is not null && KeyGate.NothingToDo("Tag Team Arena", _tokens.Value, ArenaRules.SpendableTokens(_tokens.Value, s), false,
+                s.UseFreeRefresh && Eligible(s).Count == 0 && KeyGate.FreeRefreshMayBeDue(_board, ctx.Utc)) is { } nothing)
+        {
+            _checkedAt = ctx.Utc;
+            if (ctx.Utc >= _skipToldAt) { _skipToldAt = ctx.Utc + TimeSpan.FromHours(1); ctx.Event(AreaId, "skip", nothing); }
+            return "";
         }
         _board = await game.OpenTagArenaAsync(ct);
         _checkedAt = ctx.Utc;

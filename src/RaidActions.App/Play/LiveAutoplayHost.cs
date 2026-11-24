@@ -228,8 +228,40 @@ public sealed class LiveAutoplayHost(string dir, Action<string> print, bool watc
         catch (Exception e) when (e is System.ComponentModel.Win32Exception or InvalidOperationException) { return e.Message; }
     }
 
+    private DateTime _beatAt = DateTime.MinValue;
+
+    /// <summary>The bot is running now: a heartbeat beside turn.json (throttled), so a later start can tell how long no bot ran (<see cref="TurnClock"/>).</summary>
+    private void Beat()
+    {
+        var now = DateTime.UtcNow;
+        if (now - _beatAt < TurnClock.BeatEvery || RaidExtractor.OutputLayout.GameId(dir) is not { } id) return;
+        _beatAt = now;
+        TurnClock.Save(Path.GetDirectoryName(RaidExtractor.AccountTurn.PathIn(dir))!, new TurnClock.Beat(id, now));
+    }
+
+    private bool _gapChecked;
+
+    /// <summary>At the first look in a new process: the time no bot ran moves the turn's start on, like a pause does (08:10, 165001576: hours stopped, then "its 45 minutes are used").</summary>
+    private RaidExtractor.AccountTurn? ExcludeStoppedTime(RaidExtractor.AccountTurn? kept, long current, DateTime now)
+    {
+        if (_gapChecked) return kept;
+        _gapChecked = true;
+        if (kept is null || kept.Id != current) return kept;
+        var folder = Path.GetDirectoryName(RaidExtractor.AccountTurn.PathIn(dir))!;
+        var beat = TurnClock.Load(folder);
+        // No heartbeat yet (the first start after this change): the status file's last write is the last time the old bot was alive.
+        if (beat is null && File.Exists(AutoplayStatus.PathIn(dir))) beat = new TurnClock.Beat(current, File.GetLastWriteTimeUtc(AutoplayStatus.PathIn(dir)));
+        var gap = TurnClock.Gap(beat, current, now);
+        if (gap <= TimeSpan.Zero) return kept;
+        var moved = kept with { StartedUtc = TurnClock.ShiftedStart(kept.StartedUtc, gap, now) };
+        try { moved.Save(dir); } catch (IOException) { }
+        print($"rotation: no bot ran for {gap.TotalMinutes:0} min: not counted in this turn");
+        return moved;
+    }
+
     public void WriteStatus(AutoplayStatus status)
     {
+        Beat();
         try { status.Save(dir); }
         catch (IOException) { } // the app is reading it: the next write (a few seconds later) gets through
         catch (UnauthorizedAccessException) { }
@@ -323,7 +355,8 @@ public sealed class LiveAutoplayHost(string dir, Action<string> print, bool watc
         // A new bot on the account whose turn ran out in the last two hours goes on with that turn, so it rotates at once (2026-11-05: a restart after the
         // game went black gave BlackLord65 a fresh 30 minutes after it had played an hour; Ehsan: "you keep going to the same account"). An older turn
         // (the bot was off) starts a new one.
-        var kept = RaidExtractor.AccountTurn.Load(dir);
+        var kept = ExcludeStoppedTime(RaidExtractor.AccountTurn.Load(dir), current, now);
+        Beat();
         _turn = _turn?.Id == current
             ? (kept is { } saved && saved.Id == current ? saved : _turn)
             : kept is { } last && last.Id == current && now - last.EndsUtc(pool.SliceOf(current)) is var over && over >= TimeSpan.Zero && over < TimeSpan.FromHours(2)

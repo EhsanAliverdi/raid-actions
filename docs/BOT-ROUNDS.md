@@ -105,3 +105,40 @@ environmental (repo-root lookups fail because the build goes to scratch\bot3-bin
 
 Needs a live look: CPU load of a background search beside the bot's screen reading (the search is one thread; it was a blocking one before), the budget's quality (a 60 s
 local search may pick a weaker team than before: compare the "sim" events' win rates with earlier days), the 3-minute Doom Tower retries (one "skip" event each).
+
+## Round 4 (2026-11-25, branch bot-ui4): no trips without keys, Keeps last, the stage's team stays, turn clock, status words
+
+**1. Keys before leaving the village.** Evidence (events 20-25 Nov, 4 accounts): 112 Dragon's Lair Hard 6 starts that did nothing for lack of energy
+(one account, 21 Nov: a 20-minute hold each, a trip each); Tag Team opened about 60 times for 251 fights, Classic Arena about 88 times; the inbox was
+visited every hour with nothing in it (9 "no Tag Team tokens", 8 "no gifts", 5 "no tokens expiring"); Hydra/Chimera/Clan Boss already read keys first
+(22 "no key to spend" holds, no trip). The account read (memory) already gives every token, key and energy value; what still left the village was:
+- Tag Team: opened to look at a board with no token. Now: after the inbox rule, no spendable token and no free refresh that may be due (`KeyGate`,
+  board offered or its timer ran out) = not opened, one "skip" event an hour ("... nothing to spend ... not opened").
+- Classic Arena: an out-of-date board alone no longer opens the arena without tokens (only never seen, or a due free refresh).
+- Live Arena: `ReadLiveTokensAsync` (account read, `LiveArenaToken`); 0 tokens and no rewards visit due = not opened.
+- Inbox visits that find nothing wait 4 hours (was 1); a visit that took something, 1 hour (`KeyGate.InboxNext`), for Tag, Classic and Live.
+- Already gated (checked, unchanged): Clan Boss, Hydra, Chimera, Doom Tower (`NoKeys`), Cursed City (`Spendable`), the energy planner (cost vs stock).
+  Left open: Faction Wars crypt keys and Iron Twins keys are planned from the same read (planner), so no trip is made for a row that cannot pay;
+  the 112 Dragon starts were a read that showed enough energy for the cost while the game wanted more (Super Raid doubled): the existing 20-minute hold stays.
+
+**2. Keep rows last.** `EnergyOrder.KeepRowsLast`: the rows keep-affinity and keep-arcane (Keep regions, no stage, not food, not quest rows) go after the
+other rows and before the food farm, unless an open quest names a Keep or potions. Option `KeepRowsLast` (default true) in `autoplay\bot-options.json`
+(`BotOptions`; raid-actions' own file because settings.json's schema is raid-extractor's). The "short of potions for planned ascensions" reason has no plan in the code: not done.
+
+**3. The stage's team.** The Dragon team of 24 Nov 18:53 (Dorothy 793, Madame Serris 3658, Reliquary Tender 1315, Kael 1, Sepulcher Sentinel 3816) came from
+`LivePlayGame.RunStageAsync` (energy rows with no fixed team, "the bot picks": `BotTeams.Pick` fresh each run, i.e. the Content teams' needs team, which changes with
+gear); the earlier winning team (793,1,3,201,1315) was never remembered. `ApplyDefaultTeam`/`TeamTries.Pick` apply only to Doom Tower, Faction Wars and the
+Teams card, not here. Now `StageTeamMemory` (stage-teams.json per account, key region|difficulty|stage): the team that last won stays; a full team on the screen
+that the bot did not field (here or at another stage of the same dungeon and difficulty) is the player's: it stands and becomes the stage's team; after 2 losses in a row
+(1 for a team on trial) another team is tried only if `StageSim` forecasts over 50% and over the current team's own forecast (candidates: Content tries and variants,
+100 runs, 45 s cap); none: the current team stays; a lost trial returns to the last winner. Option `StageTeamMemory` (default true). Food rows are left alone.
+
+**4. Turn clock.** `PauseEnded` already moves the turn's start by the pause (verified in code). Stops: a heartbeat `turn-heartbeat.json` beside turn.json (every 20 s with the
+status write); at the first rotation look of a process, a silence over 2 minutes moves the start on by that gap (never past now; without a heartbeat yet, status.json's
+last write stands in). Restarts and deploys of seconds are under the threshold. Log: "rotation: no bot ran for N min: not counted in this turn".
+
+**5. Status words.** `AutoplayEngine.StatusWords` (same fields, fuller text): Now gets the area in front ("Energy: STEP going to ..."), a running team search (foreground or
+background) adds "simulating teams for stage N (42 s, best so far 63%)" (`IPlayGame.ActivityNote`), waits get "(until HH:mm)".
+
+Tests: `BotRound4Tests`. Full suite: 30 failures, all environmental (as round 3).
+Needs a live look: the Tag/Live no-trip rule on a day with a free refresh due; the stage-team log lines ("stage team ...") on Dragon Hard 6 with a hand-set team; a stopped-bot restart.

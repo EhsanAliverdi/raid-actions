@@ -613,14 +613,32 @@ public sealed class AutoplayEngine(IReadOnlyList<IActivity> activities, IPlayGam
 
     private SwitchInfo? SwitchNow() => host.BannerTurn() is { To: { } to, EndsUtc: { } ends } ? new SwitchInfo(to, ends, true) : null;
 
+    /// <summary>
+    /// The status in more exact words (bot round 4; the fields are the same, only fuller): a step names its area, a running team search says its stage, time and
+    /// best so far, a wait says until when. Pure.
+    /// </summary>
+    public static (string? Now, string Detail) StatusWords(string engine, string? now, string detail, DateTime? until, string? area, string? searchNote)
+    {
+        if (engine == "playing")
+        {
+            if (searchNote is not null) now = now is null ? searchNote : $"{now} | {searchNote}";
+            if (now is not null && area is not null && !now.Contains(area, StringComparison.OrdinalIgnoreCase)) now = $"{area}: {now}";
+        }
+        else if (until is { } u && !detail.Contains(" until ", StringComparison.Ordinal) && !detail.Contains(" at ", StringComparison.Ordinal))
+            detail = $"{detail} (until {u.ToLocalTime():HH:mm})";
+        if (searchNote is not null && engine != "playing" && !detail.Contains("simulating", StringComparison.Ordinal)) detail = $"{detail} | {searchNote}";
+        return (now, detail);
+    }
+
     private void WriteStatus()
     {
         _nowWritten = host.UtcNow;
         var ctx = _ctx;
         var areas = ctx is null ? [] : activities.Select(a => a.Status(ctx, _decisions.GetValueOrDefault(a.Id) ?? Decision.Off(a.IsEnabled(ctx.Settings) ? "starting" : "switched off"))).ToList();
         var clocks = ctx is null ? [] : ctx.Clocks.Values.Select(c => c.Out()).OfType<ClockOut>().ToList();
-        host.WriteStatus(new AutoplayStatus(host.UtcNow, host.ProcessId, dryRun, _engine, _detail, _next, clocks, areas, [.. _recent.TakeLast(20)])
-            { Now = _engine == "playing" ? _now : null, Next = NextText(), Task = _engine == "playing" ? ctx?.Task : null, NextTasks = NextTasks(), Goal = GoalNow(), Switch = SwitchNow() });
+        var (now, detail) = StatusWords(_engine, _now, _detail, _next, _current?.Name, game.ActivityNote);
+        host.WriteStatus(new AutoplayStatus(host.UtcNow, host.ProcessId, dryRun, _engine, detail, _next, clocks, areas, [.. _recent.TakeLast(20)])
+            { Now = _engine == "playing" ? now : null, Next = NextText(), Task = _engine == "playing" ? ctx?.Task : null, NextTasks = NextTasks(), Goal = GoalNow(), Switch = SwitchNow() });
     }
 
     private TimeSpan Jitter(int minutes) => TimeSpan.FromMinutes(Math.Max(0, minutes) * (0.75 + 0.5 * host.Random.NextDouble()));

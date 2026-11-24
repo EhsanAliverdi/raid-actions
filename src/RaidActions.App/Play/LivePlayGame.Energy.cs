@@ -23,6 +23,8 @@ public sealed partial class LivePlayGame : IEnergyGame
             data.Inventory?.Shards.GetValueOrDefault("Mystery"));
     }
 
+    public BotOptions LoadBotOptions() => BotOptions.Load(ExtractorOutput);
+
     public IReadOnlyDictionary<string, ThreeStarState> LoadThreeStars() => ThreeStarState.Load(ExtractorOutput);
 
     public void SaveThreeStars(IReadOnlyDictionary<string, ThreeStarState> states) => AutoplayJson.WriteAtomic(ThreeStarState.PathIn(ExtractorOutput), states);
@@ -50,6 +52,72 @@ public sealed partial class LivePlayGame : IEnergyGame
     private const string DungeonsView = "DungeonsHUD";
 
     public async Task<BattleOutcome> RunStageAsync(EnergyRun run, bool dryRun, CancellationToken ct)
+    {
+        var outcome = await RunStageCoreAsync(run, dryRun, ct);
+        RecordStageTeam(run, outcome, dryRun);
+        return outcome;
+    }
+
+    private static string StageKey(EnergyRun run) => StageTeamMemory.KeyOf(run.Region, run.Difficulty, run.Number);
+
+    /// <summary>A won or lost fight at a stage with a bot-chosen team: the team fielded is remembered (bot round 4: the team that last won stays).</summary>
+    private void RecordStageTeam(EnergyRun run, BattleOutcome outcome, bool dryRun)
+    {
+        if (dryRun || run.Target.Food || outcome.Result is not (BattleResult.Victory or BattleResult.Defeat) || outcome.Team is not { Count: > 0 } team) return;
+        if (!BotOptions.Load(ExtractorOutput).StageTeamMemory) return;
+        try
+        {
+            var book = StageTeamMemory.Load(ExtractorOutput);
+            var key = StageKey(run);
+            book[key] = StageTeamMemory.Record(book.GetValueOrDefault(key), team, outcome.Result == BattleResult.Victory, DateTime.UtcNow);
+            StageTeamMemory.Save(ExtractorOutput, book);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { log($"autoplay: the stage's team was not saved: {e.Message}"); }
+    }
+
+    /// <summary>
+    /// The team the stage's memory wants (the one that last won here, one set by hand, or after losses a simulator-forecast alternative); null: nothing
+    /// remembered, the default pick. The alternative is a team of the Content teams' tries or a variant of the strongest, each simulated on the stage
+    /// (100 runs, 45 s at most), better than 50% and better than the current team's own forecast.
+    /// </summary>
+    private async Task<List<int>?> RememberedStageTeam(EnergyRun run, int slots, CancellationToken ct)
+    {
+        if (!BotOptions.Load(ExtractorOutput).StageTeamMemory) return null;
+        var key = StageKey(run);
+        var book = StageTeamMemory.Load(ExtractorOutput);
+        var shown = (await Read(ct)).Play.TeamIds ?? [];
+        var (d, g, _, _) = await Account(ct);
+        var contentArea = BotTeams.ContentArea(run.Target.Area, run.Region, run.AtDifficulty ?? run.Target.Difficulty);
+        List<int>? Alternative(IReadOnlyList<List<int>> leaveOut)
+        {
+            if (run.StageId is not { } stageId) return null;
+            var watch = System.Diagnostics.Stopwatch.StartNew();
+            var pool = BotTeams.Tries(d, g, extractorRoot, contentArea, slots, 6)
+                .Concat(TeamTries.Variants(d.Champions.Where(c => !c.InVault && !_notPickable.Contains(c.Id)).ToList(), slots, 6)).ToList();
+            double Rate(List<int> team) { try { return RaidExtractor.Battle.StageSim.WinRate(d, g, ExtractorOutput, stageId, team, 100).WinRate; } catch (Exception e) when (e is not OperationCanceledException) { return 0; } }
+            var currentRate = leaveOut.Count > 0 ? Rate(leaveOut[^1]) : 0;
+            (List<int>? Team, double Rate) best = (null, Math.Max(0.5, currentRate));
+            foreach (var team in pool)
+            {
+                if (watch.Elapsed > TimeSpan.FromSeconds(45)) break;
+                if (leaveOut.Any(x => StageTeamMemory.Same(x, team))) continue;
+                var rate = Rate(team);
+                if (rate > best.Rate) best = (team, rate);
+            }
+            log($"autoplay: stage team forecast at {key}: current team {currentRate:P0}, {(best.Team is null ? "no other team over it and 50%" : $"other team {string.Join(",", best.Team.Select(i => $"#{i}"))} {best.Rate:P0}")}");
+            return best.Team;
+        }
+        var decision = StageTeamMemory.Decide(book.GetValueOrDefault(key), shown, slots, StageTeamMemory.RegionFielded(book, key), Alternative, DateTime.UtcNow);
+        log($"autoplay: stage team {key}: {decision.Why}{(decision.Team is { } t ? $": {string.Join(", ", t.Select(i => $"#{i}"))}" : "")}");
+        if (decision.Entry is { } entry && !Equals(entry, book.GetValueOrDefault(key)))
+        {
+            book[key] = entry;
+            try { StageTeamMemory.Save(ExtractorOutput, book); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+        }
+        return decision.Team;
+    }
+
+    private async Task<BattleOutcome> RunStageCoreAsync(EnergyRun run, bool dryRun, CancellationToken ct)
     {
         var started = DateTime.UtcNow;
         var where = EnergyPlanner.Describe(run);
@@ -110,10 +178,15 @@ public sealed partial class LivePlayGame : IEnergyGame
         else if (placeChoice is { Mode: TeamMode.BotChooses } || run.Target is { Food: false, Team.Count: 0 })
         {
             var (bd, bgd, _, _) = await Account(ct);
+            // The stage's memory first: the team that won here stays, a team set by hand stands, another only after losses and only when forecast to win.
+            if (!run.Target.Food && await RememberedStageTeam(run, EnergyPlaces.Slots(run.Target.Area), ct) is { Count: > 0 } remembered) run = run with { Team = remembered };
+            else
+            {
             var pick = BotTeams.Pick(bd, bgd, extractorRoot, BotTeams.ContentArea(run.Target.Area, run.Region, run.AtDifficulty ?? run.Target.Difficulty), EnergyPlaces.Slots(run.Target.Area));
             // Every free slot filled (2026-11-21: 4- and 2-champion teams played from the slots the last fight left).
             pick = TopUpTeam(bd, pick, EnergyPlaces.Slots(run.Target.Area), [], "energy");
             if (pick.Count > 0) run = run with { Team = pick };
+            }
         }
         if (run.Team is { Count: > 0 } planned)
         {

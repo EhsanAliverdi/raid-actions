@@ -14,7 +14,6 @@ public sealed class ClassicArenaActivity : IActivity
     public string Name => "Classic Arena";
 
     private static readonly TimeSpan BoardStale = TimeSpan.FromMinutes(10);
-    private static readonly TimeSpan InboxRecheck = TimeSpan.FromMinutes(60);
     private static readonly TimeSpan RefreshUnknown = TimeSpan.FromMinutes(15);
 
     private ArenaBoard? _board;
@@ -112,13 +111,15 @@ public sealed class ClassicArenaActivity : IActivity
             {
                 // Read the board anyway when it is unknown (timers for the page); nobody to fight on it: the free refresh, so an opponent
                 // waits for the next token.
-                var seen = _board is null || ctx.Utc - _board.Utc > BoardStale || _freeRefreshAt is { } due && due <= ctx.Utc
+                // Bot round 4: no token in the account read and none from the inbox: the arena is opened only when never seen or a free refresh is due
+                // (an out-of-date board alone is no reason to leave the village).
+                var seen = _board is null || s.UseFreeRefresh && _freeRefreshAt is { } due && due <= ctx.Utc
                     ? Seen(ctx, await ctx.Game.OpenClassicArenaAsync(ct)) : _board;
                 if (s.UseFreeRefresh && !ctx.DryRun && seen.FreeRefreshAvailable && Eligible(s).Count == 0) return await FreeRefresh(ctx, seen, s, ct);
                 return "";
             }
             var got = await ctx.Game.CollectInboxTokensAsync(ctx.DryRun, ct);
-            _inboxCheckAfter = ctx.Utc + InboxRecheck;
+            _inboxCheckAfter = KeyGate.InboxNext(ctx.Utc, got);
             if (got > 0)
             {
                 _inboxTokens += got;

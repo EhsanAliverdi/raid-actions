@@ -22,6 +22,9 @@ public interface ILiveArenaGame
     /// refill window's Confirm only with the inbox's items selected (never gems); true when tokens were taken.
     /// </summary>
     Task<bool> RefillLiveArenaTokensAsync(bool dryRun, CancellationToken ct) => Task.FromResult(false);
+
+    /// <summary>Live Arena tokens in the account read (memory, no navigation; bot round 4); null when the read does not know them.</summary>
+    Task<double?> ReadLiveTokensAsync(CancellationToken ct) => Task.FromResult<double?>(null);
 }
 
 /// <summary>Live Arena (Auto Play, plan/live-arena.md): while it is open and a token is there, one match a turn; checked again every half hour.</summary>
@@ -35,6 +38,7 @@ public sealed class LiveArenaActivity(ILiveArenaGame game) : IActivity
     // Open without a token: its rewards looked at, at most once an hour (2026-11-10: rewards were taken only before a match, so those of a window's last
     // matches waited for the next window).
     private DateTime _rewardsAt = DateTime.MinValue;
+    private DateTime _skipToldAt = DateTime.MinValue;
     private bool _dryShown;
     private int _battles, _wins, _losses;
     private string _last = "";
@@ -63,6 +67,14 @@ public sealed class LiveArenaActivity(ILiveArenaGame game) : IActivity
         var wait = TimeSpan.FromMinutes(Math.Max(5, s.CheckEveryMinutes));
         try
         {
+            // No token in the account read and no inbox or rewards visit due: not opened (bot round 4; Ehsan 2026-11-25).
+            if (await game.ReadLiveTokensAsync(ct) is { } have && have < 1 && ctx.Utc < _rewardsAt)
+            {
+                _checkAt = ctx.Utc + wait;
+                _last = "no Live Arena token";
+                if (ctx.Utc >= _skipToldAt) { _skipToldAt = ctx.Utc + TimeSpan.FromHours(1); ctx.Event(AreaId, "skip", KeyGate.NothingToDo("Live Arena", have, 0, false, false)!); }
+                return "";
+            }
             var state = await game.ReadLiveArenaAsync(ct);
             if (!state.Active || !state.CanPlay)
             {
@@ -70,7 +82,7 @@ public sealed class LiveArenaActivity(ILiveArenaGame game) : IActivity
                 _last = state.Active ? "open, no token" : "closed now";
                 if (state.Active && ctx.Utc >= _rewardsAt)
                 {
-                    _rewardsAt = ctx.Utc + TimeSpan.FromHours(1);
+                    _rewardsAt = ctx.Utc + KeyGate.InboxTookRecheck;
                     var taken = await game.CollectLiveArenaRewardsAsync(ctx.DryRun, ct);
                     // Tokens from the rewards (or already in the inbox) go in through the tokens' "+"; then a match is played at once.
                     if (await game.RefillLiveArenaTokensAsync(ctx.DryRun, ct) && !ctx.DryRun)
@@ -80,6 +92,7 @@ public sealed class LiveArenaActivity(ILiveArenaGame game) : IActivity
                         return taken > 0 ? $"took {taken} Live Arena reward(s) and the tokens" : "took Live Arena tokens from the inbox";
                     }
                     if (taken > 0) return $"took {taken} Live Arena reward(s)";
+                    _rewardsAt = ctx.Utc + KeyGate.InboxEmptyRecheck; // nothing taken: not again for 4 hours
                 }
                 return "";
             }

@@ -53,6 +53,9 @@ public interface IEnergyGame : IGearDropGame
     /// </summary>
     IReadOnlySet<string> ClosedOnMap => new HashSet<string>();
 
+    /// <summary>The raid-actions options of this account (bot round 4: <see cref="BotOptions"/>).</summary>
+    BotOptions LoadBotOptions() => new();
+
     /// <summary>
     /// The simulator's forecast for an unbeaten stage with the team the bot will field (the row's, or its pick topped up, geared as the row gears); null: none
     /// possible (the push is not made). Both engines are asked where both can run; the activity decides on the trusted one (<see cref="PushGate"/>).
@@ -344,7 +347,9 @@ public sealed class EnergyActivity(IEnergyGame game) : IActivity
             Targets = ctx.Settings.Rules.AllEnergyToFood
                 ? [.. EnergyGroups.Playable(s).Where(t => !_dryShown.Contains(t.Id) && (t.Region.StartsWith("Region", StringComparison.Ordinal) || t.Region.Contains("IronTwins", StringComparison.Ordinal)))]
                 : [.. QuestRows(ctx).Where(t => !_dryShown.Contains(t.Id)).Select(t => Smart(ctx, t, w)),
-                    .. EnergyGroups.Playable(s).Where(t => !_dryShown.Contains(t.Id) && ctx.Held(PushKey(t)) is null).Select(t => Smart(ctx, BestFarm(ctx, StepDown(ctx, t), w), w))],
+                    .. EnergyOrder.KeepRowsLast([.. EnergyGroups.Playable(s).Where(t => !_dryShown.Contains(t.Id) && ctx.Held(PushKey(t)) is null)],
+                            game.LoadBotOptions().KeepRowsLast, EnergyOrder.QuestNeedsKeep(ctx.Settings.Quests.Enabled ? ctx.QuestNeeds : []))
+                        .Select(t => Smart(ctx, BestFarm(ctx, StepDown(ctx, t), w), w))],
             Food = s.Food with
             {
                 RankUp = s.Food.RankUp && ctx.Utc >= _rankUpBlockedUntil,

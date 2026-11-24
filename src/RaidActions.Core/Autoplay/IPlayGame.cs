@@ -10,6 +10,9 @@ namespace RaidActions.Autoplay;
 /// </summary>
 public interface IPlayGame
 {
+    /// <summary>A running team search (also in the background) in words for the status: "simulating teams for stage N (42 s, best so far 63%)"; null: none.</summary>
+    string? ActivityNote => null;
+
     /// <summary>Whether the last arena fight really used the 4-affinity team (read once, then reset).</summary>
     bool TookAffinityTeam() => true;
 

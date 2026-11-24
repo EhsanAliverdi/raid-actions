@@ -122,6 +122,8 @@ public sealed partial class LivePlayGame : IEnergyGame
             var champs = (await Account(ct)).Data.Champions.ToDictionary(c => c.Id);
             // Food the planner took from a vault ("Food from the vaults too") stays: the team list shows the vaults for it. The row's own team never comes from one.
             // Vault champions are picked too (the list's vault filters are ticked; Ehsan 2026-11-13: "it can bring champions out of the vaults").
+            // A champion training in the Sparring Pit cannot fight (Ehsan 2026-11-24): left out like a vault's.
+            foreach (var p in PitHeroes()) _notPickable.Add(p);
             var gone = planned.Where(id => !champs.TryGetValue(id, out var c) || c.InBathhouse || _notPickable.Contains(id)).ToList();
             if (gone.Count > 0) log($"autoplay: left out of the team (in a vault, gone, or refused here): {string.Join(", ", gone.Select(Who))}");
             // A food row never plays without its own farmer (2026-11-08: BlackLord65's Kael not found once in the list, then every Brutal and Hard stage

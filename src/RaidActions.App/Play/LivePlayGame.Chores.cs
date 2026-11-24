@@ -358,6 +358,22 @@ public sealed partial class LivePlayGame : IChoresGame
         return true;
     }
 
+    /// <summary>The champions training in the Sparring Pit, as the bot last saw the pit (Ehsan 2026-11-24: "the only time we cannot use a champion is when
+    /// it is in the ring being upgraded"): never planned into a team. Kept per account across bots.</summary>
+    private string PitFile => Path.Combine(ExtractorOutput, "autoplay", "pit-heroes.json");
+
+    private HashSet<int> PitHeroes()
+    {
+        try { return File.Exists(PitFile) ? System.Text.Json.JsonSerializer.Deserialize<HashSet<int>>(File.ReadAllText(PitFile)) ?? [] : []; }
+        catch (Exception e) when (e is IOException or System.Text.Json.JsonException or UnauthorizedAccessException) { return []; }
+    }
+
+    private void SavePitHeroes(IEnumerable<int> ids)
+    {
+        try { Directory.CreateDirectory(Path.GetDirectoryName(PitFile)!); File.WriteAllText(PitFile, System.Text.Json.JsonSerializer.Serialize(ids.ToHashSet())); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { log($"autoplay: the Sparring Pit's champions not saved: {e.Message}"); }
+    }
+
     public async Task<string?> FillSparringPitAsync(bool dryRun, CancellationToken ct)
     {
         _nav.FitWindow();
@@ -407,6 +423,7 @@ public sealed partial class LivePlayGame : IChoresGame
         var (_, items, _) = await Read(ct);
         // HeroSelectionItemState: 0 free, 1 in this slot, 3 at max level, 4 blocked.
         var inSlot = items.FirstOrDefault(t => t.Kind == "pit-hero" && t.Note == "state 1");
+        if (inSlot?.Id is { } training) SavePitHeroes([training]);
         string? put = null;
         var (data, _, _, _) = await Account(ct);
         // A champion at its rank's maximum (rank 1: 10, rank 2: 20, ...) trains no more (Ehsan 2026-11-17: "make sure it is not empty"): swapped for the next.
@@ -426,6 +443,7 @@ public sealed partial class LivePlayGame : IChoresGame
                     await Pause(600, ct);
                     await Click("pit-confirm", null, (s2, _) => Top(s2) != "TrainingCampHeroSelectionOverlay", "the champion goes in", ct, within: TimeSpan.FromSeconds(8));
                     put = Who(id);
+                    SavePitHeroes([id]);
                 }
             }
         }

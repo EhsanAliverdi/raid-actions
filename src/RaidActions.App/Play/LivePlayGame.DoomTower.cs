@@ -61,7 +61,10 @@ public sealed partial class LivePlayGame : IDoomTowerGame
             var (fd, _, _, _) = await Account(ct);
             var raw = fd.Progress?.DoomTower?.StageIndicatorRaw.Values.FirstOrDefault() ?? 0;
             var want = raw > 0 ? raw / 10_000 * 10_000 + (stage.Hard ? 2 : 1) * 1000 + stage.Floor : 0;
-            if (await FindTowerFloor(diffName, stage.Floor, want, ct) is { } notFound) return new BattleOutcome(BattleResult.NotStarted, notFound);
+            // The map opens on the open floor: a beaten boss lies below it (the search starts that way: TowerSearch).
+            var openNow = (await Read(ct)).Targets.Where(t => t.Kind == "dt-stage" && t.Id is > 0 && t.Note?.Contains("status 1", StringComparison.Ordinal) == true)
+                .Select(t => DoomTowerRules.FloorOf(t.Id!.Value)).Where(f => f > 0).DefaultIfEmpty(0).Min();
+            if (await FindTowerFloor(diffName, stage.Floor, want, ct, openNow) is { } notFound) return new BattleOutcome(BattleResult.NotStarted, notFound);
             var teamView = Top(await Settled(ct)) ?? "";
             // Super Raid (x2) when the keys cover it (the activity decides); the box is the 'MultiRun' block of the Doom Tower team screen.
             var superOn = false;
@@ -172,12 +175,12 @@ public sealed partial class LivePlayGame : IDoomTowerGame
     /// team screen's stage id checked (<paramref name="stageId"/>; 0: not checked); the map dragged towards the floor when a spot opens a lower or higher one.
     /// Null when its team screen is open; else why not.
     /// </summary>
-    private async Task<string?> FindTowerFloor(string tower, int floor, int stageId, CancellationToken ct)
+    private async Task<string?> FindTowerFloor(string tower, int floor, int stageId, CancellationToken ct, int openFloor = 0)
     {
         var (w, why) = GameWindow.Find();
         if (w is null) throw new PlayStopException(why!);
         var sc = w.Client.Width / 1298f;
-        var up = true;   // up the tower first, as the map opens on the current (higher) floors... unless a lower one is seen
+        var up = TowerSearch.StartsUp(floor, openFloor);   // the map opens on the open floor: a beaten boss below it is looked for downwards first
         var tried = 0;
         var learnt = false;
         for (var view = 0; view < 12; view++)

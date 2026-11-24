@@ -309,11 +309,20 @@ public sealed class AutoplayEngine(IReadOnlyList<IActivity> activities, IPlayGam
                 try
                 {
                     await ctx.ThinkAsync(ct);
-                    var before = await Holdings(ct);
+                    // The last turn's closing read is this turn's opening one when it is fresh (bot round 1, 2026-11-25: each read of the whole account takes
+                    // 2-3 s and two were made per turn: 84 minutes in three days over four accounts).
+                    var before = ReusableHoldings() ?? await Holdings(ct);
+                    _lastHoldings = null;
                     var done = await act.RunTurnAsync(ctx, ct);
                     // What the turn brought in, and from where (the rewards log; nothing in a dry run).
-                    if (!dryRun && before is not null && await Holdings(ct) is { } after && Gains.Describe(before, after) is { } got)
-                        Remember(new AutoplayEvent(host.UtcNow, act.Id, "reward", $"{act.Name}{(done.Length > 0 ? $" ({(done.Length > 80 ? done[..80] + "…" : done)})" : "")}: {got}"));
+                    Holdings? afterHoldings = null;
+                    if (!dryRun && before is not null)
+                    {
+                        afterHoldings = await Holdings(ct);
+                        if (afterHoldings is not null && Gains.Describe(before, afterHoldings) is { } got)
+                            Remember(new AutoplayEvent(host.UtcNow, act.Id, "reward", $"{act.Name}{(done.Length > 0 ? $" ({(done.Length > 80 ? done[..80] + "…" : done)})" : "")}: {got}"));
+                    }
+                    _lastHoldings = afterHoldings is null ? null : (afterHoldings, host.UtcNow);
                     Turns++;
                     errors = 0;
                     _areaErrors.Remove(act.Id);
@@ -440,6 +449,7 @@ public sealed class AutoplayEngine(IReadOnlyList<IActivity> activities, IPlayGam
                 try
                 {
                     var before = await Holdings(ct);
+                    _lastHoldings = null;
                     var got = await ctx.Game.CollectBackgroundBattleAsync(b, ct);
                     if (b.AutoClimb && got.Contains("still waiting", StringComparison.Ordinal))
                     {
@@ -516,6 +526,14 @@ public sealed class AutoplayEngine(IReadOnlyList<IActivity> activities, IPlayGam
         }
         return (null, span);
     }
+
+    /// <summary>How long a turn's closing read of the holdings stands in for the next turn's opening one.</summary>
+    public static readonly TimeSpan HoldingsReuse = TimeSpan.FromSeconds(40);
+
+    private (Holdings Read, DateTime At)? _lastHoldings;
+
+    /// <summary>The last turn's closing holdings when they are fresh and nothing since has moved the account (a background battle's collection clears them).</summary>
+    private Holdings? ReusableHoldings() => _lastHoldings is { } last && host.UtcNow - last.At <= HoldingsReuse ? last.Read : null;
 
     /// <summary>The account's holdings, or null (not readable now: the rewards log skips this turn).</summary>
     private async Task<Holdings?> Holdings(CancellationToken ct)

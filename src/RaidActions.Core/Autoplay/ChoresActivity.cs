@@ -98,11 +98,26 @@ public sealed class ChoresActivity(IChoresGame game) : IActivity
     /// <summary>The quest dot was handed to Free rewards; again only after a look without it (a dot that stays lit is not sent every 3 minutes).</summary>
     private bool _questDotSent;
 
-    /// <summary>When each job last ran: a red dot brings a job back only after <see cref="DotJobGap"/> (2026-11-16: the Shop's dot stays lit, so every
-    /// look brought the free-offer job again and it broke each chain of runs; Ehsan: "you play one level then go back and check market??").</summary>
-    private readonly Dictionary<string, DateTime> _ranAt = [];
+    // Bot round 6 (2026-11-25, Ehsan: "lots of red dots in the village means a lot of things to claim, and that is priority over everything"): the flat
+    // 60-minute gap between a dot's jobs is gone (the Shop job ran at 10:04, the dot stayed lit, and the next look said "ran 3 min ago: later" while the
+    // claims were still there). Now a job that claimed something runs again at once while its dot stays lit (up to MaxDotRepeats), and a job that claimed
+    // nothing while its dot stayed lit marks that dot "not claimable" until the dot goes out and comes back, or NotClaimableFor.
+    /// <summary>Runs in a row that claimed something while the dot stayed lit, by job.</summary>
+    private readonly Dictionary<string, int> _dotClaims = [];
 
-    private static readonly TimeSpan DotJobGap = TimeSpan.FromMinutes(60);
+    /// <summary>Jobs whose dot stays lit with nothing to claim: not brought again before this time (or before the dot goes out).</summary>
+    private readonly Dictionary<string, DateTime> _notClaimable = [];
+
+    /// <summary>Jobs run for a dot that claimed nothing: judged at the next look (a dot that went out meanwhile was a claim).</summary>
+    private readonly HashSet<string> _emptyRun = [];
+
+    /// <summary>Jobs now brought by a dot (judged when they end).</summary>
+    private readonly HashSet<string> _byDot = [];
+
+    private readonly HashSet<string> _notedStuck = [];
+
+    public const int MaxDotRepeats = 3;
+    public static readonly TimeSpan NotClaimableFor = TimeSpan.FromHours(4);
 
     /// <summary>The look at the village's red dots ends a chain of runs only when it is this late (it is due every 20 minutes otherwise).</summary>
     private static readonly TimeSpan DotsLookLate = TimeSpan.FromMinutes(40);
@@ -128,7 +143,7 @@ public sealed class ChoresActivity(IChoresGame game) : IActivity
     /// <summary>The Forge Pass is claimed once per run (2026-11-20: it came again and again between battles).</summary>
     private bool _passRun;
 
-    private bool Open(PlayContext ctx, string job) => !(job == "pass" && _passRun) && (!_paused.TryGetValue(job, out var until) || ctx.Utc >= until);
+    private bool Open(PlayContext ctx, string job) => !(job == "pass" && _passRun && !_brought.Contains("pass")) && (!_paused.TryGetValue(job, out var until) || ctx.Utc >= until);
 
     /// <summary>The job due now, or null; the quests' first.</summary>
     private static string JobLabel(string job) => job switch
@@ -149,7 +164,7 @@ public sealed class ChoresActivity(IChoresGame game) : IActivity
         // The red dots and the rewards they brought come before the quest jobs (2026-11-24, Ehsan: "lots of red dots on the screen, a lot of things to
         // collect"; the quest jobs came first on every turn and the red-dot look never ran in a bot's first 18 minutes).
         if (s.RedDots && ctx.Utc >= _dotsAt && Open(ctx, "dots")) return "dots";
-        foreach (var (job, on) in new[] { ("pass", s.PassRewards), ("free", s.FreeItems), ("inbox", s.InboxExpiringTokens), ("pit", s.SparringPit) })
+        foreach (var (job, on) in BroughtJobs(s))
             if (on && _brought.Contains(job) && Open(ctx, job)) return job;
         if (ctx.QuestLeft(QuestNeedKind.Market) > 0 && Open(ctx, "market")) return "market";
         if (ctx.QuestLeft(QuestNeedKind.ReferralLink) > 0 && Open(ctx, "referral")) return "referral";
@@ -175,6 +190,12 @@ public sealed class ChoresActivity(IChoresGame game) : IActivity
         if (ctx.Utc >= _cvcAt && Open(ctx, "cvc")) return "cvc";
         return null;
     }
+
+    private static (string Job, bool On)[] BroughtJobs(ChoresSettings s) =>
+        [("pass", s.PassRewards), ("free", s.FreeItems), ("inbox", s.InboxExpiringTokens), ("pit", s.SparringPit), ("market", s.MarketShards), ("checkin", s.ClanCheckIn)];
+
+    /// <summary>A job a village red dot brought is waiting: it goes before every other area's next action (Ehsan 2026-11-25).</summary>
+    public bool RewardsBrought(PlayContext ctx) => ctx.Settings.Chores is { Enabled: true, RedDots: true } s && BroughtJobs(s).Any(j => j.On && _brought.Contains(j.Job) && Open(ctx, j.Job));
 
     /// <summary>A reward job runs when the red-dot round is off, when a dot brought it, or (with a fallback) when it has not run for that long.</summary>
     /// <remarks>Only the inbox has a fallback; its last run is read from its saved timer (set to the run + its interval), so it holds across bots.</remarks>
@@ -219,7 +240,7 @@ public sealed class ChoresActivity(IChoresGame game) : IActivity
     {
         var s = ctx.Settings.Chores;
         var job = Next(ctx);
-        if (job is not null) { _brought.Remove(job); _ranAt[job] = ctx.Utc; ctx.Report("Chores: " + JobLabel(job), "daily upkeep and quests", 1, 1, ""); }
+        if (job is not null) { _brought.Remove(job); ctx.Report("Chores: " + JobLabel(job), "daily upkeep and quests", 1, 1, ""); }
         try
         {
             switch (job)
@@ -248,6 +269,7 @@ public sealed class ChoresActivity(IChoresGame game) : IActivity
                     _checkInDay = DateOnly.FromDateTime(ctx.Utc);
                     var done = await game.ClanCheckInAsync(ctx.DryRun, ct);
                     _checkInNext = ctx.Utc + TimeSpan.FromHours(done == "checked in" ? 12 : 4);
+                    Judge("checkin", done == "checked in" ? 1 : 0);
                     return done == "not supported" || done.StartsWith("already", StringComparison.Ordinal) ? "" : Report(ctx, "checkin", done);
                 }
                 case "putback":
@@ -268,69 +290,34 @@ public sealed class ChoresActivity(IChoresGame game) : IActivity
                 case "dots":
                 {
                     _dotsAt = ctx.Utc + TimeSpan.FromMinutes(3);   // 2026-11-24 (Ehsan: "every time it goes back to the village it should check the red dots"): every 3 minutes between other areas; a chain of runs is cut only when 40 minutes late
-                    var dots = await game.VillageRedDotsAsync(ct);
-                    var acted = new List<string>();
-                    // A dot on Quests or Missions (2026-11-24, Ehsan: "there is a red dot on quests but it doesn't go there to collect it"): the Free
-                    // rewards area reads and claims them on its next turn (QuestsStale makes it urgent), not at its own interval.
-                    if (dots.Any(d => d.Button is "QuestButton" or "RecommendedQuestButton_h") && !_questDotSent)
-                    {
-                        ctx.QuestsStale = true;
-                        _questDotSent = true;
-                        acted.Add("QuestButton → quests (claimed next)");
-                    }
-                    else if (!dots.Any(d => d.Button is "QuestButton" or "RecommendedQuestButton_h")) _questDotSent = false;
-                    foreach (var (button, dot) in dots)
-                    {
-                        var what = RedDots.For(button, dot);
-                        if (what.Job is { } dotJob)
-                        {
-                            if (_ranAt.TryGetValue(dotJob, out var ran) && ctx.Utc - ran < DotJobGap)
-                            {
-                                acted.Add($"{button} → {dotJob} (ran {(ctx.Utc - ran).TotalMinutes:0} min ago: later)");
-                                continue;
-                            }
-                            // Its job now: the timer that would have waited is cleared.
-                            switch (dotJob)
-                            {
-                                case "inbox": _inboxAt = ctx.Utc; break;
-                                case "market": _marketAt = ctx.Utc; break;
-                                case "free": _freeAt = ctx.Utc; break;
-                                case "checkin": _checkInNext = ctx.Utc; break;
-                                case "pass": _passAt = ctx.Utc; break;
-                                case "pit": _pitAt = ctx.Utc; break;
-                            }
-                            _brought.Add(dotJob);
-                            acted.Add($"{button} → {dotJob}");
-                        }
-                        else if (_dotsNoted.GetValueOrDefault(button) != DateOnly.FromDateTime(ctx.Utc))
-                        {
-                            // Logged once a day per button: by rule (no warning), or not handled (a warning to fix the code).
-                            _dotsNoted[button] = DateOnly.FromDateTime(ctx.Utc);
-                            if (what.Ignore is { } why) ctx.Event(AreaId, "reddot", $"red dot on {button} ({dot}): left ({why})");
-                            else ctx.Event(AreaId, "warning", $"red dot on {button} ({dot}): the bot does not handle it yet");
-                        }
-                    }
-                    if (acted.Count > 0) ctx.Event(AreaId, "reddot", $"red dots: {string.Join(", ", acted)}");
+                    LookAtDots(ctx, await game.VillageRedDotsAsync(ct), fromArrival: false);
                     return "";
                 }
                 case "inbox":
                     _inboxAt = ctx.Utc + TimeSpan.FromMinutes(Math.Max(30, s.InboxEveryMinutes));
                     var tokens = await game.CollectExpiringTokensAsync(ctx.DryRun, ct);
+                    Judge("inbox", tokens);
                     return tokens > 0 ? Report(ctx, "inbox", $"claimed {tokens} inbox item(s) in their last day (tokens, gifts)") : "";
                 case "masteries":
                     return Report(ctx, "masteries", await game.ApplyMasteriesAsync(ct));
                 case "pit":
                     _pitAt = ctx.Utc + TimeSpan.FromMinutes(Math.Max(15, s.PitEveryMinutes));
-                    return await game.FillSparringPitAsync(ctx.DryRun, ct) is { } trained ? Report(ctx, "pit", $"Sparring Pit: {trained} training") : "";
+                {
+                    var trained = await game.FillSparringPitAsync(ctx.DryRun, ct);
+                    Judge("pit", trained is null ? 0 : 1);
+                    return trained is not null ? Report(ctx, "pit", $"Sparring Pit: {trained} training") : "";
+                }
                 case "pass":
                     _passRun = true;
                     _passAt = ctx.Utc + TimeSpan.FromMinutes(Math.Max(15, s.PassEveryMinutes));
                     var claims = await game.ClaimPassRewardsAsync(ctx.DryRun, ct);
-                    return claims > 0 ? Report(ctx, "pass", $"claimed {claims} Forge Pass or Challenges reward(s)") : "";
+                    Judge("pass", claims);
+                    return claims > 0 ? Report(ctx, "pass", $"claimed {claims} pass, challenge or event reward(s)") : "";
                 case "free":
                     _freeAt = ctx.Utc + TimeSpan.FromMinutes(Math.Max(10, s.FreeEveryMinutes));
                     var free = await game.CollectFreeAsync(ctx.DryRun, ct);
                     _free += free;
+                    Judge("free", free);
                     return free > 0 ? Report(ctx, "free", $"claimed {free} free Shop offer(s)") : "";
                 case "market":
                     var quest = ctx.QuestLeft(QuestNeedKind.Market) > 0;
@@ -339,6 +326,7 @@ public sealed class ChoresActivity(IChoresGame game) : IActivity
                     if (bought.Count > 0) Spend(ctx, QuestNeedKind.Market, bought.Count);
                     else if (quest) _paused["market"] = ctx.Utc + Pause;
                     _bought += bought.Count;
+                    Judge("market", bought.Count);
                     return Report(ctx, "market", bought.Count > 0 ? $"bought {string.Join(", ", bought)}" : "nothing to buy");
                 case "level":
                     var farmers = ctx.Settings.Energy.Targets.SelectMany(t => t.Team).ToList();
@@ -374,6 +362,80 @@ public sealed class ChoresActivity(IChoresGame game) : IActivity
             if (job == "market") _marketAt = ctx.Utc + Pause;
             throw;
         }
+    }
+
+    /// <summary>
+    /// The village's red dots read (on every arrival at the village, no taps, or by the dots job): each lit dot brings its job; a job whose dot went out is
+    /// forgotten (a dot that comes back is new); one that claimed nothing while its dot stayed lit, or claimed <see cref="MaxDotRepeats"/> times and it is
+    /// still lit, is marked not claimable (logged once) until the dot goes out or <see cref="NotClaimableFor"/> passes.
+    /// </summary>
+    public void LookAtDots(PlayContext ctx, IReadOnlyList<(string Button, string Dot)> dots, bool fromArrival)
+    {
+        if (fromArrival) _dotsAt = ctx.Utc + TimeSpan.FromMinutes(20);   // the arrival look does the dots job's work: no trip for it soon
+        var acted = new List<string>();
+        // A dot on Quests or Missions (2026-11-24, Ehsan): the Free rewards area reads and claims them on its next turn (QuestsStale makes it urgent).
+        var questDot = dots.Any(d => d.Button is "QuestButton" or "RecommendedQuestButton_h");
+        if (questDot && !_questDotSent)
+        {
+            ctx.QuestsStale = true;
+            _questDotSent = true;
+            acted.Add("QuestButton → quests (claimed next)");
+        }
+        else if (!questDot) _questDotSent = false;
+        var lit = dots.Select(d => (d.Button, d.Dot, Job: RedDots.For(d.Button, d.Dot).Job)).ToList();
+        var litJobs = lit.Where(d => d.Job is not null).Select(d => d.Job!).ToHashSet();
+        // A dot that went out: the job's memory goes with it.
+        foreach (var gone in _dotClaims.Keys.Concat(_notClaimable.Keys).Concat(_emptyRun).Concat(_notedStuck).Where(j => !litJobs.Contains(j)).Distinct().ToList())
+        {
+            _dotClaims.Remove(gone); _notClaimable.Remove(gone); _emptyRun.Remove(gone); _notedStuck.Remove(gone);
+        }
+        foreach (var job in litJobs)
+        {
+            var buttons = string.Join("/", lit.Where(d => d.Job == job).Select(d => d.Button).Distinct());
+            if (_notClaimable.TryGetValue(job, out var until))
+            {
+                if (ctx.Utc < until) continue;                       // left until the dot goes out
+                _notClaimable.Remove(job); _dotClaims.Remove(job); _notedStuck.Remove(job);   // the hours passed: tried afresh
+            }
+            var stuck = _emptyRun.Remove(job) ? $"the {JobLabel(job)} job claimed nothing"
+                : _dotClaims.GetValueOrDefault(job) >= MaxDotRepeats ? $"the {JobLabel(job)} job claimed {_dotClaims[job]} times and it is still lit" : null;
+            if (stuck is not null)
+            {
+                _notClaimable[job] = ctx.Utc + NotClaimableFor;
+                if (_notedStuck.Add(job)) ctx.Event(AreaId, "reddot", $"{buttons} dot stays lit but {stuck}: not opened again until the dot goes out (or {NotClaimableFor.TotalHours:0} hours)");
+                continue;
+            }
+            // Its job now: the timer that would have waited is cleared.
+            switch (job)
+            {
+                case "inbox": _inboxAt = ctx.Utc; break;
+                case "market": _marketAt = ctx.Utc; break;
+                case "free": _freeAt = ctx.Utc; break;
+                case "checkin": _checkInNext = ctx.Utc; break;
+                case "pass": _passAt = ctx.Utc; break;
+                case "pit": _pitAt = ctx.Utc; break;
+            }
+            if (_brought.Add(job)) acted.Add($"{buttons} → {job}");
+            _byDot.Add(job);
+        }
+        foreach (var (button, dot, _) in lit.Where(d => d.Job is null))
+        {
+            if (_dotsNoted.GetValueOrDefault(button) == DateOnly.FromDateTime(ctx.Utc)) continue;
+            // Logged once a day per button: by rule (no warning), or not handled (a warning to fix the code).
+            _dotsNoted[button] = DateOnly.FromDateTime(ctx.Utc);
+            var what = RedDots.For(button, dot);
+            if (what.Ignore is { } why) ctx.Event(AreaId, "reddot", $"red dot on {button} ({dot}): left ({why})");
+            else ctx.Event(AreaId, "warning", $"red dot on {button} ({dot}): the bot does not handle it yet");
+        }
+        if (acted.Count > 0) ctx.Event(AreaId, "reddot", $"red dots: {string.Join(", ", acted)}");
+    }
+
+    /// <summary>A job a dot brought has ended: claimed something (it may run again while the dot stays lit) or nothing (judged at the next look).</summary>
+    private void Judge(string job, int claimed)
+    {
+        if (!_byDot.Remove(job)) return;
+        if (claimed > 0) { _dotClaims[job] = _dotClaims.GetValueOrDefault(job) + 1; _emptyRun.Remove(job); }
+        else _emptyRun.Add(job);
     }
 
     private string Report(PlayContext ctx, string kind, string text)

@@ -109,6 +109,7 @@ public sealed partial class NavigatingDriver
             // change is an attempt; the target reached while it still runs (its dropdown set above one level): Cancel at once.
             var lastChange = DateTime.Now;
             var lastSilver = silver;
+            var taps = 1;
             while (true)
             {
                 await Task.Delay(350, ct);
@@ -156,7 +157,24 @@ public sealed partial class NavigatingDriver
                     continue;
                 }
                 if (level > levelBefore && !running) break;
-                if (DateTime.Now - lastChange > TimeSpan.FromSeconds(20))
+                var quiet = (DateTime.Now - lastChange).TotalSeconds;
+                // The game ignores the button while the last attempt's animation runs (ArtifactUpgrade.Start returns when its progress bar IsBusy): the tap is
+                // sent again (2026-11-23 and 24: "neither the level nor the silver changed within 20 s" on +4 and +0; the retry then took the level).
+                if (UpgradeWatch.TapAgain(quiet, taps, false) && !running)
+                {
+                    var (again, againTargets) = await Read(ct);
+                    if (again.Top?.Name == UiState.PowerUpView && UiTargets.Resolve(againTargets.Where(t => t.View == UiState.PowerUpView).ToList(), "powerup-level").Target is not null)
+                    {
+                        taps++;
+                        log($"#{id}: the Upgrade tap did nothing for {quiet:0} s (the game was busy): tap {taps} of {UpgradeWatch.MaxTaps}");
+                        await Click(a, "powerup-level", null, null, (_, _) => true, "the upgrade starts", ct, view: UiState.PowerUpView);
+                        lastChange = DateTime.Now;
+                        continue;
+                    }
+                }
+                if (UpgradeWatch.GiveUp(quiet, taps))
+                    throw new StopException($"After Upgrade: neither the level of #{id} nor the silver changed after {taps} taps. Stopped at +{level}.");
+                if (taps == 1 && quiet > 20)
                     throw new StopException($"After Upgrade: neither the level of #{id} nor the silver changed within 20 s. Stopped at +{level}.");
             }
             if (level > target) log($"WARNING: #{id} went past its target: +{level} (target +{target}).");

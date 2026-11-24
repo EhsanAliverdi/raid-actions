@@ -1047,18 +1047,22 @@ public sealed partial class LivePlayGame(LiveGame game, UnityUi ui, string folde
         var (_, now, _) = await Read(ct);
         var kind = now.Any(x => x.Kind == "result-close" && x.View == view) ? "result-close" : "back";
         // Up to three taps, a little longer apart each time (a tap during the result's animations can be ignored).
+        // The Classic Arena's result has two pages: BattleFinishArenaDialogContext.OnContinueClick turns the Reward and League page into the Stats page
+        // (_dialogState 0 -> 1) and only the next tap closes it (1 -> CloseImpl). The first tap was waited on for 6 s as if it should close the screen
+        // (83 times in three days): now it gets 2 s and the second tap follows at once.
+        var twoPages = view == PlayTargets.ArenaResultView;
         for (var attempt = 1; ; attempt++)
         {
             try
             {
                 await Click(kind, null, (s2, _) => !Has(s2, view), "the result screen closes", ct, view: view,
-                    within: TimeSpan.FromSeconds(6));
+                    within: TimeSpan.FromSeconds(twoPages && attempt < 3 ? 2 : 6));
                 break;
             }
             catch (PlayStopException) when (attempt < 3)
             {
-                log($"autoplay: the result screen is still open; tapping again ({attempt + 1} of 3)");
-                await Task.Delay(1500 * attempt, ct);
+                if (!twoPages) log($"autoplay: the result screen is still open; tapping again ({attempt + 1} of 3)");
+                await Task.Delay(twoPages ? 250 : 1500 * attempt, ct);
             }
         }
         await Settled(ct);
@@ -1110,13 +1114,39 @@ public sealed partial class LivePlayGame(LiveGame game, UnityUi ui, string folde
     private async Task Click(string kind, Func<UiTarget, bool>? which, Func<UiState, Func<PlayScan>, bool> expect, string expected, CancellationToken ct,
         string? view = null, TimeSpan? within = null, Func<PlayScan, string?>? before = null, bool shot = false)
     {
+        _clickTopBefore = _clickTopAfter = null;
+        try { await ClickOnce(kind, which, expect, expected, ct, view, within, before, shot); }
+        // An opening tap the game did not answer, the screen still the one it was made on (2026-11-25: village Battle, Clan "Demon Lord", the Doom
+        // Tower difficulty list, the Tavern, the playtime gifts: a tap lost while the game blocked its UI): sent once more, after the UI is free.
+        catch (PlayStopException e) when (e.Message.StartsWith("After clicking", StringComparison.Ordinal) && ClickGate.MayRepeat(kind, _clickTopBefore, _clickTopAfter, false))
+        {
+            log($"autoplay: {kind}: the tap changed nothing (the screen still shows {_clickTopAfter}): sent once more");
+            await Task.Delay(1000, ct);
+            await ClickOnce(kind, which, expect, expected, ct, view, within, before, shot);
+        }
+    }
+
+    /// <summary>The screen on top just before the last click and at the end of its wait (for the repeat of an opening tap).</summary>
+    private string? _clickTopBefore, _clickTopAfter;
+
+    private async Task ClickOnce(string kind, Func<UiTarget, bool>? which, Func<UiState, Func<PlayScan>, bool> expect, string expected, CancellationToken ct,
+        string? view, TimeSpan? within, Func<PlayScan, string?>? before, bool shot)
+    {
         if (!Allowed.Contains(kind)) throw new PlayStopException($"Refused: {kind} is not an Auto Play click.");
         var clock = System.Diagnostics.Stopwatch.StartNew();
         _nav.FitWindow();
         var fit = clock.ElapsedMilliseconds;
         var (s, targets, play) = await Read(ct);
+        // BlockUi on (BlockingView up): the game takes no tap until it drops; waited for (at most 6 s), then the screen is read again.
+        if (s.UiBlocked)
+        {
+            var (_, waited) = await ClickGate.WaitUnblockedAsync(s, () => ReadState(ct), ms => Task.Delay(ms, ct));
+            if (waited > 3) log($"autoplay: the game's UI was blocked for {waited * ClickGate.PollMs} ms before {kind}");
+            (s, targets, play) = await Read(ct);
+        }
         var read = clock.ElapsedMilliseconds - fit;
         var top = Top(s);
+        _clickTopBefore = top;
         if (top is { } t0 && kind is not ("dialog-close" or "back" or "market-item" or "market-get" or "shop-free" or "shop-gift" or "shop-claim" or "shop-section" or "shop-subtab") && IsPurchase(t0)) throw new PlayStopException($"Refused: a purchase window ({t0}) is on top.");
         if (view is not null && top != view && !(view == PlayTargets.BattleHudView && Has(s, view))) throw new PlayStopException($"Expected {view} on top; the screen shows {top}.");
         if (before?.Invoke(play) is { } changed) throw new PlayStopException(changed);
@@ -1212,6 +1242,7 @@ public sealed partial class LivePlayGame(LiveGame game, UnityUi ui, string folde
         if (Top(end) == FeatureLockedView) throw new AreaLockedException($"{target.Name} is not unlocked on this account yet");
         // Clan Boss, Hydra and Chimera without a clan (2026-11-04, a new account): the same quiet wait; joining a clan is Ehsan's.
         if (Top(end)?.EndsWith("AllianceLessDialog", StringComparison.Ordinal) == true) throw new AreaLockedException($"{target.Name}: this account is not in a clan");
+        _clickTopAfter = Top(end);
         throw new PlayStopException($"After clicking {target.Name}, expected {expected}; the screen shows {Top(end)}.");
         }
     }

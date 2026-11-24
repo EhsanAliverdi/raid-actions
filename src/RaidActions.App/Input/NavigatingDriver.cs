@@ -41,6 +41,13 @@ public sealed partial class NavigatingDriver(LiveGame game, UnityUi ui, Plan? pl
         "picker-filter", "picker-filter-free", "picker-filter-equipped", "picker-filter-kind",
     };
 
+    /// <summary>Taps of the champion screen's gear flow that may be sent again when the screen shows no sign of them (see <see cref="Click"/>).</summary>
+    private static readonly IReadOnlySet<string> RepeatKinds = new HashSet<string>(StringComparer.Ordinal)
+    {
+        "inventory-item", "picker-filter-kind", "picker-filter", "picker-filter-free", "picker-filter-equipped", "gear-slot", "gear-tab", "champion-tile",
+        "popup-upgrade", "popup-upgrade-worn", "open-champions", "vaults-open", "sell-mode",
+    };
+
     /// <summary>The ways back go home may take, innermost first: in the top view, the first of these kinds found is clicked.</summary>
     public static readonly IReadOnlyList<string> BackKinds =
         ["equip-warning-close", "swap-cancel", "popup-close-selected", "popup-close-worn", "picker-close", "manage-close", "dialog-close", "back", "screen-close"];
@@ -525,6 +532,14 @@ public sealed partial class NavigatingDriver(LiveGame game, UnityUi ui, Plan? pl
             read = null; // rectangles read before the resize are wrong now
         }
         var (s, targets) = read is { } r0 ? (r0.State, r0.Targets) : await Read(ct);
+        // BlockUi on (the game's BlockingView takes every tap while it is up): waited for, at most 6 s, then the screen is read again (2026-11-25: picker
+        // taps lost the same way as the village's, which ended gear runs with "expected ... ticked").
+        if (s.UiBlocked)
+        {
+            var (_, waited) = await ClickGate.WaitUnblockedAsync(s, async () => (await ReadState(ct)), ms => Task.Delay(ms, ct));
+            if (waited > 3) log($"step {a.Step}: the game's UI was blocked for {waited * ClickGate.PollMs} ms before {kind}");
+            (s, targets) = await Read(ct);
+        }
         if (view is not null)
         {
             if (s.Top?.Name != view) throw new StopException($"Expected {view} on top; the screen shows {s.Top?.Name}.");
@@ -544,7 +559,9 @@ public sealed partial class NavigatingDriver(LiveGame game, UnityUi ui, Plan? pl
             throw new StopException($"Refused: the close found ({t.Path} in {t.View}) is not the close of the popup on top ({s.Top?.Name}).");
         // A back/close click the game ignored (a popup still opening, e.g. a combo offer, or a click lost while the window came to the
         // front) is sent again, up to twice, after a longer wait each time; every other click is sent once.
-        var attempts = BackKinds.Contains(kind) ? 3 : 1;
+        // The picker's and the gear panel's taps are sent again too (2026-11-25: a lost tap on a filter box or a piece stopped a gear run with exit 2, six
+        // times in three days): after a longer wait each time, and only when the screen still does not show what the tap was for.
+        var attempts = BackKinds.Contains(kind) || RepeatKinds.Contains(kind) ? 3 : 1;
         for (var attempt = 1; ; attempt++)
         {
             (w, why) = GameWindow.Find();
@@ -579,6 +596,8 @@ public sealed partial class NavigatingDriver(LiveGame game, UnityUi ui, Plan? pl
             // The same element again, read afresh (it may have moved while the popup opened); anything else on top: stop.
             await Task.Delay(TimeSpan.FromSeconds(2 * attempt), ct);
             (sEnd, tEnd) = await Read(ct);
+            // Late, not lost (a toggle sent twice would undo itself): what the tap was for is checked once more before it is sent again.
+            if (expect(sEnd, tEnd)) return;
             if (view is not null && sEnd.Top?.Name != view) throw new StopException($"After clicking {t.Name}: expected {view} on top; {shows}.");
             var again = UiTargets.Resolve(view is null ? tEnd : tEnd.Where(x2 => x2.View == view).ToList(), kind, id, slot);
             if (again.Target is not { } t3 || t3.Path != t.Path) throw new StopException($"After clicking {t.Name}, expected {expected}; {shows}.");

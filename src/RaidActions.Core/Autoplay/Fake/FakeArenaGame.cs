@@ -30,6 +30,22 @@ public sealed class FakeArenaGame(Func<DateTime> now, int seed = 7) : IPlayGame
     public double Gems { get; set; } = 500;
     public double Energy { get; set; } = 100;
 
+    /// <summary>When on, <see cref="ReadHoldingsAsync"/> answers (the live game's whole-account read, 2-3 s each) and counts; off: null, as before.</summary>
+    public bool ReportHoldings { get; set; }
+
+    /// <summary>How many times the engine read the holdings (a read of the whole account in the live game).</summary>
+    public int HoldingsReads { get; private set; }
+
+    /// <summary>Holdings the next read shows (a test moves them to make a turn "bring" something); gems stand in for the account's items.</summary>
+    public double HeldSilver { get; set; }
+
+    public Task<Holdings?> ReadHoldingsAsync(CancellationToken ct)
+    {
+        if (!ReportHoldings) return Task.FromResult<Holdings?>(null);
+        HoldingsReads++;
+        return Task.FromResult<Holdings?>(new Holdings(new Dictionary<string, double> { ["Silver"] = HeldSilver }, new Dictionary<int, string>(), new Dictionary<int, string>()));
+    }
+
     /// <summary>Our team's power: opponents below it are beaten.</summary>
     public int OurPower { get; set; } = 120_000;
 

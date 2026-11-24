@@ -423,6 +423,12 @@ public sealed partial class LivePlayGame
         var opened = 0;
         for (var k = 0; k < count; k++)
         {
+            // The last summon's champion card over the Portal (2026-11-24, 165001576: "the selected shard is , not Mystery"): closed first.
+            for (var c = 0; c < 3 && Top(await Settled(ct)) is "PortalHeroInfoDialog" or "HeroInfoDialog"; c++)
+            {
+                await Back(Top(await ReadState(ct))!, ct);
+                await Pause(1000, ct);
+            }
             var (_, targets, play) = await Read(ct);
             if (play.SelectedShard != Mystery)
             {

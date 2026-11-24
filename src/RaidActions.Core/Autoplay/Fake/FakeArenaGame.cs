@@ -101,6 +101,11 @@ public sealed class FakeArenaGame(Func<DateTime> now, int seed = 7) : IPlayGame
         return Task.FromResult($"stage {battle.StageId} collected");
     }
 
+    /// <summary>The red dots the fake village shows (null: the game is not at the village).</summary>
+    public IReadOnlyList<(string Button, string Dot)>? VillageDots { get; set; }
+
+    public Task<IReadOnlyList<(string Button, string Dot)>?> PeekVillageRedDotsAsync(CancellationToken ct) => Task.FromResult(VillageDots);
+
     public Task GoHomeAsync(CancellationToken ct)
     {
         Calls.Add("home");

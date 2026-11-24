@@ -228,6 +228,7 @@ public sealed class AutoplayEngine(IReadOnlyList<IActivity> activities, IPlayGam
                     catch (Exception e) when (e is not OperationCanceledException) { }
                 }
                 await CheckBackgroundBattles(ctx, ct);
+                await LookAtVillageDots(ctx, ct);
                 var enabled = activities.Where(a => a.IsEnabled(settings)).OrderBy(a => order.IndexOf(a.Id) is >= 0 and var at ? at : int.MaxValue).ToList();
                 _enabledOrder = enabled;
                 ctx.ChainBreak = self => ChainBreak(ctx, enabled, self, once);
@@ -273,7 +274,11 @@ public sealed class AutoplayEngine(IReadOnlyList<IActivity> activities, IPlayGam
                 // but they get a window (2026-11-23: "once per run" spent each run's one Chores turn on the gear clean-up, and for three days no Pass, Challenges,
                 // free offers, inbox, check-in or red dot was claimed on any account; Ehsan: "many rewards are missed"): inside it only an urgent area goes first,
                 // outside it every area with something to do does.
-                if (act?.Id == ChoresActivity.AreaId && !enabled.OfType<ChoresActivity>().Any(c => c.MasteryAsked))
+                // The rewards a village red dot brought go before everything else (Ehsan 2026-11-25: "lots of red dots in the village means a lot of things to
+                // claim, and that is priority over everything"), the urgent areas and a full resource included; a battle is never cut (turns end first).
+                var dotChores = enabled.OfType<ChoresActivity>().FirstOrDefault(c => _decisions[c.Id].Act && c.RewardsBrought(ctx));
+                if (dotChores is not null) act = dotChores;
+                if (act?.Id == ChoresActivity.AreaId && dotChores is null && !enabled.OfType<ChoresActivity>().Any(c => c.MasteryAsked))
                 {
                     var spender = enabled.FirstOrDefault(a => a.Id != ChoresActivity.AreaId && _decisions[a.Id].Act && a.Urgent(ctx))
                         ?? (ChoresMayPlay(now) ? null
@@ -406,6 +411,27 @@ public sealed class AutoplayEngine(IReadOnlyList<IActivity> activities, IPlayGam
         {
             return Stop("aborted (Ctrl+Alt+Esc or Ctrl+C)");
         }
+    }
+
+    private DateTime _dotPeekAt = DateTime.MinValue;
+
+    /// <summary>
+    /// The village's red dots read on every arrival at the village (no taps; the game says by a null that it is elsewhere), and handed to Chores, whose jobs
+    /// the dots bring go before every other area's next action (bot round 6, Ehsan 2026-11-25).
+    /// </summary>
+    private async Task LookAtVillageDots(PlayContext ctx, CancellationToken ct)
+    {
+        var now = host.UtcNow;
+        if (now < _dotPeekAt) return;
+        if (ctx.Settings.Chores is not { Enabled: true, RedDots: true }) return;
+        var sink = activities.OfType<ChoresActivity>().FirstOrDefault();
+        if (sink is null) return;
+        _dotPeekAt = now + TimeSpan.FromSeconds(15);
+        try
+        {
+            if (await game.PeekVillageRedDotsAsync(ct) is { } dots) sink.LookAtDots(ctx, dots, fromArrival: true);
+        }
+        catch (Exception e) when (e is not OperationCanceledException) { }
     }
 
     /// <summary>The areas that start battles: held while a background battle runs (the game starts no other battle meanwhile). Chores and free rewards go on.</summary>
@@ -723,6 +749,8 @@ public sealed class AutoplayEngine(IReadOnlyList<IActivity> activities, IPlayGam
         foreach (var (a, i) in enabled.Select((a, i) => (a, i)).Where(x => x.a.Id != self))
         {
             if (ctx.Held(a.Id) is not null) continue;
+            // Rewards a village red dot brought end any chain (Ehsan 2026-11-25).
+            if (a is ChoresActivity dotted && dotted.RewardsBrought(ctx) && a.Decide(ctx) is { Act: true } brought) return $"{a.Name}: {brought.Why}";
             // Chores break a chain only when the pick would give them the turn: their window is open (masteries asked from the app always do).
             if (a is ChoresActivity { MasteryAsked: false } && !ChoresMayPlay(ctx.Utc) && !a.Urgent(ctx)) continue;
             var d = a.Decide(ctx);

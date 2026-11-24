@@ -173,3 +173,46 @@ The banner (raid-extractor, `Raid.Desktop/Views/BannerWords.cs`) is a fixed 690 
 Tests: `BotRound5Tests` (pool: criterion, locks, disabled, cap; refused team searched again; stage names; area words). Full suite as before except environmental failures (scratch build).
 Needs a live look: Cursed City on an account with many locks (the search log "team search for stage N" and the pool size), a level refused once (second search), the team-slot repeat on a real team screen,
 and the banner after `scripts\publish.ps1` of raid-extractor and an app restart.
+
+## Round 6 (2026-11-25, branch bot-ui6): village red dots are priority over everything
+
+Ehsan: "Lots of red dots in the village means a lot of things to claim, and that is priority over everything. Any time we are in the village (home), the red dots should be
+evaluated. It should not go to any screen to check for rewards unless there is a red dot."
+
+**1. Dots read on every arrival, jobs first.** `IPlayGame.PeekVillageRedDotsAsync` (live: one memory read of the UI state, no taps; null when the top view is not the village).
+`AutoplayEngine.LookAtVillageDots` asks it at the top of every loop (at most every 15 s) and hands the dots to `ChoresActivity.LookAtDots`. A job a dot brought (pass, free,
+inbox, pit, market, check-in) goes before every other area's next action: before urgent areas and full resources (`RewardsBrought`, the pick and `ChainBreak`), not in the middle
+of a battle (turns and chains end first; the peek only answers at the village). The dots job (which goes home to look) now waits 20 minutes after an arrival look.
+Log: "village arrival: red dots: ..." when the set changes; "red dots: X -> job" when a job is brought.
+
+**2. No flat 60-minute gap.** Evidence (165078741, 24 Nov 23:02-23:05 UTC): Forge Pass claimed 1, Shop claimed 2, then "EventsButton -> pass (ran 5 min ago: later), ShopButton -> free
+(ran 3 min ago: later)" while the dots were still lit. Now: a job that claimed something runs again at once while its dot is lit (up to `MaxDotRepeats` = 3); a job that claimed nothing while
+the dot stayed lit, or the third claim with the dot still lit, marks it "not claimable" until the dot goes out and comes back, or `NotClaimableFor` (4 hours); logged once:
+"ShopButton dot stays lit but the free items job claimed nothing: not opened again until the dot goes out (or 4 hours)". A dot that goes out forgets the job's state.
+The pass job's once-per-run limit no longer blocks a dot-brought run. Events and Tournaments dots count as the pass job's dots (same repeat rule).
+
+**3. Events and Tournaments (what the UI code says).**
+- Events button dot (`SoloEventsButtonContext.HasNewEventsOrRewards`): a new event prototype not yet seen, event quest rewards to collect (`HasEventRewardsToCollect`), co-op rewards
+  (`CooperationAnyRewardsAvailable`, the leaderboard rewards) or a conquest reward (`ConquestEvent.AnyRewardAvailable`). The bot claims native events (Claim All) and web events, and leaves
+  co-op events ("not built yet"): a lit Events dot that survives a visit is most likely a co-op reward, which stays unclaimed (logs: 24-25 Nov, one account only ever claimed events once,
+  "Claim All tapped on 2 event(s)" with "CooperationEventWorldBossDialog ... left" and "BingoEventDialog: no Claim All button found").
+  Fix: `ClaimEventsAsync` returned 0 always, so a pass run that did claim events counted "nothing"; it now returns the Claim All taps, and the repeat/not-claimable rule applies.
+  Co-op events need their screen explored live (not done here).
+- Tournaments button dot (`TournamentsButtonContext.Refresh`): new teasers, new level-locked or new active tournaments (seen by opening the page) or `HasAnyAvailableReward`, a reward claimed
+  inside a web page the bot cannot read. 9 looks in 24 h over 4 accounts ("the red dot was looked at ... nothing claimed there: a web page") with the dot back each time = a reward waiting in the page.
+  Fix: the look is made at most once per 6 hours per account (it was every pass run); claiming needs the page's elements (not readable) - left for a live exploration.
+
+**4. Persistent dots (what lights them; what is read).**
+- Inbox (`InboxButtonContext.HasUnseenOrUnreadPersonalMessage`): any unseen or unread mail, expiring or not; so the dot stays lit with non-expiring mail. The bot's rule (only items in their last
+  day) stays; a visit that claims nothing now marks the dot not claimable (until it goes out, or 4 hours) instead of a visit every time.
+- Shop (`BankIndicatorsContext`): free static offers (`HasStaticFreeOffers`), the free ancient/mystery shard, retention/progression prizes, triple-offer bonus, and indicators for open (new, paid)
+  offers; the bare "Indicator" is that bank indicator. The state is in the user's offers, which raid-extractor's account read does not export: not read. A visit that claims nothing marks it not claimable.
+- Academy (`AcademyBuildingContext.IndicatorEnabled`): the Academy shop's `HasIndicator` OR the Training Camp (Sparring Pit) `TrainingCampHasIndicator` (a free slot or a hero ready). The "Academy -> pit"
+  mapping therefore also fires for the Academy shop's dot; the pit job claims nothing then and the dot is marked not claimable. Market's building dot has no logic in `MarketBuildingContext` (it only sets
+  the level lock); it is a market-slot notice.
+- Reading these states from memory (shop free offer, inbox expiry, camp slot) needs fields added to raid-extractor's account read (not edited here): the proper next step.
+
+Tests: `BotRound6Tests` (repeat while claiming then left, nothing claimed left until out/back, retry after hours, pass repeat, engine priority over an urgent area, no dot = no priority);
+the old "dot stays lit ... within the hour" test is replaced by these. Full suite: 30 failures, all environmental (scratch build, as in earlier rounds).
+Needs a live look: `PeekVillageRedDotsAsync` on the real village (the read cost and the "village arrival" log line), a lit Shop dot with a free offer (repeat then stop), the Events dot after a claim,
+the first "dot stays lit" lines for Market/Academy/Inbox on a real account.

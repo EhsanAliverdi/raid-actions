@@ -31,6 +31,12 @@ public interface IPlayGame
     /// </summary>
     Task<string> CollectBackgroundBattleAsync(BackgroundBattleInfo battle, CancellationToken ct) => Task.FromResult("");
 
+    /// <summary>
+    /// The village's red dots as the game shows them now, with no input: null when the game is not at the village (or cannot say). One memory read; the engine
+    /// asks it on every arrival at the village (Ehsan 2026-11-25: "any time we are in the village the red dots should be evaluated").
+    /// </summary>
+    Task<IReadOnlyList<(string Button, string Dot)>?> PeekVillageRedDotsAsync(CancellationToken ct) => Task.FromResult<IReadOnlyList<(string, string)>?>(null);
+
     /// <summary>Back to the village with back/close elements only (waits out a running battle).</summary>
     Task GoHomeAsync(CancellationToken ct);
 

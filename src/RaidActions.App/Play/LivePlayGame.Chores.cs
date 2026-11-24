@@ -624,11 +624,18 @@ public sealed partial class LivePlayGame : IChoresGame
         var (s, _, _) = await Read(ct);
         if (Top(s) != PlayTargets.VillageHudView) await ToVillage(ct);
         if ((await Read(ct)).Targets.FirstOrDefault(t => t.Kind == "event-card" && t.Id == -2) is not { Note: "open dot" }) return;
+        // Bot round 6 (TournamentsButtonContext.Refresh in the dump): the dot is lit by new teasers, new level-locked or new active tournaments (cleared by
+        // opening the page) or by HasAnyAvailableReward, a reward that is claimed inside the web page, which the bot cannot read. A dot that survives a look is
+        // that reward: looked at again only after 6 hours (it was every pass run, a page load and a way home each).
+        if (_tournamentsLookedAt.TryGetValue(ExtractorOutput, out var looked) && DateTime.UtcNow - looked < TimeSpan.FromHours(6)) return;
+        _tournamentsLookedAt[ExtractorOutput] = DateTime.UtcNow;
         await Click("event-card", t => t.Id == -2, (s2, _) => Top(s2) == "TournamentsWebView", "the tournaments open", ct, within: TimeSpan.FromSeconds(10));
         await Pause(3000, ct);
         log("autoplay: tournaments: the red dot was looked at (a new tournament; nothing claimed there: a web page)");
         await CloseWebPages(ct);
     }
+
+    private readonly Dictionary<string, DateTime> _tournamentsLookedAt = [];
 
     /// <summary>Each event's milestones: its card, its page's Claim All (a web page: its fixed spot), its X.</summary>
     private async Task<int> ClaimEventsAsync(bool dryRun, CancellationToken ct)
@@ -667,8 +674,7 @@ public sealed partial class LivePlayGame : IChoresGame
         }
         if (EventViews.IsNative(opened))
         {
-            await ClaimNativeEventAsync(opened!, dryRun, ct);
-            return 0;
+            return await ClaimNativeEventAsync(opened!, dryRun, ct) ? 1 : 0;
         }
         // One event left (2026-11-03): the button opens its page straight away.
         if (Top(await ReadState(ct)) == "SoloEventInfoWebView")
@@ -678,7 +684,7 @@ public sealed partial class LivePlayGame : IChoresGame
             await Pause(2000, ct);
             await CloseWebPages(ct);
             log("autoplay: events: Claim All tapped on the one event");
-            return 0;
+            return dryRun ? 0 : 1;
         }
         var dotted = (await Read(ct)).Targets.Where(t => t.Kind == "event-card" && t.Id >= 0 && t.Note == "dot").Select(t => t.Id!.Value).ToList();
         log($"autoplay: events: {(dotted.Count == 0 ? "no card has a red dot" : $"red dot on card(s) {string.Join(", ", dotted.Select(k => k + 1))}")}");
@@ -713,7 +719,7 @@ public sealed partial class LivePlayGame : IChoresGame
         }
         await Back("SoloEventsDialog", ct);
         log($"autoplay: events: Claim All tapped on {tapped} event(s)");
-        return 0;
+        return tapped;
     }
 
     /// <summary>Accounts whose Events button opened nothing (no event started), and until when it is not tried again.</summary>
@@ -807,7 +813,27 @@ public sealed partial class LivePlayGame : IChoresGame
     public async Task<IReadOnlyList<(string Button, string Dot)>> VillageRedDotsAsync(CancellationToken ct)
     {
         await HomeAsync(Action("to the village"), ct);
-        var dots = (await Read(ct)).Play.RedDots ?? [];
+        var (_, _, play) = await Read(ct);
+        var list = VillageDots(play.RedDots ?? [], logUnknown: true);
+        log($"autoplay: red dots on the village: {(list.Count == 0 ? "none" : string.Join(", ", list.Select(d => d.Button)))}");
+        return list;
+    }
+
+    private string _lastPeekedDots = "";
+
+    /// <summary>The village's red dots with no input (one memory read): null when the top view is not the village.</summary>
+    public async Task<IReadOnlyList<(string Button, string Dot)>?> PeekVillageRedDotsAsync(CancellationToken ct)
+    {
+        var (s, _, play) = await Read(ct);
+        if (Top(s) != PlayTargets.VillageHudView) return null;
+        var list = VillageDots(play.RedDots ?? [], logUnknown: false);
+        var said = string.Join(", ", list.Select(d => d.Button));
+        if (said != _lastPeekedDots) { _lastPeekedDots = said; log($"autoplay: village arrival: red dots: {(list.Count == 0 ? "none" : said)}"); }
+        return list;
+    }
+
+    private IReadOnlyList<(string Button, string Dot)> VillageDots(List<RedDotRead> dots, bool logUnknown)
+    {
         // A dot on a bare "Image" takes the name of the button above it (2026-11-16: …/PlariumProgram_h/Image/Indicator_h, the side menu's Plarium Points).
         static string Named(RedDotRead d) => d.Button is not "Image" ? d.Button
             : d.Path.Split('/').Reverse().Skip(2).FirstOrDefault() ?? d.Button;   // the node right above the Image (MilestoneReward has no _h)
@@ -815,10 +841,10 @@ public sealed partial class LivePlayGame : IChoresGame
         // The village's bar and buttons (VillageHUD) and its buildings (the Village scene: Academy, Market, ...).
         static bool OnVillage(RedDotRead d) => d.View is PlayTargets.VillageHudView or "Village";
         var list = dots.Where(OnVillage).Select(d => (d.Button, d.Dot)).Distinct().ToList();
-        log($"autoplay: red dots on the village: {(list.Count == 0 ? "none" : string.Join(", ", list.Select(d => d.Button)))}");
         // A dot no rule knows: its full path, so it can be told apart (2026-11-16: a bare "Image" button).
-        foreach (var d in dots.Where(d => OnVillage(d) && RaidActions.Autoplay.RedDots.For(d.Button, d.Dot) is { Job: null, Ignore: null }).DistinctBy(d => d.Path))
-            log($"autoplay: red dot not known: {d.Button} ({d.Dot}) at {d.Path}");
+        if (logUnknown)
+            foreach (var d in dots.Where(d => OnVillage(d) && RaidActions.Autoplay.RedDots.For(d.Button, d.Dot) is { Job: null, Ignore: null }).DistinctBy(d => d.Path))
+                log($"autoplay: red dot not known: {d.Button} ({d.Dot}) at {d.Path}");
         return list;
     }
 

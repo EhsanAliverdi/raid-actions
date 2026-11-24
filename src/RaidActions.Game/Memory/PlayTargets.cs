@@ -1637,6 +1637,11 @@ public static partial class PlayTargets
                 targets.Add(Make("event-card", $"events: card {k + 1}", cards[k], cards[k], dot ? "dot" : null, id: k));
             }
         }
+        // An event's own screen (bot round 2, 2026-11-25; the game opens it from the Events button when one event is started): its Claim All button,
+        // found by name (UniversalEventRewardModule.OnClaimAllClick); never one that buys, unlocks or costs. Names not seen live yet.
+        if (EventViews.IsNative(t.View))
+            foreach (var x in nodes.Where(x => x.Interactable is not null && x.ActiveInHierarchy && x.Screen is not null && EventViews.IsClaimAll(x.Name, x.Path)))
+                targets.Add(Make("event-claimall", $"{t.View}: {x.Name}", x, x, x.Path));
         // Any web page's X (events, tournaments): Ehsan's taps closed it at about 95.7% across, 3% down (recorded 2026-11-03).
         if (t.View.EndsWith("WebView", StringComparison.Ordinal))
             targets.Add(new UiTarget("event-close", "web page: X (its spot)", null, t.View,

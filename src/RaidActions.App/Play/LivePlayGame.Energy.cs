@@ -357,6 +357,22 @@ public sealed partial class LivePlayGame : IEnergyGame
         _ => region,
     };
 
+    /// <summary>The dungeons the map showed shut on this UTC day (a Keep not open today, a dungeon locked by level), by region name.</summary>
+    private (DateOnly Day, HashSet<string> Regions) _closedOnMap;
+
+    public IReadOnlySet<string> ClosedOnMap => _closedOnMap.Day == DateOnly.FromDateTime(DateTime.UtcNow) ? _closedOnMap.Regions : new HashSet<string>();
+
+    /// <summary>Map points to regions (the Iron Twins' tile is one for four fortresses and says nothing about today's, so it is left out).</summary>
+    private void NoteClosedOnMap(IReadOnlySet<string> points)
+    {
+        var day = DateOnly.FromDateTime(DateTime.UtcNow);
+        if (_closedOnMap.Day != day) _closedOnMap = (day, []);
+        foreach (var p in RaidExtractor.Autoplay.EnergyPlaces.All)
+            if (p.Area == "Dungeon" && !p.Region.EndsWith("DoubleAscendDungeon", StringComparison.Ordinal) && !p.Region.StartsWith("Any", StringComparison.Ordinal)
+                && p.Region != "EventDungeon" && points.Contains(MapPoint(p.Region)))
+                _closedOnMap.Regions.Add(p.Region);
+    }
+
     /// <summary>The dungeon's stage list on top, from wherever the game is (village → Battle → Dungeons → the dungeon's tile).</summary>
     private async Task OpenDungeon(string region, CancellationToken ct)
     {
@@ -383,6 +399,15 @@ public sealed partial class LivePlayGame : IEnergyGame
             {
                 if (!targets.Any(t => t.Kind == "dungeon-region" && Mine(t)))
                     throw new PlayStopException($"{region}: no such dungeon tile ({string.Join(", ", targets.Where(t => t.Kind == "dungeon-region").Select(t => t.Name))}). Screen dump: {DumpScreen("dungeon-region not found")}");
+                // The map says which dungeons are shut today (bot round 2): DungeonRegionItemContext._regionState, the tile's DungeonRegionState. A Keep closed
+                // today is not tapped (the tap only brought the game's offer to open it for gems, closed again); every shut tile is remembered for the day.
+                var shut = DungeonMapStates.ClosedPoints(targets.Where(t => t.Kind == "dungeon-region").Select(t => t.Note));
+                if (shut.Count > 0) NoteClosedOnMap(shut);
+                if (shut.Contains(point))
+                {
+                    log($"autoplay: the dungeon map shows {region} shut today ({string.Join(", ", shut)}): not opened");
+                    throw new ClosedTodayException(region);
+                }
                 await DragIntoView("dungeon-region", ct, Mine);
                 await Click("dungeon-region", Mine, (s2, scan) => !Has(s2, DungeonsView) || Top(s2) == PaidLocationView || scan().Targets.Any(t => t.Kind == "dungeon-stage"),
                     $"{region}'s stages open", ct, within: TimeSpan.FromSeconds(15));

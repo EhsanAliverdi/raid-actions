@@ -614,7 +614,6 @@ public sealed partial class LivePlayGame : IChoresGame
         return claimed;
     }
 
-    private const string CoalitionView ="CooperationEventWorldBossDialog";
 
     /// <summary>
     /// The Tournaments button's red dot (Ehsan 2026-11-17: a village dot with none inside means a new one started or starts soon): the page opened, so the
@@ -643,8 +642,34 @@ public sealed partial class LivePlayGame : IChoresGame
             log("autoplay: events: no red dot on the Events button: not opened");
             return 0;
         }
-        await Click("event-card", t => t.Id == -1, (s2, _) => Top(s2) is "SoloEventsDialog" or "SoloEventInfoWebView", "the events open", ct, within: TimeSpan.FromSeconds(8));
+        // Bot round 2 (2026-11-25): with one event started the button opens that event's own screen (ThreelineEventDialogIndependent, UniversalEvent...,
+        // BingoEvent..., CooperationEvent..., ConquestEventDialog), with none it opens nothing (SoloEvents.OpenListOrSingle returns Undefined): the bot
+        // waited only for the list or the web page (12 of 12 opens "never showed" it, 8 s and a way home each).
+        if (_eventsOpenedNothing.TryGetValue(ExtractorOutput, out var nothingUntil) && DateTime.UtcNow < nothingUntil)
+        {
+            log($"autoplay: events: the button opened nothing last time (no event started): not tried again before {nothingUntil.ToLocalTime():HH:mm}");
+            return 0;
+        }
+        try { await Click("event-card", t => t.Id == -1, (s2, _) => EventViews.Opened(Top(s2)), "the events open", ct, within: TimeSpan.FromSeconds(8)); }
+        catch (PlayStopException e) when (e.Message.StartsWith("After clicking", StringComparison.Ordinal) && EventViews.NothingToOpen(_clickTopBefore, _clickTopAfter))
+        {
+            _eventsOpenedNothing[ExtractorOutput] = DateTime.UtcNow + TimeSpan.FromHours(4);
+            log("autoplay: events: the Events button opened nothing twice (no event is started; the red dot is a reward or a new event it cannot open): left, not tried for 4 hours");
+            return 0;
+        }
         await Pause(1500, ct);
+        var opened = Top(await ReadState(ct));
+        if (EventViews.IsCooperation(opened))
+        {
+            log($"autoplay: events: {opened}: the co-op events are not built yet: left");
+            await Back(opened!, ct);
+            return 0;
+        }
+        if (EventViews.IsNative(opened))
+        {
+            await ClaimNativeEventAsync(opened!, dryRun, ct);
+            return 0;
+        }
         // One event left (2026-11-03): the button opens its page straight away.
         if (Top(await ReadState(ct)) == "SoloEventInfoWebView")
         {
@@ -662,13 +687,19 @@ public sealed partial class LivePlayGame : IChoresGame
         {
             // A card below the shown part of the list is brought into view first.
             await DragIntoView("event-card", ct, t => t.Id == k);
-            await Click("event-card", t => t.Id == k, (s2, _) => Top(s2) is "SoloEventInfoWebView" or CoalitionView, $"event {k + 1} opens", ct, within: TimeSpan.FromSeconds(8));
-            // The Demon Coalition (a co-op Demon Lord event, its own screen): not built yet (docs/TODO.md); left, the next event (2026-11-16: it stopped
-            // the whole round, no other event was claimed).
-            if (Top(await ReadState(ct)) == CoalitionView)
+            await Click("event-card", t => t.Id == k, (s2, _) => EventViews.CardOpened(Top(s2)), $"event {k + 1} opens", ct, within: TimeSpan.FromSeconds(8));
+            // Any co-op event (the Demon Coalition and its kin), its own screen: left like that.
+            if (Top(await ReadState(ct)) is { } coop && EventViews.IsCooperation(coop))
             {
-                log("autoplay: events: the Demon Coalition event is not built yet: left");
-                await Back(CoalitionView, ct);
+                log($"autoplay: events: {coop} (a co-op event) is not built yet: left");
+                await Back(coop, ct);
+                await Pause(1000, ct);
+                continue;
+            }
+            // An event with a screen of its own (not a web page): its Claim All button.
+            if (Top(await ReadState(ct)) is { } own && EventViews.IsNative(own))
+            {
+                if (await ClaimNativeEventAsync(own, dryRun, ct)) tapped++;
                 await Pause(1000, ct);
                 continue;
             }
@@ -683,6 +714,42 @@ public sealed partial class LivePlayGame : IChoresGame
         await Back("SoloEventsDialog", ct);
         log($"autoplay: events: Claim All tapped on {tapped} event(s)");
         return 0;
+    }
+
+    /// <summary>Accounts whose Events button opened nothing (no event started), and until when it is not tried again.</summary>
+    private readonly Dictionary<string, DateTime> _eventsOpenedNothing = [];
+
+    /// <summary>
+    /// One event's own screen (a Universal, Threeline, Bingo or Conquest event; bot round 2): its Claim All, when the screen shows one that is clickable
+    /// (UniversalEventRewardModule.OnClaimAllClick). The names of its elements have not been seen live: without one the screen is only closed and
+    /// the log says what it held, so the next look can name it. True when Claim All was tapped.
+    /// </summary>
+    private async Task<bool> ClaimNativeEventAsync(string view, bool dryRun, CancellationToken ct)
+    {
+        await Pause(1500, ct);
+        var (_, targets, _) = await Read(ct);
+        var claim = targets.Where(t => t.Kind == "event-claimall" && t.View == view && t.NotClickable is null).ToList();
+        var tapped = false;
+        if (claim.Count == 0)
+            log($"autoplay: events: {view} is open: no Claim All button found (its buttons: {string.Join(", ", targets.Where(t => t.View == view && t.NotClickable is null).Select(t => t.Name).Distinct().Take(12).DefaultIfEmpty("none"))}); closed");
+        else if (dryRun) log($"autoplay: WOULD TAP {claim[0].Name} on {view} (dry run)");
+        else
+        {
+            try
+            {
+                await Click("event-claimall", t => t.View == view, (_, _) => true, $"{view}'s Claim All", ct, view: view);
+                tapped = true;
+                await Pause(2000, ct);
+                await DismissLevelUp(ct);
+                var s = await Settled(ct);
+                // The reward box (or the next screen) over the event is closed; the event's own screen stays for its close.
+                if (Top(s) is { } over && over != view && !over.EndsWith("NotificationView", StringComparison.Ordinal)) { await Back(over, ct); await Pause(800, ct); }
+                log($"autoplay: events: Claim All tapped on {view}");
+            }
+            catch (PlayStopException e) { log($"autoplay: events: {view}: {e.Message}"); }
+        }
+        if (Top(await ReadState(ct)) == view) await Back(view, ct);
+        return tapped;
     }
 
     /// <summary>Every claim of an open pass or challenges screen, tab by tab.</summary>

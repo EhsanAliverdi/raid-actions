@@ -277,11 +277,12 @@ public sealed partial class NavigatingDriver(LiveGame game, UnityUi ui, Plan? pl
         for (var hop = 0; hop < 12; hop++)
         {
             await NoBattle(ct, resultScreenOk: true);
-            var s = await Settled(ct);
+            var s = await Settled(ct, afterOwnClose: hop > 0);
             if (AtVillage(s)) return left;
             if (stopAt is not null && s.Top?.Name == stopAt) return left;
             var top = s.Top?.Name ?? throw new StopException("No view is on top.");
-            var (_, targets) = await Read(ct);
+            var fresh = await Read(ct);
+            var targets = fresh.Targets;
             var mine = targets.Where(t => t.View == top).ToList();
             // A message box right after an offer was closed ("leave the offer?", seen 2026-10-30: its X brings the offer back, a loop):
             // the button that confirms leaving, never one that names buying, a price or a number.
@@ -294,7 +295,7 @@ public sealed partial class NavigatingDriver(LiveGame game, UnityUi ui, Plan? pl
                 if (leave.Count == 1)
                 {
                     _once = "message-button";
-                    await Click(a, "message-button", leave[0].Id, null, (s2, _) => s2.Top?.Name != UiState.MessageBoxView, "the message box closes", ct, view: top);
+                    await Click(a, "message-button", leave[0].Id, null, (s2, _) => s2.Top?.Name != UiState.MessageBoxView, "the message box closes", ct, view: top, read: fresh);
                     left.Add($"{top} via \"{leave[0].Note}\"");
                     continue;
                 }
@@ -316,7 +317,7 @@ public sealed partial class NavigatingDriver(LiveGame game, UnityUi ui, Plan? pl
             try
             {
                 await Click(a, kind, null, null, (s2, t2) => s2.Top?.Name != top || !t2.Any(t => t.Path == target.Path && t.NotClickable is null),
-                    $"{target.Name} takes the screen back", ct, view: top);
+                    $"{target.Name} takes the screen back", ct, view: top, read: fresh);
             }
             catch (StopException e) when (e.Message.Contains("outside the client area", StringComparison.Ordinal))
             {
@@ -758,7 +759,7 @@ public sealed partial class NavigatingDriver(LiveGame game, UnityUi ui, Plan? pl
     }
 
     /// <summary>Reads until the top view has stayed the same for 1 s (popups that queue up have appeared), at most 10 s.</summary>
-    private async Task<UiState> Settled(CancellationToken ct)
+    private async Task<UiState> Settled(CancellationToken ct, bool afterOwnClose = false)
     {
         var s = await ReadState(ct);
         var since = DateTime.Now;
@@ -769,7 +770,7 @@ public sealed partial class NavigatingDriver(LiveGame game, UnityUi ui, Plan? pl
             var s2 = await ReadState(ct);
             if (s2.Top?.Name != s.Top?.Name || s2.ChampionScreenOpen != s.ChampionScreenOpen) since = DateTime.Now;
             s = s2;
-            if (DateTime.Now - since >= TimeSpan.FromSeconds(1)) break;
+            if (DateTime.Now - since >= TimeSpan.FromMilliseconds(HomeTiming.StableMs(AtVillage(s), afterOwnClose))) break;
         }
         return s;
     }

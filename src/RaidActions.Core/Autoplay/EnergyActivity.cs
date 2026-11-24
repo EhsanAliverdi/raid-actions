@@ -48,6 +48,12 @@ public interface IEnergyGame : IGearDropGame
     Task<BattleOutcome> RunStageAsync(EnergyRun run, bool dryRun, CancellationToken ct);
 
     /// <summary>
+    /// Dungeons the dungeon map showed shut today (DungeonRegionItemContext._regionState; bot round 2): Keeps not open on this day, dungeons locked
+    /// by level. Read whenever the map is on screen, so one visit learns them all; empty when not known.
+    /// </summary>
+    IReadOnlySet<string> ClosedOnMap => new HashSet<string>();
+
+    /// <summary>
     /// The simulator's forecast for an unbeaten stage with the team the bot will field (the row's, or its pick topped up, geared as the row gears); null: none
     /// possible (the push is not made). Both engines are asked where both can run; the activity decides on the trusted one (<see cref="PushGate"/>).
     /// </summary>
@@ -674,6 +680,10 @@ public sealed class EnergyActivity(IEnergyGame game) : IActivity
                 await ctx.ThinkAsync(ct);
                 var started = ctx.Utc;
                 var outcome = await game.RunStageAsync(run, ctx.DryRun, ct);
+                // What the dungeon map showed shut today, all of it at once (bot round 2): no row visits those, nor taps their tiles.
+                foreach (var shut in game.ClosedOnMap)
+                    if (_closedToday.Add(shut) && EnergyPlaces.All.FirstOrDefault(p => p.Area == "Dungeon" && p.Region == shut) is { } place)
+                        ctx.Event(AreaId, "skip", $"{place.Name} closed today (the dungeon map shows it shut)");
                 var seconds = (ctx.Utc - started).TotalSeconds;
                 var where = EnergyPlanner.Describe(run);
                 if (outcome.Result is BattleResult.Retry)

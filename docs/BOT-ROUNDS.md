@@ -421,3 +421,11 @@ Note: with an early stop a rate is a bound-side estimate (clearly above or below
 **1. Closed Iron Twins fortresses are never opened.** The game's static data (StageData Areas/Dungeon/Regions[].Condition.OpenDays, UTC weekdays) gives each fortress's days: Void Sunday, Spirit Monday and Thursday,
 Magic Wednesday and Saturday, Force Tuesday and Friday. `DungeonOpenDays` holds them; `EnergyActivity` adds the shut ones to the planner's closed set (and to the quest rows' filter), so the "any Iron Twins" row goes straight
 to the open one. Keeps are left to the learnt schedule (a new account has them open for 168 hours). The old learning missed "not open today" skips (raid-extractor's `LearnDungeonDays` only reads "closed today").
+
+## Bot round 14 (2026-11-25)
+
+**Stage team memory seeded from the battle history.** A stage with no entry in stage-teams.json is seeded (`StageTeamHistory`, `RememberedStageTeam`) from the account's `events-*.jsonl`: the energy battle text
+("Victory Dragon's Lair Hard stage 6 (Super Raid): 40 Energy [row ...]. 618 s [team 793,1,3,3658,1315]") is inverted through `EnergyPlaces` (place name, difficulty, "stage N" or "12-3" for the Campaign) to the stage key, the
+battles are replayed in time order through `StageTeamMemory.Record`, and the team with the best record (at least 2 wins, more wins than losses; most wins, then rate, then latest win) whose champions are all on the account and
+out of the vaults becomes Current and LastWon. No such team: the replay's own entry stands when its Current is available. The entry is `Seeded`: the game's own swapped-in team on the screen at that first visit is not taken for the
+player's hand-set team (the seeded team is fielded, log "seeded from the battle history"); afterwards the usual rule applies (a team the bot did not put there stands). Tests: `BotRound14Tests`.

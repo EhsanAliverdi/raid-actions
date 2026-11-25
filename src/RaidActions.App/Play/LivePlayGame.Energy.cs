@@ -87,6 +87,20 @@ public sealed partial class LivePlayGame : IEnergyGame
         var book = StageTeamMemory.Load(ExtractorOutput);
         var shown = (await Read(ct)).Play.TeamIds ?? [];
         var (d, g, _, _) = await Account(ct);
+        // No entry yet (a stage the bot never remembered): seeded from the account's battle history, the team with the best record there (bot round 14).
+        if (!book.ContainsKey(key))
+        {
+            try
+            {
+                var usable = d.Champions.Where(c => !c.InVault && !c.InBathhouse && !_notPickable.Contains(c.Id)).Select(c => c.Id).ToHashSet();
+                if (StageTeamHistory.Seed(key, StageTeamHistory.Read(ExtractorOutput), usable.Contains, DateTime.UtcNow) is { } seeded)
+                {
+                    book[key] = seeded;
+                    log($"autoplay: stage team {key}: seeded from the battle history: {string.Join(", ", (seeded.Current ?? []).Select(i => $"#{i}"))}");
+                }
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+        }
         var contentArea = BotTeams.ContentArea(run.Target.Area, run.Region, run.AtDifficulty ?? run.Target.Difficulty);
         List<int>? Alternative(IReadOnlyList<List<int>> leaveOut)
         {

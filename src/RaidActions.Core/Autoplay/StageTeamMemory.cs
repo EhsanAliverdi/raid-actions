@@ -13,7 +13,8 @@ namespace RaidActions.Autoplay;
 /// <param name="Trial">Current is a team the simulator forecast to win after losses, not yet won with.</param>
 /// <param name="Hand">Current was set by hand in the game.</param>
 /// <param name="Lost">Teams lost with since the last win here.</param>
-public sealed record StageTeamEntry(List<int>? Current, List<int>? LastWon, List<int>? Fielded, int Losses, bool Trial, bool Hand, List<List<int>> Lost, DateTime Utc);
+/// <param name="Seeded">Built from the account's battle history (<see cref="StageTeamHistory"/>) before the bot played here; the team on the screen at the first visit is not taken for the player's.</param>
+public sealed record StageTeamEntry(List<int>? Current, List<int>? LastWon, List<int>? Fielded, int Losses, bool Trial, bool Hand, List<List<int>> Lost, DateTime Utc, bool Seeded = false);
 
 /// <summary>What to field: <paramref name="Team"/> null means "no memory here: the default pick"; <paramref name="Entry"/> is to be saved.</summary>
 public sealed record StageTeamDecision(List<int>? Team, string Why, StageTeamEntry? Entry);
@@ -44,6 +45,14 @@ public static class StageTeamMemory
         Func<IReadOnlyList<List<int>>, List<int>?> alternative, DateTime utc)
     {
         var full = shown.Count > 0 && shown.Count >= Math.Max(1, slots);
+        // An entry seeded from the battle history: the bot never put a team on this screen, so the game's own swap is not "set by hand"; the history's best team is fielded.
+        if (e is { Seeded: true, Current: { Count: > 0 } seededTeam })
+        {
+            var used = e with { Seeded = false };
+            if (full && !Same(shown, seededTeam))
+                return new StageTeamDecision(seededTeam, "the team with the best record in the account's battle history here (the screen's team is not known to be the player's)", used);
+            e = used;
+        }
         var botMade = (e?.Fielded is { } f && Same(shown, f)) || Same(shown, e?.Current) || elsewhere.Any(t => Same(shown, t));
         // A team the bot did not put there: the player's.
         if (full && !botMade)

@@ -300,7 +300,9 @@ public sealed class EnergyActivity(IEnergyGame game) : IActivity
                 continue;
             }
             var best = ctx.Settings.Quests.HighestStage;
-            var stage = n.MinStage is { } min ? best ? hard ?? Math.Max(min, highest ?? min) : min : anyBoss ? 1 : (int?)null;
+            // "Beat a Dungeon Boss" counts on any stage; it used to play stage 1 (cheapest). Bot round 9 (Ehsan 2026-11-25: "why did the bot do Dragon Normal 1 while
+            // it can do 12?"): the highest stage the account reliably wins, as every other quest row does; a cheaper stage only when the energy cannot pay for it.
+            var stage = n.MinStage is { } min ? best ? hard ?? Math.Max(min, highest ?? min) : min : anyBoss ? AnyBossStage(ctx, buildRegion ?? "DragonsLair") : (int?)null;
             // A lost quest row goes 3 stages down per loss, never below the quest's own minimum (2026-11-18, Smasher8465: Dragon's Lair 13, its highest
             // beaten, lost in a Super Raid and replayed at once: 56 Energy on two losses).
             // A row without a stage of its own ("Win 3 Artifacts from clearing the Dungeons") plays the highest beaten one: its losses step down from there.
@@ -324,6 +326,36 @@ public sealed class EnergyActivity(IEnergyGame game) : IActivity
             && ctx.Held($"{AreaId}:mission:{r.Id}") is null
             // The row's own hold (a start that did nothing, a loss) stands for quest rows too (2026-11-21: retried 7 s after a 20-minute hold).
             && ctx.Held(PushKey(r)) is null)];
+    }
+
+    /// <summary>
+    /// The stage of a "beat any dungeon boss" quest row: the highest reliably beaten Normal stage, or the highest cheaper one the energy now pays for
+    /// (<see cref="QuestBossStage"/>); null (the row's own highest) when the account or the costs are not known.
+    /// </summary>
+    private int? AnyBossStage(PlayContext ctx, string region)
+    {
+        if (_account is null) return null;
+        var row = new EnergyTarget { Area = "Dungeon", Region = region, Difficulty = "Normal" };
+        var highest = EnergyPlanner.HighestReliable(row, _account.Progress);
+        if (highest is not { } top) return 1;
+        var w = World(ctx, _account, expected: true);
+        var energy = w.Resources.GetValueOrDefault("Energy");
+        return QuestBossStage(top, n =>
+        {
+            var (resource, cost, known, _) = EnergyPlanner.Cost(row with { SuperRaid = false }, n, w);
+            return resource == "Energy" && known ? cost : null;
+        }, energy);
+    }
+
+    /// <summary>
+    /// The highest stage up to <paramref name="highest"/> whose normal run the energy pays for (<paramref name="cost"/> null: not known, taken as payable
+    /// so the planner decides); stage 1 when none does.
+    /// </summary>
+    public static int QuestBossStage(int highest, Func<int, double?> cost, double energy)
+    {
+        for (var n = highest; n >= 1; n--)
+            if (cost(n) is not { } c || c <= energy) return n;
+        return 1;
     }
 
     private readonly Dictionary<string, string> _gearToldBook = [];

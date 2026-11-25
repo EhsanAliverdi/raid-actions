@@ -198,18 +198,18 @@ public sealed partial class NavigatingDriver
     /// </summary>
     private async Task RemoveAllGearPrompt(UiAction a, CancellationToken ct)
     {
-        var s = await Settled(ct);
+        var s = await Ready(ct, floorMs: 400); // bot round 9: the move's prompt comes once the UI block is down (was a full second of stillness)
         if (s.Top?.Name != GearRemovalView) return;
         log("remove-gear: the game asks to remove or sell the gear: Remove");
         _once = "vault-gear-remove";
         await Click(a, "vault-gear-remove", null, null, (s2, _) => s2.Top?.Name != GearRemovalView, "the prompt closes", ct, view: GearRemovalView);
-        await Settled(ct);
+        await Ready(ct, floorMs: 250);
     }
 
     /// <summary>A game prompt after a vault move: confirmed only when it is about gear (its OK/Confirm/Yes/Move/Continue button); any other stops.</summary>
     private async Task ConfirmGearPrompt(UiAction a, CancellationToken ct)
     {
-        var s = await Settled(ct);
+        var s = await Ready(ct, floorMs: 400);
         if (s.Top?.Name != UiState.MessageBoxView) return;
         var text = $"{s.MessageBox?.Title} {s.MessageBox?.Message}";
         log($"remove-gear: the game asks: \"{text.Trim()}\"");
@@ -223,7 +223,7 @@ public sealed partial class NavigatingDriver
         if (ok.Count != 1) throw new StopException($"The prompt's confirm button is not clear ({string.Join(", ", buttons.Select(b => b.Note))}); left open.");
         _once = "message-button";
         await Click(a, "message-button", ok[0].Id, null, (s2, _) => s2.Top?.Name != UiState.MessageBoxView, "the prompt closes", ct, view: UiState.MessageBoxView);
-        await Settled(ct);
+        await Ready(ct, floorMs: 250);
     }
 
     /// <summary>

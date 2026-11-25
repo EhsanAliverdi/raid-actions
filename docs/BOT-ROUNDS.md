@@ -271,3 +271,55 @@ Tests: `BotRound1Tests.An_opening_tap_is_repeated_only_when_nothing_changed` (ne
 
 **2. Pity (raid-extractor).** The Pity page now reads the game's own summon counters; see raid-extractor plan/pity.md. Nothing in the bot changes. The bot's own live reads
 (`Exporter.Export` with `accountFolders: false`) also write `inventory.summonResults`; the recorder runs from raid-extractor's bin, so a raid-extractor rebuild must restart it.
+
+## Bot round 9 (2026-11-25, branch bot-ui9): ready instead of fixed pauses, the top rewards of quests and challenges, quest bosses at the highest stage, the arena result
+
+Ehsan 2026-11-25: the bot is slow (gear removing), the overall prize at the top of the quests and the Challenges is never claimed, a dungeon-boss quest played Dragon
+Normal 1 while the account can do 12, and a Classic Arena result stayed open (165181897, 11:04: "After clicking arena result: Return to Arena, expected the result
+screen closes; the screen shows BattleFinishArenaDialog").
+
+**1. Ready, not a fixed pause.** `Readiness` (Game/Memory): the screen is ready when the UI block counter (`AppViewModel._blockUi`, round 1) is 0 and the visible
+views (and the champion screen's champion and selected piece) are the same on two reads 120 ms apart (`Readiness.WaitAsync`; a floor only where the game moves its
+targets; at most 6 s, then the caller goes on as before). `NavigatingDriver.Ready` / `LivePlayGame.ReadyAsync` use it. Measured from 22-25 Nov (4,675 clicks in the
+four bot logs, gaps under 10 s): the median gap between two clicks is 1.5 s, the click itself costs about 0.27 s to read (`read`) and 0.26 s to send; 570 gaps (12%)
+are a whole fixed `Pause(800..2500)` (the pause returns early only when the screen differs from the one the click was made on). A gear piece taken off (Muckstalker,
+6 pieces, 20:23-20:25) took 10.0 s: slot tap 1.9 s, Manage 2.0 s, Remove 2.9 s (1.0 to 1.2 s of it `Settled`), the account check 2.3 s.
+- Unequip: the screen after Remove is waited for with `Ready` (floor 250 ms) instead of 1 s of stillness: about 0.9 s a piece (10.0 s to about 9.1 s). The account
+  read after each piece (2.3 s) stays: it is the safety check (the piece in the inventory, the others where they were), and `LiveGame` reads under one lock and
+  re-reads after any input, so it cannot be hidden behind the next taps.
+- Picker filter (a piece another champion wears): 500 (list settles), 500 (after Filter), 900 (panel slides), 400 x2 (boxes), 500 (end) = 2.9 s of fixed waits became
+  floors of 250, 150, 450, 120 x2, 200 plus the ready check: about 1.2 s less a champion. The slide's floor is 450 ms (was 900): the targets are read again after it and
+  the taps are still repeated up to three times with the check of what the tap was for; needs a live look.
+- Swap / undress confirmation and Equip: 1.5 s before every account read became 150 ms for the first look (the read takes 2 s itself), 700 ms after; Equip's poll 400 to 150 ms:
+  about 1.3 s a confirmed swap.
+- Remove-gear through the Reserve Vault (three `Settled`, a second each): `Ready` with floors 400 / 250: about 1.5 s a champion.
+- `Settled` (go home, vault, sell) and `LivePlayGame.Pause`: a UI block above 0 no longer counts as "still"; the click gate polls every 100 ms (was 150, same 6 s limit).
+- Not changed (needs a live look, risk of racing the game): the 570 full pauses where a click changes nothing visible, the wheel's 300 ms after a scroll, the 6 s plus 2 s
+  wait before a lost tap is repeated, the 60 to 150 ms human-like delay before a click.
+
+**2. The top rewards.** `QuestTabContext` (`_isCompleted`, `_rewardClaimed`, `OnClaimClick` -> `ClaimPeriodicQuestRewardCmd`, allowed only when
+`QuestExtensions.CanClaimReward`) is the daily / weekly / monthly tab's reward; `ChallengeContext` (`_challengeCompleted` / `_partCompleted`, `_prizeClaimed`,
+`ClaimPrize` -> `Claim`) is a challenge category's prize. New offsets (`config/ui-names.json`, regenerated `config/ui-offsets.json` with `scripts/gen-ui-offsets.ps1`,
+purely additions): `QuestTabContext._isCompleted 0x80, _rewardClaimed 0x88, _questGroupId 0x90`, `ChallengeContext._challengeCompleted 0x70, _prizeClaimed 0x78,
+_partCompleted 0x80, _partIndex 0x98, _totalParts 0xA0`, `BattleFinishArenaDialogContext._dialogState 0x88`. New targets `quest-tab-reward` and `challenge-prize`
+(note "ready" only when done and not claimed): the clickable element of the context outside its quest rows, bound to the claim command or named like a claim,
+reward, prize or chest, never a Claim all / tab / info / close. The element's name is a guess (no tree dump of the tab exists): when every quest of a tab is done and no
+element is found the quest pass dumps the screen once ("every quest is done but no reward element was found"). `QuestPassAsync` claims the tab's reward after the
+tab's Claim all (also on a dry run: shown, not pressed) and `ClaimOn` claims a challenge category's prize after its card claims; the reward box that follows is closed.
+
+**3. Quest bosses at the highest stage.** The row `quest-dungeon-any` for "Beat a Dungeon Boss" (no dungeon named, no minimum) was set to stage 1 on purpose (cheapest,
+2026-11-02) and played Dragon's Lair Normal 1 as a Super Raid, 16 energy. Now `EnergyActivity.AnyBossStage`: `EnergyPlanner.HighestReliable` (no defeats, or at least 80%
+wins over 3+ fights) on Normal, lowered to the highest stage whose normal run the energy now pays for (`QuestBossStage`; a cost not known is left to the planner).
+Losses still step the row down 3 stages each (`_questRowLosses`) and the stage's own team memory (round 4) applies as for every row. A forecast of the simulator is not
+consulted for quest rows (no forecast is kept for replays); the record of wins and losses is the gate.
+
+**4. The arena result.** Round 1's three taps (2 s, 250 ms, 6 s) all failed once: `OnContinueClick` turns page 0 into page 1 and only a tap on page 1 runs `CloseImpl`
+(which opens the ArenaDialog by routing, with the UI blocked); a tap lost to the page's animation or a block costs one of the three. `ArenaResultRead.DialogState`
+reads `_dialogState`; `LeaveArenaResult` taps up to six times, each after `Readiness` (block 0, screen still), judging each tap by the page turning (0 to 1) or the dialog
+gone, 2.5 s for a page-0 tap, 6 s for the closing tap, 250 ms x attempt between taps; the page is checked before every tap, so a tap never lands on the arena screen below.
+
+Tests: `BotRound9Tests` (readiness: free screen, loading layer, changing screen, floor, stuck block; rest of a target; the reward note and button choice; allowed kinds;
+quest boss stage; the page field), `EnergyActivityTests` (the quest row now plays the highest beaten stage). Full suite: 30 failures, the same environmental ones as
+rounds 3 and 4 (`CliTests`, `RealStepTests`, `UnityUiTests`, `WindowFitTests`, `VisionTests`, `ReferenceScreenshotTests`, `OffsetMergeTests` need the repo root or a game window).
+Needs a live look: the unequip, picker-filter and vault timings (no tap lost with the shorter floors: "attempt 2 of 3" lines in the log), the quest tab chest and the
+challenge prize (the element names; the dump line when none matches), a quest boss at stage 12 or more with its Super Raid cost, an arena result with a long reward page.

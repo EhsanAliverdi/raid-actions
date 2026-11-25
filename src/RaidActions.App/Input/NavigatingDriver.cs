@@ -636,7 +636,7 @@ public sealed partial class NavigatingDriver(LiveGame game, UnityUi ui, Plan? pl
             var x = r.X + r.Width * (0.35f + 0.3f * (float)_random.NextDouble());
             var y = r.Y + r.Height * (0.35f + 0.3f * (float)_random.NextDouble());
             var png = Shot(a, $"step {a.Step}: CLICK {t.Name} at {r}", r);
-            await Task.Delay(_random.Next(60, 150), ct);
+            await Task.Delay(_random.Next(30, 80), ct); // bot round 20: was 60-150 ms (the cursor move waits 40 ms more)
             ct.ThrowIfCancellationRequested();
             if (MouseInput.Click(w, x, y, _random) is { } notSent) throw new StopException($"Not clicked ({t.Name}): {notSent}");
             Clicks.Add((a.Step, t.Name, r, true, png ?? "-"));
@@ -645,7 +645,7 @@ public sealed partial class NavigatingDriver(LiveGame game, UnityUi ui, Plan? pl
             var until = DateTime.Now + TimeSpan.FromSeconds(6);
             while (DateTime.Now < until)
             {
-                await Task.Delay(100, ct);
+                await Task.Delay(60, ct); // bot round 20: was 100 ms
                 var s2 = await ReadState(ct);
                 // The targets (a walk of the whole UI tree) only when the check looks at them.
                 if (expect(s2, new LazyTargets(() => Screen.Targets(game, ui, s2)))) return;
@@ -827,7 +827,7 @@ public sealed partial class NavigatingDriver(LiveGame game, UnityUi ui, Plan? pl
         var until = DateTime.Now + TimeSpan.FromSeconds(10);
         while (DateTime.Now < until)
         {
-            await Task.Delay(200, ct);
+            await Task.Delay(HomeTiming.SettlePollMs, ct);
             var s2 = await ReadState(ct);
             if (s2.Top?.Name != s.Top?.Name || s2.ChampionScreenOpen != s.ChampionScreenOpen || s2.UiBlocked) since = DateTime.Now; // a loading layer up (BlockUi) is not a screen at rest
             s = s2;

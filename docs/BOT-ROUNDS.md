@@ -517,3 +517,24 @@ Not proven from the logs: the token counts at 16:32 (the account file is overwri
 Tests: `BotRound19Tests` (11): side menu out rule, `menu-close` allowed and not an opening kind, pass card lock notes (4 cases, unreadable flags), inbox cap (Classic at/below cap incl. fractional regeneration, Tag and Live caps, non-token gifts,
 the "Silver" refill), the booster / last-day rule. Full suite on a scratch build: 793 tests, the same 31 environmental failures as rounds 3 to 18.
 Needs a live look: `menu-close` on a real open menu (the dry run lists it as `village: outside the side menu`), the first Events visit after it (no "tap changed nothing"), "pass 4 is locked" on 165078741, the first "not pressed ... at the cap" line.
+
+## Bot round 20 (2026-11-25, branch bot20): shorter clicks and a timing line per turn
+
+Measured from `bot.log` of the four accounts, 17:57 to 19:56 on 25 Nov (newest builds; 447 "clicked" lines, 49 way-home trips with 95 screens closed in 261 s, 2.7 s a screen, 3.1 s for a one-screen trip).
+Per click, median / p90 in ms: window fit 6 / 9 (3 s in all), UI read 163 / 342 (98 s), send 244 / 283 (110 s), wait before the click (the caller's own work since the last answer: readiness, two-reads-alike,
+Pause) 1,752 / 15,935; of those gaps, the 271 inside a chain (up to 3 s) add 300 s, the rest is the area's own work (battles, reads). The wait after the click until the screen answered was not logged (only above 1.5 s);
+it is now. Where a one-screen way home (3.1 s) goes, from the code: first hold 1,000 ms + up to 200 ms poll overshoot, fresh read 150, pre-click wait 60-150, cursor move 60, button hold 45-95, first answer poll 100 + read,
+village hold 1,000 + overshoot. So about 2.2 s of each trip is holds, not clicking.
+
+Changed (no check removed; a lost tap is still found by the answer wait and repeated as before, every click still needs the expected view on top and exactly one clickable target):
+- `HomeTiming`: the way home holds a screen 750 ms (first look and the village; was 1,000) and 350 ms between our own closes (was 500), looking every 100 ms (was 200: a hold ended 1.0 to 1.3 s in).
+  A popup that comes later than that is met by the next hop (it closes it) or by the next click's "expected view on top" check, as before.
+- Pre-click waits: LivePlayGame 20-60 ms (was 40-110), NavigatingDriver 30-80 ms (was 60-150); the cursor move waits 40 ms (was 60); the button is held 45-80 ms (was 45-95, a frame is 16-33 ms).
+- First answer look 70 ms after the click (was 100) in both click paths; `Pause` first look 100 ms (was 150), looks every 80 ms (was 120). Not changed: two identical looks still end `Pause`, the UI block counter (BlockUi) still holds the click, `Readiness` is untouched.
+- `ClickTiming` (RaidActions.Game.Memory): each click records before / read (fit + UI read) / send / answer, each screen of a way home its ms. The engine writes one line per turn from `IPlayGame.TakeClickTiming()`:
+  `[area] timing: click timing: N clicks, median/p90 ms: before a/b, read .., send .., answer .., send+answer ..; M screens closed on the way home, ms per screen x/y`.
+
+Expected: about 0.9 s a one-screen trip (about 490 trips in 20 h: 440 s) plus about 0.2 s a click (send 90 ms, answer look 30 ms, pre-click 40 ms; about 4,500 clicks in 20 h: about 900 s); about 1,300 s a day,
+of the 3,565 s travel measured. Not done: a cheaper top-view poll in `Pause` (it walks the whole tree every look, 160 ms) and dropping the village hold by the game's own popup-queue state (not found in the decompiled UI yet).
+Tests: `BotRound20Tests` (holds and poll, median/p90, summary text, drain, interface default); `BotRound2Tests` values updated.
+Needs a live look: the first `timing:` lines (compare "answer" and "ms per screen" with the figures above), no new "expected X on top; the screen shows <popup>" after arriving home.

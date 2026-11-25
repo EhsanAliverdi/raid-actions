@@ -391,6 +391,7 @@ public sealed class AutoplayEngine(IReadOnlyList<IActivity> activities, IPlayGam
                     errors = 0;
                     _areaErrors.Remove(act.Id);
                     if (done.Length > 0) Remember(new AutoplayEvent(host.UtcNow, act.Id, "turn", done));
+                    if (game.TakeClickTiming() is { } timing) Remember(new AutoplayEvent(host.UtcNow, act.Id, "timing", timing));
                     SaveStates();
                 }
                 catch (AreaLockedException e)

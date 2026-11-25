@@ -199,6 +199,8 @@ public sealed partial class LivePlayGame(LiveGame game, UnityUi ui, string folde
         }
     }
 
+    public string? TakeClickTiming() => ClickTiming.Drain();
+
     public Task<BattleOutcome> FightArenaOpponentAsync(long userId, bool dryRun, CancellationToken ct) => FightArena(userId, dryRun, TeamVariant.Default, ct);
 
     public Task<BattleOutcome> FightArenaVariantAsync(long userId, TeamVariant variant, bool dryRun, CancellationToken ct) => FightArena(userId, dryRun, variant, ct);
@@ -1225,7 +1227,7 @@ public sealed partial class LivePlayGame(LiveGame game, UnityUi ui, string folde
         var x = r.X + r.Width * (0.3f + 0.4f * (float)_random.NextDouble());
         var y = r.Y + r.Height * (0.3f + 0.4f * (float)_random.NextDouble());
         if (shot) Shot($"autoplay: CLICK {target.Name} at {r}", r, always: true);
-        await Task.Delay(_random.Next(40, 110), ct);
+        await Task.Delay(_random.Next(20, 60), ct); // bot round 20: was 40-110 ms (Prepare waits 40 ms more)
         _beforeClick = Signature(s, targets);
         // A small window floating over the point (a screen recorder's; seen 2026-10-31): another point of the same target.
         var sent = MouseInput.Click(w, x, y, _random);
@@ -1238,9 +1240,16 @@ public sealed partial class LivePlayGame(LiveGame game, UnityUi ui, string folde
         if (sent is { } notSent) throw new PlayStopException($"Not clicked ({target.Name}): {notSent}");
         _clickedUtc = MouseInput.LastSentUtc;
         var sentAt = clock.ElapsedMilliseconds;
-        var since = _lastClickDone == default ? "" : $"{(DateTime.UtcNow - _lastClickDone).TotalMilliseconds - sentAt:0} ms before, ";
+        var gapMs = _lastClickDone == default ? -1 : (long)((DateTime.UtcNow - _lastClickDone).TotalMilliseconds - sentAt);
+        var since = gapMs < 0 ? "" : $"{gapMs} ms before, ";
         log($"autoplay: clicked {target.Name} at ({x:0},{y:0}) [{since}fit {fit}, read {read}, sent {sentAt - fit - read} ms]");
-        try { await AnswerAsync(); } finally { _lastClickDone = DateTime.UtcNow; }
+        var answerClock = System.Diagnostics.Stopwatch.StartNew();
+        try { await AnswerAsync(); }
+        finally
+        {
+            _lastClickDone = DateTime.UtcNow;
+            ClickTiming.Click(gapMs, fit + read, sentAt - fit - read, answerClock.ElapsedMilliseconds);
+        }
         if (_lastAnswerMs > 1500) log($"autoplay: the game answered {target.Name} after {_lastAnswerMs} ms");
         return;
 
@@ -1253,7 +1262,7 @@ public sealed partial class LivePlayGame(LiveGame game, UnityUi ui, string folde
         var until = DateTime.UtcNow + (within ?? TimeSpan.FromSeconds(8));
         while (DateTime.UtcNow < until)
         {
-            await Task.Delay(100, ct);
+            await Task.Delay(70, ct); // bot round 20: was 100 ms
             var s2 = await ReadState(ct);
             PlayScan? cache = null;
             if (expect(s2, () => cache ??= ReadSync().Play)) { _lastAnswerMs = answered.ElapsedMilliseconds; return; }
@@ -1435,7 +1444,7 @@ public sealed partial class LivePlayGame(LiveGame game, UnityUi ui, string folde
             await Task.Delay(ms, ct);
             return;
         }
-        await Task.Delay(150, ct);
+        await Task.Delay(100, ct); // bot round 20: was 150 ms
         string? last = null;
         var same = 0;
         while (DateTime.UtcNow < until)
@@ -1452,7 +1461,7 @@ public sealed partial class LivePlayGame(LiveGame game, UnityUi ui, string folde
             last = s is { UiBlocked: true } ? null : now;
             var left = until - DateTime.UtcNow;
             if (left <= TimeSpan.Zero) return;
-            await Task.Delay(left < TimeSpan.FromMilliseconds(120) ? left : TimeSpan.FromMilliseconds(120), ct);
+            await Task.Delay(left < TimeSpan.FromMilliseconds(80) ? left : TimeSpan.FromMilliseconds(80), ct);
         }
     }
 
@@ -1564,6 +1573,7 @@ public sealed partial class LivePlayGame(LiveGame game, UnityUi ui, string folde
         var sw = System.Diagnostics.Stopwatch.StartNew();
         var left = await _nav.GoHome(a, ct, stopAt);
         // The travel measured (plan/navigation.md): screens closed on the way back and the seconds it took.
+        if (left.Count > 0) ClickTiming.Screen(sw.ElapsedMilliseconds / left.Count);
         if (left.Count > 0) log($"{a.Text.Replace("autoplay: ", "autoplay: travel: ", StringComparison.Ordinal)}: {left.Count} screen(s) closed in {sw.Elapsed.TotalSeconds:0.0} s");
         return left;
     }

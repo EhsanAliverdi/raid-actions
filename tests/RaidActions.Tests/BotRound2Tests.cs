@@ -9,10 +9,10 @@ namespace RaidActions.Tests;
 public class BotRound2Tests
 {
     [Theory]
-    [InlineData(false, true, 500)]   // a screen in the middle of the way, after our own close
-    [InlineData(true, true, 1000)]   // the village: popups that queue up on arriving are waited for
-    [InlineData(false, false, 1000)] // the first look, no close of ours yet
-    [InlineData(true, false, 1000)]
+    [InlineData(false, true, 350)]   // a screen in the middle of the way, after our own close
+    [InlineData(true, true, 750)]     // the village: popups that queue up on arriving are waited for
+    [InlineData(false, false, 750)]  // the first look, no close of ours yet
+    [InlineData(true, false, 750)]
     public void The_way_home_waits_less_on_the_screens_in_the_middle(bool atVillage, bool afterOwnClose, int ms) =>
         Assert.Equal(ms, HomeTiming.StableMs(atVillage, afterOwnClose));
 

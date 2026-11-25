@@ -13,6 +13,9 @@ public interface IPlayGame
     /// <summary>A running team search (also in the background) in words for the status: "simulating teams for stage N (42 s, best so far 63%)"; null: none.</summary>
     string? ActivityNote => null;
 
+    /// <summary>Bot round 20: the one-line summary of the clicks since the last call (count, median, p90 of each part); null: none or not recorded.</summary>
+    string? TakeClickTiming() => null;
+
     /// <summary>Whether the last arena fight really used the 4-affinity team (read once, then reset).</summary>
     bool TookAffinityTeam() => true;
 

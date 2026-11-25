@@ -11,7 +11,11 @@ namespace RaidActions.Game.Memory;
 public static class HomeTiming
 {
     /// <summary>The time the top view must hold still, in milliseconds, before the next step of the way home.</summary>
-    public static int StableMs(bool atVillage, bool afterOwnClose) => atVillage || !afterOwnClose ? 1000 : 500;
+    /// <remarks>Bot round 20: was 1000 / 500 and a 200 ms poll (a hold ended 1.0 to 1.3 s in); the hold is now 750 / 350 with a 100 ms poll (<see cref="SettlePollMs"/>).</remarks>
+    public static int StableMs(bool atVillage, bool afterOwnClose) => atVillage || !afterOwnClose ? 750 : 350;
+
+    /// <summary>The pause between two looks while a screen is held, in milliseconds.</summary>
+    public const int SettlePollMs = 100;
 }
 
 /// <summary>

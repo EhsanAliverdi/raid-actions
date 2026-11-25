@@ -174,7 +174,7 @@ public static class MouseInput
         if (TryBackground(Gesture.Click, w, () => Background.Click(w, x, y, random), out var bg)) return bg;
         if (Prepare(w, x, y) is { } problem) return problem;
         mouse_event(LeftDown, 0, 0, 0, IntPtr.Zero);
-        Thread.Sleep(random.Next(45, 95));
+        Thread.Sleep(random.Next(45, 80)); // bot round 20: was 45-95 ms
         mouse_event(LeftUp, 0, 0, 0, IntPtr.Zero);
         LastSentUtc = DateTime.UtcNow;
         return null;
@@ -305,7 +305,7 @@ public static class MouseInput
         {
             if (old != IntPtr.Zero) SetThreadDpiAwarenessContext(old);
         }
-        Thread.Sleep(60);
+        Thread.Sleep(40); // bot round 20: was 60 ms (the game reads the pointer once a frame)
         return null;
     }
 

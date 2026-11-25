@@ -51,6 +51,8 @@ public sealed partial class NavigatingDriver(LiveGame game, UnityUi ui, Plan? pl
     {
         "inventory-item", "picker-filter-kind", "picker-filter", "picker-filter-free", "picker-filter-equipped", "gear-slot", "gear-tab", "champion-tile",
         "popup-upgrade", "popup-upgrade-worn", "open-champions", "vaults-open", "sell-mode",
+        // The gear popup's Manage and the removal dialog's Remove (2026-11-25 live: a tap sent while the dialog slid in was lost; sent again only while the dialog is still on top).
+        "popup-remove", "manage-remove",
         // Team screens (2026-11-25 09:42, Cursed City: one tap on a slot was lost and stopped the level; the check of the slot makes a repeat safe).
         "team-slot", "team-list",
     };

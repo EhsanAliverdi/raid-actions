@@ -18,6 +18,21 @@ public sealed record BotOptions
     /// <summary>The team that last won a stage stays for it; one the player set by hand stands; another is tried only after losses, and only if the simulator forecasts a win.</summary>
     public bool StageTeamMemory { get; init; } = true;
 
+    /// <summary>
+    /// Bot round 11: the engine that judges a stage per area, "new" (the ported engine through the Forecast API, the old simulator behind it when the engine cannot answer) or "old"
+    /// (StageSim; the new engine then only reports as the second opinion). Doom Tower "auto": the new engine except on the floors in <see cref="DoomTowerOldFloors"/>.
+    /// Hydra and the arenas are not forecast by the new engine and stay on the old simulator whatever is set here.
+    /// </summary>
+    public string EngineDungeon { get; init; } = "new";
+    public string EngineCampaign { get; init; } = "new";
+    public string EngineCursedCity { get; init; } = "new";
+    public string EngineFactionWars { get; init; } = "new";
+    public string EngineClanBoss { get; init; } = "new";
+    public string EngineDoomTower { get; init; } = "auto";
+
+    /// <summary>Doom Tower floors judged by the old simulator under "auto": the boss floors whose wave-3 opening the new engine does not play yet (floor 40, three captures, raid-extractor round 42).</summary>
+    public List<int> DoomTowerOldFloors { get; init; } = [40];
+
     public static string PathIn(string accountOutputDir) => Path.Combine(accountOutputDir, AutoplaySettings.Folder, "bot-options.json");
 
     public static BotOptions Load(string accountOutputDir)

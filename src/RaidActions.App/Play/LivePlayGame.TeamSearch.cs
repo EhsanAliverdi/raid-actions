@@ -3,6 +3,7 @@ using System.Globalization;
 using RaidActions.Autoplay;
 using RaidExtractor;
 using RaidExtractor.Battle;
+using RaidExtractor.Core.GameBattle;
 
 namespace RaidActions.App.Play;
 
@@ -25,24 +26,26 @@ public sealed partial class LivePlayGame
     /// </summary>
     private readonly System.Collections.Concurrent.ConcurrentDictionary<int, (DateTime Start, double? Best)> _searchesRunning = new();
     private readonly System.Collections.Concurrent.ConcurrentDictionary<int, string> _searchLabels = new();
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<int, string> _searchEngines = new();
 
     /// <summary>"simulating teams for stage N (42 s, best so far 63%)" for each search running now, foreground or background (the status's words).</summary>
     public string? ActivityNote => _searchesRunning.IsEmpty ? null
-        : string.Join("; ", _searchesRunning.Select(kv => $"picking a team for {(_searchLabels.TryGetValue(kv.Key, out var l) ? l : "this stage")} ({(DateTime.UtcNow - kv.Value.Start).TotalSeconds:0} s{(kv.Value.Best is { } b ? $", best so far {b:P0} win" : "")})"));
+        : string.Join("; ", _searchesRunning.Select(kv => $"picking a team for {(_searchLabels.TryGetValue(kv.Key, out var l) ? l : "this stage")} ({(DateTime.UtcNow - kv.Value.Start).TotalSeconds:0} s{(kv.Value.Best is { } b ? $", best so far {b:P0} win ({(_searchEngines.TryGetValue(kv.Key, out var en) ? en : "old engine")})" : "")})"));
 
-    internal StageTeam.Pick? SearchTeam(SavedExport data, GameDataLookup gd, ChampionRatings ratings, Locks locks, int stageId, double budgetSeconds = TeamSearchBudgetSeconds, IReadOnlyList<int>? pool = null, string? label = null)
+    internal StageTeam.Pick? SearchTeam(SavedExport data, GameDataLookup gd, ChampionRatings ratings, Locks locks, int stageId, double budgetSeconds = TeamSearchBudgetSeconds, IReadOnlyList<int>? pool = null, string? label = null, string? area = null, int floor = 0)
     {
         _searchesRunning[stageId] = (DateTime.UtcNow, null);
         _searchLabels[stageId] = label ?? StageNames.Of(data.Progress?.StageCosts, stageId) ?? "this stage";
-        try { return SearchTeamCore(data, gd, ratings, locks, stageId, budgetSeconds, pool); }
-        finally { _searchesRunning.TryRemove(stageId, out _); _searchLabels.TryRemove(stageId, out _); }
+        try { return SearchTeamCore(data, gd, ratings, locks, stageId, budgetSeconds, pool, area, floor); }
+        finally { _searchesRunning.TryRemove(stageId, out _); _searchLabels.TryRemove(stageId, out _); _searchEngines.TryRemove(stageId, out _); }
     }
 
-    private StageTeam.Pick? SearchTeamCore(SavedExport data, GameDataLookup gd, ChampionRatings ratings, Locks locks, int stageId, double budgetSeconds = TeamSearchBudgetSeconds, IReadOnlyList<int>? onlyFrom = null)
+    private StageTeam.Pick? SearchTeamCore(SavedExport data, GameDataLookup gd, ChampionRatings ratings, Locks locks, int stageId, double budgetSeconds = TeamSearchBudgetSeconds, IReadOnlyList<int>? onlyFrom = null, string? area = null, int floor = 0)
     {
         const int runs = 200;
         var pool = onlyFrom is { Count: > 0 } ? [.. onlyFrom] : data.Champions.Where(c => c.Level >= 40).OrderByDescending(c => c.Power ?? 0).Take(18).Select(c => c.Id).ToList();
-        var key = $"{stageId}|{runs}|{StageSim.GearKey(data, pool)}|{(onlyFrom is null ? "all" : string.Join(',', pool.Order()))}";
+        var engine = area is not null && Forecast.Supported(stageId) ? EngineOf(area, floor) : EngineKind.Old;
+        var key = $"{stageId}|{runs}|{(engine == EngineKind.New ? "new" : "old")}|{StageSim.GearKey(data, pool)}|{(onlyFrom is null ? "all" : string.Join(',', pool.Order()))}";
         var path = Path.Combine(ExtractorOutput, "cache", $"bot-team-{stageId}.json");
         try
         {
@@ -63,12 +66,41 @@ public sealed partial class LivePlayGame
             Log: line => { if (System.Text.RegularExpressions.Regex.Match(line, @"best .* (\d+)%") is { Success: true } m && double.TryParse(m.Groups[1].Value, out var pct)) _searchesRunning[stageId] = (_searchesRunning.TryGetValue(stageId, out var s0) ? s0.Start : DateTime.UtcNow, pct / 100); }));
         log($"autoplay: team search for stage {stageId}: {result.Simulated} team simulations in {clock.Elapsed.TotalSeconds:0} s{(over ? $" (budget of {budgetSeconds:0} s reached: best so far)" : "")}");
         if (result.Best is not { } best) return null;
+        var bestWin = best.WinRate;
+        var bestWhy = best.Summary.Why;
+        if (engine == EngineKind.New && result.Teams.Count > 0)
+        {
+            // Bot round 11: the old search lists its best geared candidates; the new engine forecasts each as it will be fielded (its own gear plan) and the best forecast wins.
+            var cands = result.Teams.Take(4).ToList();
+            var rank = Stopwatch.StartNew();
+            _searchEngines[stageId] = "new engine";
+            _searchesRunning[stageId] = (_searchesRunning.TryGetValue(stageId, out var s0) ? s0.Start : DateTime.UtcNow, null);
+            var (idx, sc, fromEngine) = EngineChoice.Best(cands.Count, (i, left) =>
+            {
+                try
+                {
+                    var r = Forecast.Of(data, gd, ExtractorOutput, stageId, cands[i].Ids, new ForecastOptions(Runs: ForecastRuns, MaxSeconds: left, Gear: cands[i].Gear, Fallback: false));
+                    if (r.Runs == 0) return null;
+                    _searchesRunning[stageId] = (_searchesRunning.TryGetValue(stageId, out var s1) ? s1.Start : DateTime.UtcNow, Math.Max(r.WinRate, _searchesRunning.TryGetValue(stageId, out var s2) && s2.Best is { } b2 ? b2 : 0));
+                    return new EngineScore(r.WinRate, "new engine", r.Why, r.Seconds);
+                }
+                catch (Exception e) when (e is not OperationCanceledException) { log($"autoplay: new engine forecast failed for a team of stage {stageId} ({e.GetType().Name}: {e.Message})"); return null; }
+            }, EngineRankSeconds, () => rank.Elapsed.TotalSeconds);
+            if (fromEngine && sc is not null)
+            {
+                best = cands[idx];
+                bestWin = sc.Rate;
+                bestWhy = $"{sc.Why}; old simulator {best.WinRate:P0}";
+                log($"autoplay: team search for stage {stageId}: {cands.Count} candidates ranked by the new engine in {rank.Elapsed.TotalSeconds:0} s: {sc.Words}");
+            }
+            else log($"autoplay: team search for stage {stageId}: the new engine could not rank the candidates: old simulator {best.WinRate:P0}");
+        }
         try
         {
             Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-            File.WriteAllText(path, System.Text.Json.JsonSerializer.Serialize(new CachedBotPick(key, best.Ids, best.Names, best.WinRate, best.Summary.Why, DateTime.Now)));
+            File.WriteAllText(path, System.Text.Json.JsonSerializer.Serialize(new CachedBotPick(key, best.Ids, best.Names, bestWin, bestWhy, DateTime.Now)));
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
-        return new StageTeam.Pick(best.Ids, best.Names, best.WinRate, best.Summary.Why, best.Gear, false);
+        return new StageTeam.Pick(best.Ids, best.Names, bestWin, bestWhy, best.Gear, false);
     }
 }

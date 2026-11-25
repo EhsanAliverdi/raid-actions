@@ -177,7 +177,7 @@ public sealed partial class LivePlayGame : ICursedCityGame
             // Runs on the activity's background search (bot round 3): the bot plays other areas meanwhile.
             log($"autoplay: Cursed City: team search started in the background for {CursedCityPlanner.Where(level.Stage)} (stage {level.Stage.Id})");
             RaidExtractor.Battle.StageTeam.Pick? pick;
-            try { pick = SearchTeam(d, g, r, l, level.Stage.Id, pool: CursedCityPool(d, level), label: $"Cursed City {CursedCityPlanner.Where(level.Stage)}"); }
+            try { pick = SearchTeam(d, g, r, l, level.Stage.Id, pool: CursedCityPool(d, level), label: $"Cursed City {CursedCityPlanner.Where(level.Stage)}", area: CursedCityActivity.AreaId); }
             catch (InvalidOperationException e) when (e.Message.Contains("not in the static data", StringComparison.Ordinal)) { return null; }
             if (pick is null) return new CcSim([], [], 0, "no team could be simulated");
             ids = pick.Ids; names = pick.Names; plan = pick.Gear;
@@ -186,17 +186,17 @@ public sealed partial class LivePlayGame : ICursedCityGame
             else
             {
                 plan = RaidExtractor.Battle.Prepare.Make(d, g, r, ids, what, locks: l);
-                (rate, why) = RaidExtractor.Battle.StageSim.WinRate(d, g, ExtractorOutput, level.Stage.Id, ids, gear: plan);
+                { var sc = ForecastTeam(CursedCityActivity.AreaId, 0, d, g, level.Stage.Id, ids, plan); (rate, why) = (sc.Rate, sc.Why); }
             }
         }
         else
         {
             ids = [.. level.Team.Members.Select(m => m.Id)]; names = [.. level.Team.Members.Select(m => m.Name)];
             plan = RaidExtractor.Battle.Prepare.Make(d, g, r, ids, what, locks: l);
-            (rate, why) = RaidExtractor.Battle.StageSim.WinRate(d, g, ExtractorOutput, level.Stage.Id, ids, gear: plan);
+            { var sc = ForecastTeam(CursedCityActivity.AreaId, 0, d, g, level.Stage.Id, ids, plan); (rate, why) = (sc.Rate, sc.Why); }
         }
         if (why.Contains("not in the static data", StringComparison.Ordinal)) return null;
-        SecondOpinion(CursedCityActivity.AreaId, level.Stage.Id, ids, plan, rate, d, g);
+        if (EngineOf(CursedCityActivity.AreaId) == EngineKind.Old) SecondOpinion(CursedCityActivity.AreaId, level.Stage.Id, ids, plan, rate, d, g);
         return new CcSim(ids, names, rate, why);
     }
 

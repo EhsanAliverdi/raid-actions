@@ -39,9 +39,11 @@ public sealed partial class LivePlayGame
         catch (Exception e) when (e is not OperationCanceledException) { log($"autoplay: old engine forecast failed ({e.GetType().Name}: {e.Message})"); }
         try
         {
-            var (rate, runs, errors, _, firstError) = GameSimBuilder.WinRate(d, g, ExtractorOutput, stageId, team, SecondOpinionRuns, 1, plan, SecondOpinionSeconds);
-            if (runs > 0) newRate = rate; else log("autoplay: " + SimCompare.NotPortedLine(firstError ?? "no run finished"));
-            log("autoplay: " + SimCompare.EventLine("energy-push", stageId, oldRate ?? 0, newRate, runs));
+            // Bot round 11: the new engine through the Forecast API (no fallback here: the old number is the other half of the pair, taken above).
+            var fr = Forecast.Of(d, g, ExtractorOutput, stageId, team, new ForecastOptions(Runs: SecondOpinionRuns, MaxSeconds: SecondOpinionSeconds, Gear: plan, Fallback: false));
+            var (runs, errors, firstError) = (fr.Runs, fr.Errors, fr.Errors > 0 || fr.Runs == 0 ? fr.Why : null);
+            if (runs > 0) newRate = fr.WinRate; else log("autoplay: " + SimCompare.NotPortedLine(firstError ?? "no run finished"));
+            log("autoplay: " + SimCompare.EventLine("energy-push", stageId, oldRate ?? 0, newRate, runs) + (runs > 0 ? $" {EngineChoice.Words("new engine", fr.WinRate)}, {fr.Seconds:0} s" : ""));
             SimCompare.Append(string.IsNullOrEmpty(outDir) ? ExtractorOutput : outDir,
                 SimCompare.Row(DateTime.UtcNow, d.Account.Id, "energy-push", stageId, team, oldRate ?? 0, newRate, runs, errors > 0 ? $"{errors} runs stopped: {firstError}" : null));
         }

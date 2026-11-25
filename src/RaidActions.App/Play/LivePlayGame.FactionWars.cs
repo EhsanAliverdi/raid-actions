@@ -290,9 +290,10 @@ public sealed partial class LivePlayGame : IFactionWarsGame
         var stageId = 5_000_000 + n * 10_000 + 9_000 + stage;
         var (d, g, r, l) = await Account(ct);
         var plan = RaidExtractor.Battle.Prepare.Make(d, g, r, crypt.Team, $"Faction Wars: {crypt.Name}", locks: l);
-        var (rate, why) = RaidExtractor.Battle.StageSim.WinRate(d, g, ExtractorOutput, stageId, crypt.Team, gear: plan);
-        if (!why.Contains("not in the static data", StringComparison.Ordinal)) SecondOpinion(FactionWarsActivity.AreaId, stageId, crypt.Team, plan, rate, d, g);
-        return why.Contains("not in the static data", StringComparison.Ordinal) ? null : new StageForecast(rate, why);
+        var sc = ForecastTeam(FactionWarsActivity.AreaId, 0, d, g, stageId, crypt.Team, plan);
+        var (rate, why) = (sc.Rate, sc.Why);
+        if (EngineOf(FactionWarsActivity.AreaId) == EngineKind.Old && !why.Contains("not in the static data", StringComparison.Ordinal)) SecondOpinion(FactionWarsActivity.AreaId, stageId, crypt.Team, plan, rate, d, g);
+        return why.Contains("not in the static data", StringComparison.Ordinal) ? null : new StageForecast(rate, $"{sc.Engine}: {why}");
     }
 
     public async Task<BattleOutcome> FightCryptAsync(CryptPlan crypt, int stage, bool dryRun, CancellationToken ct, bool superRaid = false)

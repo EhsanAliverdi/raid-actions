@@ -447,7 +447,7 @@ public sealed class EnergyActivity(IEnergyGame game) : IActivity
     private async Task<bool> PushBlockedAsync(PlayContext ctx, IEnergyGame game, EnergyRun run, CancellationToken ct)
     {
         var where = EnergyPlanner.Describe(run);
-        var engine = PushGate.EngineFor(run.Target.Area, run.Region);
+        var engine = PushGate.EngineFor(run.Target.Area, run.Region, game.LoadBotOptions());
         string why;
         if (engine == PushEngine.None) why = $"no trusted forecast for {run.Target.Area switch { "Story" => "Campaign", _ => EnergyPlaces.All.FirstOrDefault(p => p.Region == run.Region)?.Name ?? run.Region }}: {where} not pushed";
         else
@@ -464,7 +464,8 @@ public sealed class EnergyActivity(IEnergyGame game) : IActivity
             if (f is null || PushGate.Decisive(engine, f) is not { } rate) why = $"{where}: no forecast ({(engine == PushEngine.Old ? "old" : "new")} engine): not pushed";
             else
             {
-                var both = $"old {(f.OldRate is { } o ? $"{o:P0}" : "n/a")}, new {(f.NewRate is { } n ? $"{n:P0}" : "n/a")}";
+                var which = engine == PushEngine.New && f.NewRate is not null ? "new engine" : "old engine";
+                var both = $"{which}; old {(f.OldRate is { } o ? $"{o:P0}" : "n/a")}, new {(f.NewRate is { } n ? $"{n:P0}" : "n/a")}";
                 if (rate > PushGate.Threshold) { ctx.Event(AreaId, "forecast", $"{where}: forecast {rate:P0} ({both}) over {PushGate.Threshold:P0}: pushed"); return false; }
                 why = $"{where}: forecast {rate:P0} ({both}), not over {PushGate.Threshold:P0}: not pushed";
             }

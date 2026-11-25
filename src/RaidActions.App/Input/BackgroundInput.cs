@@ -18,6 +18,9 @@ public interface IBackgroundNative
     void PostMouse(IntPtr hwnd, uint msg, uint wParam, int clientX, int clientY);
     /// <summary>PostMessage WM_MOUSEWHEEL: delta in 120ths, the point in screen coordinates.</summary>
     void PostWheel(IntPtr hwnd, int delta, int screenX, int screenY);
+    /// <summary>A real wheel event (mouse_event), for the moment the game has the focus and the cursor is over it (2026-11-26 trial: posted wheel messages
+    /// were ignored even with the focus; 80 turns of the gear list never moved it).</summary>
+    void RealWheel(int delta) { }
     void PostKey(IntPtr hwnd, int vk, bool up);
     /// <summary>ShowWindow(SW_SHOWNOACTIVATE): restores a minimized window without taking the focus.</summary>
     void ShowNoActivate(IntPtr hwnd);
@@ -139,12 +142,17 @@ public sealed class BackgroundInput(IBackgroundNative n)
         return WithFocus(w.Handle, sx, sy, () =>
         {
             n.PostMouse(w.Handle, WmMouseMove, 0, cx, cy);
-            if (single) { n.PostWheel(w.Handle, Math.Clamp(notches, -250, 250) * 120, sx, sy); return; }
-            for (var i = 0; i < Math.Abs(notches); i++)
-            {
-                n.PostWheel(w.Handle, Math.Sign(notches) * 120, sx, sy);
-                n.Sleep(gapMs);
-            }
+            n.Sleep(30);
+            // Real wheel events while the game holds the focus (posted WM_MOUSEWHEEL was ignored live); a short wait after, so the game reads the last one
+            // before the focus goes back.
+            if (single) n.RealWheel(Math.Clamp(notches, -250, 250) * 120);
+            else
+                for (var i = 0; i < Math.Abs(notches); i++)
+                {
+                    n.RealWheel(Math.Sign(notches) * 120);
+                    n.Sleep(gapMs);
+                }
+            n.Sleep(120);
         });
     }
 
@@ -221,6 +229,9 @@ public sealed class Win32Background : IBackgroundNative
 
     public void PostMouse(IntPtr hwnd, uint msg, uint wParam, int cx, int cy) =>
         PostMessage(hwnd, msg, (UIntPtr)wParam, (IntPtr)(((cy & 0xFFFF) << 16) | (cx & 0xFFFF)));
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern void mouse_event(uint flags, int dx, int dy, int data, IntPtr extra);
+    public void RealWheel(int delta) => mouse_event(0x0800, 0, 0, delta, IntPtr.Zero);
 
     public void PostWheel(IntPtr hwnd, int delta, int sx, int sy) =>
         PostMessage(hwnd, WmMouseWheel, (UIntPtr)(uint)((delta & 0xFFFF) << 16), (IntPtr)(((sy & 0xFFFF) << 16) | (sx & 0xFFFF)));

@@ -23,6 +23,7 @@ public class BackgroundInputTests
         public bool SetCursor(int x, int y) { if (!CanSetCursor) return false; Cursor = (x, y); Log.Add($"cursor {x},{y}"); return true; }
         public void PostMouse(IntPtr h, uint msg, uint w, int x, int y) => Log.Add($"mouse {msg:X} {w} {x},{y}");
         public void PostWheel(IntPtr h, int d, int x, int y) => Log.Add($"wheel {d} {x},{y}");
+        public void RealWheel(int d) => Log.Add($"realwheel {d}");
         public void PostKey(IntPtr h, int vk, bool up) => Log.Add($"key {vk} {(up ? "up" : "down")}");
         public IntPtr Fore = new(99);
         public bool FocusWorks = true;
@@ -226,11 +227,12 @@ public class BackgroundInputTests
     }
 
     [Fact]
-    public void Wheel_posts_one_message_per_notch()
+    public void Wheel_sends_one_real_wheel_event_per_notch_while_the_game_has_the_focus()
     {
         var n = new FakeNative { Window = Win() };
         Assert.Null(new BackgroundInput(n).Wheel(Win(), 50, 60, -3));
-        Assert.Equal(3, n.Log.Count(l => l == "wheel -120 150,160"));
+        Assert.Equal(3, n.Log.Count(l => l == "realwheel -120"));
+        Assert.DoesNotContain(n.Log, l => l.StartsWith("wheel ", StringComparison.Ordinal));
     }
 
     [Fact]

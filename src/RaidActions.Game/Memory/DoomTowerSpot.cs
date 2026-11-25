@@ -21,8 +21,13 @@ public static class DoomTowerSpot
         using var hsv = new Mat();
         Cv2.CvtColor(bgr, hsv, ColorConversionCodes.BGR2HSV);
         // The red glow: windows the size of a portrait, scored by the red in their outer band.
+        // Red wraps round the hue circle: both ends (2026-11-25 live: the floor 60 Scarab King's glow is half at hue 170-179 and was missed at the 896-wide window).
         using var red = new Mat();
-        Cv2.InRange(hsv, new Scalar(0, 120, 150), new Scalar(12, 255, 255), red);
+        using var redLow = new Mat();
+        using var redHigh = new Mat();
+        Cv2.InRange(hsv, new Scalar(0, 120, 150), new Scalar(12, 255, 255), redLow);
+        Cv2.InRange(hsv, new Scalar(168, 120, 150), new Scalar(179, 255, 255), redHigh);
+        Cv2.BitwiseOr(redLow, redHigh, red);
         int w = (int)(100 * scale), h = (int)(150 * scale), band = (int)(14 * scale), step = (int)(12 * scale);
         for (var y = (int)(60 * scale); y + h <= bgr.Height; y += step)
             for (var x = 0; x + w <= bgr.Width; x += step)
@@ -51,7 +56,9 @@ public static class DoomTowerSpot
         // Not the map's buttons (2026-11-15: the Bastion button at the bottom right glowed red and was tapped: it left the tower): the right column of
         // Rankings / Reward Info / Bastion and the difficulty box at the bottom left.
         bool OnMap((float X, float Y, double Score) c) => !(c.X > 1150 * scale && c.Y > 380 * scale) && !(c.X < 320 * scale && c.Y > 620 * scale);
-        return [.. glows.Where(OnMap).Take(3).Select(g => (g.X, g.Y)), .. banners.Where(OnMap).OrderByDescending(b => b.Score).Select(b => (b.X, b.Y))];
+        // The red gems on the map's left edge glow too (seen once both ends of red were read): a boss portrait is never that far left.
+        bool NotGem((float X, float Y, double Score) c) => c.X > 200 * scale;
+        return [.. glows.Where(OnMap).Where(NotGem).Take(3).Select(g => (g.X, g.Y)), .. banners.Where(OnMap).OrderByDescending(b => b.Score).Select(b => (b.X, b.Y))];
     }
 
     public static (float X, float Y)? Find(Mat bgr)

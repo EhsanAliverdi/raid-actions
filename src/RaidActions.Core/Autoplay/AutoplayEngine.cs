@@ -83,6 +83,9 @@ public interface IAutoplayHost
     /// <summary>Keeps the day record (today-&lt;date&gt;.json) for the next bot and the banner.</summary>
     void SaveDay(DayRecord day) { }
 
+    /// <summary>Keeps the energy plan of the day (energy-today.json, bot round 30) for the app's "Energy today" page.</summary>
+    void SaveEnergyToday(RaidExtractor.Autoplay.EnergyToday plan) { }
+
     /// <summary>Every quest of the read, done ones too (the app's quest table).</summary>
     void SaveQuestBoard(QuestBoard board) { }
 }

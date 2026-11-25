@@ -189,6 +189,7 @@ public sealed class EnergyActivity(IEnergyGame game) : IActivity
             {
                 _runsToday[m.Groups[1].Value] = _runsToday.GetValueOrDefault(m.Groups[1].Value) + 1;
                 if (e.Text.StartsWith("Victory", StringComparison.Ordinal)) _wins++; else _losses++;
+                RestoreSpent(e.Text);
             }
             if (e.Kind == "refill" && e.Text.StartsWith("bought", StringComparison.Ordinal)) _refillsToday++;
             // Dungeons seen closed today ("Iron Twins (Void) Normal stage 5: ...: not open today"): kept across a restart.
@@ -205,6 +206,15 @@ public sealed class EnergyActivity(IEnergyGame game) : IActivity
         }
     }
 
+    /// <summary>A battle event's cost and label ("Victory Dragon's Lair Hard stage 6 (Super Raid): 40 Energy [row abc]. 618 s"): today's energy per row after a restart.</summary>
+    internal void RestoreSpent(string text)
+    {
+        if (System.Text.RegularExpressions.Regex.Match(text, @"^\w+ (.+): ([\d.,]+) (\w+) \[row (\w+)\]") is not { Success: true } m) return;
+        if (!double.TryParse(m.Groups[2].Value.Replace(",", ""), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var cost)) return;
+        AddSpent(m.Groups[4].Value, cost, m.Groups[3].Value);
+        _labels[m.Groups[4].Value] = m.Groups[1].Value;
+    }
+
     private void NewDay(PlayContext ctx)
     {
         var today = DateOnly.FromDateTime(ctx.Utc);
@@ -213,6 +223,9 @@ public sealed class EnergyActivity(IEnergyGame game) : IActivity
         _runsToday.Clear();
         _dryShown.Clear();
         _closedToday.Clear();
+        _spentToday.Clear();
+        _labels.Clear();
+        _todaySaved = "";
         _refillsToday = 0;
     }
 
@@ -324,10 +337,53 @@ public sealed class EnergyActivity(IEnergyGame game) : IActivity
         }
         // A quest row that keeps losing stops taking the energy: the list goes on.
         // Nor one whose dungeon was seen closed today (2026-11-16: Minotaur's Labyrinth with every champion at the day's scrolls, visited each turn).
-        return [.. rows.Where(r => !(r.Area == "Dungeon" && (_closedToday.Contains(r.Region) || DungeonOpenDays.IsOpen(r.Region, ctx.Utc.DayOfWeek) == false)) && _questRowLosses.GetValueOrDefault(r.Id) < MaxQuestRowLosses && _missionWins.GetValueOrDefault(r.Id).Stale < MaxQuestRowLosses
-            && ctx.Held($"{AreaId}:mission:{r.Id}") is null
+        var scheduleClosed = ScheduleClosed(ctx);
+        _questSkipped.Clear();
+        var kept = new List<EnergyTarget>();
+        foreach (var r in rows)
+        {
+            string? why = null;
+            var place = EnergyPlaces.Find(r.Area, r.Region)?.Name ?? r.Region;
+            if (r.Area == "Dungeon" && (_closedToday.Contains(r.Region) || DungeonOpenDays.IsOpen(r.Region, ctx.Utc.DayOfWeek) == false || scheduleClosed.Contains(r.Region))) why = $"{place} is closed today";
+            else if (_questRowLosses.GetValueOrDefault(r.Id) >= MaxQuestRowLosses) why = $"lost {_questRowLosses[r.Id]} times today: left for today";
+            else if (_missionWins.GetValueOrDefault(r.Id).Stale >= MaxQuestRowLosses) why = "its mission did not move after the wins: left for today";
+            else if (ctx.Held($"{AreaId}:mission:{r.Id}") is { } hm) why = hm.Why;
             // The row's own hold (a start that did nothing, a loss) stands for quest rows too (2026-11-21: retried 7 s after a 20-minute hold).
-            && ctx.Held(PushKey(r)) is null)];
+            else if (ctx.Held(PushKey(r)) is { } hp) why = hp.Why;
+            if (why is null) kept.Add(r); else _questSkipped.Add((r.Id, EnergyPlanner.Where(r), why));
+        }
+        return kept;
+    }
+
+    /// <summary>Dungeons the learnt schedule says are shut today (the Keeps: their days are not in the static table); empty when the setting is off.</summary>
+    private static IReadOnlySet<string> ScheduleClosed(PlayContext ctx) =>
+        ctx.Settings.Planner.SkipClosedDungeons ? ctx.Host.ClosedBySchedule(ctx.Utc) : new HashSet<string>();
+
+    private readonly List<(string Id, string Label, string Why)> _questSkipped = [];
+    private readonly Dictionary<string, (double Energy, string Resource)> _spentToday = [];
+    private readonly Dictionary<string, string> _labels = [];
+    private string? _current;
+    private string _todaySaved = "";
+
+    private void AddSpent(string id, double amount, string resource)
+    {
+        var (e, _) = _spentToday.GetValueOrDefault(id);
+        _spentToday[id] = (e + amount, resource);
+    }
+
+    /// <summary>
+    /// The energy plan of the day, written for the app's "Energy today" page each time it changes (bot round 30). Only a whole plan counts: a food step's partial list is skipped.
+    /// </summary>
+    private void Publish(PlayContext ctx, EnergyPlan plan, EnergyWorld world)
+    {
+        if (ctx.DryRun || plan.Step is EnergyStep.RankUp or EnergyStep.Summon) return;
+        foreach (var r in plan.Rows) _labels[r.Target.Id] = EnergyPlanner.Where(r.Target);
+        var today = EnergyTodayBuilder.Build(new EnergyTodayInput(ctx.Utc, plan.Rows, _current, _runsToday, _spentToday, _labels, _questSkipped, ctx.QuestNeeds, world.ClosedToday ?? new HashSet<string>()));
+        var key = System.Text.Json.JsonSerializer.Serialize(today with { UpdatedUtc = default });
+        if (key == _todaySaved) return;
+        _todaySaved = key;
+        try { ctx.Host.SaveEnergyToday(today); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
     }
 
     /// <summary>
@@ -595,7 +651,8 @@ public sealed class EnergyActivity(IEnergyGame game) : IActivity
         if (_account is null) return Decision.Now("reading the account");
         if (QuestSummon(ctx) > 0) return Decision.Now("a quest asks for a summon: Mystery shards");
         var expectedWorld = World(ctx, _account, expected: true);
-        var plan = EnergyPlanner.Plan(Effective(ctx, expectedWorld), expectedWorld);
+        var plan = EnergyPlanner.Plan(Effective(ctx, expectedWorld), expectedWorld, EnergyPlanOrder.Rank);
+        Publish(ctx, plan, expectedWorld);
         _plan = plan;
         switch (plan.Step)
         {
@@ -630,7 +687,7 @@ public sealed class EnergyActivity(IEnergyGame game) : IActivity
         {
             var world = World(ctx, account, expected: false);
             var effective = Effective(ctx, world);
-            var next = EnergyPlanner.Plan(effective with { Food = effective.Food with { RankUp = false, SummonMystery = false } }, world);
+            var next = EnergyPlanner.Plan(effective with { Food = effective.Food with { RankUp = false, SummonMystery = false } }, world, EnergyPlanOrder.Rank);
             if (next.Step != EnergyStep.Run || !game.CanChain(next.Run!) || QuestSummon(ctx) > 0) break;
             if (ctx.ChainBreak?.Invoke(Id) is { } why)
             {
@@ -673,7 +730,8 @@ public sealed class EnergyActivity(IEnergyGame game) : IActivity
             return got > 0 ? $"quest summon: {got}" : "";
         }
         var world = World(ctx, _account, expected: false);
-        var plan = EnergyPlanner.Plan(Effective(ctx, world), world);
+        var plan = EnergyPlanner.Plan(Effective(ctx, world), world, EnergyPlanOrder.Rank);
+        Publish(ctx, plan, world);
         _plan = plan;
         switch (plan.Step)
         {
@@ -760,7 +818,12 @@ public sealed class EnergyActivity(IEnergyGame game) : IActivity
                 var rosterBefore = _account.Champions;
                 await ctx.ThinkAsync(ct);
                 var started = ctx.Utc;
-                var outcome = await game.RunStageAsync(run, ctx.DryRun, ct);
+                _current = run.Target.Id;
+                _labels[run.Target.Id] = EnergyPlanner.Where(run.Target);
+                Publish(ctx, plan, World(ctx, _account, expected: true));
+                BattleOutcome outcome;
+                try { outcome = await game.RunStageAsync(run, ctx.DryRun, ct); }
+                finally { _current = null; }
                 // What the dungeon map showed shut today, all of it at once (bot round 2): no row visits those, nor taps their tiles.
                 foreach (var shut in game.ClosedOnMap)
                     if (_closedToday.Add(shut) && EnergyPlaces.All.FirstOrDefault(p => p.Area == "Dungeon" && p.Region == shut) is { } place)
@@ -873,6 +936,8 @@ public sealed class EnergyActivity(IEnergyGame game) : IActivity
                 _accountAt = ctx.Utc;
                 if (!ctx.DryRun && run.Target is { ThreeStars: true, Progress: true, Area: "Story" } sweepRow) ThreeStarsAfter(ctx, sweepRow, run, outcome.Result);
                 var spent = before - _account.Resources.GetValueOrDefault(run.Resource);
+                AddSpent(run.Target.Id, spent > 0 ? Math.Round(spent) : run.Cost, run.Resource);
+                { var w2 = World(ctx, _account, expected: false); Publish(ctx, EnergyPlanner.Plan(Effective(ctx, w2), w2, EnergyPlanOrder.Rank), w2); }
                 if (!ctx.DryRun) MeasureFarm(ctx, run, outcome.Result, seconds, spent, rosterBefore);
                 var key = EnergyPlanner.LearntKey(run.Target, run.Number);
                 if (spent > 0 && Math.Abs(spent - run.Cost) >= 1 && (!run.CostKnown || _learnt.ContainsKey(key)))

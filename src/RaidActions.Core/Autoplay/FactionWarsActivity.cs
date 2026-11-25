@@ -313,8 +313,9 @@ public sealed class FactionWarsActivity(IFactionWarsGame game) : IActivity
         var left = RunsLeft(c, s, out var superRaid);
         var label = $"Faction Wars: {c.Name}" + (superRaid ? " (Super Raid)" : "");
         if (left > 0) return new DayItem($"{Id}:{c.Faction}", "Keys", label, DayState.Todo, runs, left, null);
-        var why = c.Keys <= 0 ? "no key left" : "the keys left are kept back";
-        return new DayItem($"{Id}:{c.Faction}", "Keys", label, runs > 0 ? DayState.Done : DayState.Cannot, runs, 0, why);
+        var used = c.Keys <= 0;   // the keys come back at the reset: none left is the day's allowance used (bot round 30), whether or not this bot counted the runs
+        var why = used ? "all keys used today" : "the keys left are kept back";
+        return new DayItem($"{Id}:{c.Faction}", "Keys", label, runs > 0 || used ? DayState.Done : DayState.Cannot, runs, 0, why);
     }
 
     /// <summary>The runs the crypt's keys still pay for at the stage the next run plays (0: none; a Super Raid run costs the multiplier times the stage's keys).</summary>

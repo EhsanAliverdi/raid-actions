@@ -225,6 +225,9 @@ public sealed class FakeHost(DateTime start) : IAutoplayHost
     public DayRecord? LoadDay(DateTime utc) =>
         DayJson is null ? null : System.Text.Json.JsonSerializer.Deserialize<DayRecord>(DayJson, AutoplayJson.Options) is { } r && r.IsDay(utc) ? r : null;
     public void SaveDay(DayRecord day) { DayJson = System.Text.Json.JsonSerializer.Serialize(day, AutoplayJson.Options); DaySaves++; }
+    /// <summary>The energy plan of the day as last written (bot round 30).</summary>
+    public RaidExtractor.Autoplay.EnergyToday? EnergyTodayPlan { get; private set; }
+    public void SaveEnergyToday(RaidExtractor.Autoplay.EnergyToday plan) => EnergyTodayPlan = plan;
     public DateTime? Person { get; set; }
     public List<AutoplayEvent> Events { get; } = [];
     public AutoplayStatus? Last { get; private set; }

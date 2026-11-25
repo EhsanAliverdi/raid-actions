@@ -421,7 +421,7 @@ public sealed partial class LivePlayGame : IEnergyGame
         }
         // Minotaur's Labyrinth with every champion at today's scroll cap (2026-11-15: "All selected Champions have already earned the maximum number of
         // Scrolls. Do you wish to continue?"): not continued (no scrolls, the energy goes elsewhere); closed, and the labyrinth is closed for today.
-        if (Top(inBattle) == UiState.MessageBoxView && inBattle.MessageBox?.Message?.Contains("maximum number of Scrolls", StringComparison.OrdinalIgnoreCase) == true)
+        if (Top(inBattle) == UiState.MessageBoxView && MessageBoxTable.Classify(inBattle.MessageBox?.Title, inBattle.MessageBox?.Message)?.Key == MessageBoxTable.MaxScrollsKey)
         {
             await Back(UiState.MessageBoxView, ct);
             if (teamView is not null && Top(await ReadState(ct)) == teamView) await Back(teamView, ct);

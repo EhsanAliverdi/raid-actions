@@ -95,15 +95,10 @@ public sealed partial class LivePlayGame : IClanBossGame
     {
         try { return await FightAllianceAsync("Hydra", "clan-hydra", 2, PlayTargets.HydraResultView, difficulty, dryRun, ct); }
         // 2026-11-25 live: before the clan's Hydra Clash starts the game asks "Damage dealt before the Hydra Clash starts will not earn you Clash Points.
-        // Are you sure?": the keys are kept for the Clash. The question is answered no (its close, else Esc) and Hydra waits for the next reset.
-        catch (PlayStopException e) when (e.Message.Contains("Hydra Clash has not started", StringComparison.OrdinalIgnoreCase))
+        // Are you sure?". It is the table's entry MessageBoxTable.HydraNotStartedKey (RefuseBox answered no and closed it): the keys are kept for the
+        // Clash and Hydra waits for the next reset (the same outcome as the round-22 special case).
+        catch (AreaHoldException e) when (e.RuleKey == MessageBoxTable.HydraNotStartedKey)
         {
-            try { await Back(UiState.MessageBoxView, ct); }
-            catch (PlayStopException)
-            {
-                if (Game.Window.GameWindow.Find().Window is { } w) Input.MouseInput.SendEscape(w);
-                await Pause(800, ct);
-            }
             log("autoplay: Hydra: the clan's Hydra Clash has not started; the question was answered no and the keys are kept");
             return new BattleOutcome(BattleResult.NotStarted, $"{difficulty}: the Hydra Clash has not started (keys kept for it)");
         }

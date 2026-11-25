@@ -590,3 +590,34 @@ Log lines say "Classic Arena token refill" instead of "Silver". The chores token
 
 Tests: `BotRound22Tests` (15): kinds by item data (6 forms), the Silver refill and a token-word gift, marking and closing, arena off logged once, the marker through the day file, Classic with nobody under the limit (one log), a fight then the inbox visit, the cap / gap / dry-run rules of `RefillTaker`.
 Needs a live look: an `inbox: ... not pressed ... at the cap` line followed by a `[classic-arena] refill:` event (taken or cannot); the Live refill picture name (not seen in a log yet: a Live refill reads as a Live entry only if its picture contains `LiveArena` and `TokensMax`).
+
+## Bot round 23 (2026-11-26, branch bot23): the game's message boxes, one table
+
+**Method.** Game side: `static-data-decoded\json\ClientLocalization.json` (static data 11.90) holds the game's texts under localisation keys; 325 of them are confirmations or warnings (list kept in
+`scratch\bot23-confirm-keys.txt`). The running game exposes only the box's title and message (`MessageBoxInfo`), not the key, so the table matches by the key's English text and records the key beside each rule.
+The decompiled UI was not walked per screen: the key list is the complete set of texts, and the bot's paths (battle start, team screens, arena, rewards, inbox, gear, shop, market, events) can show only those.
+Bot side: every `bot.log` and `events-*.jsonl` of the four accounts (29 Oct to 25 Nov).
+
+**Boxes the bot actually met.**
+| Box | Times | What the bot did | Now |
+| --- | --- | --- | --- |
+| "maximum number of Scrolls ... Do you wish to continue?" (Minotaur team start) | 97 | closed (Energy special case since 15 Nov), labyrinth closed for the day | table entry `dungeons/all-heroes-have-max-masteries`, same outcome |
+| "The Hydra Clash has not started yet ... Are you sure?" | 2 | stopped the turn (25 Nov), then the hand-made special case | table entry `alliance/alliance-hydra/attention-description`, same outcome (NotStarted, keys kept) |
+| Re-log in / Support (session taken, token expired) | 14 | nothing pressed, error, going home failed | table: leave alone, never pressed (unchanged) |
+| Continue / Retry (connection error) | 3 | host presses Retry every 2 min | unchanged |
+| OneTimeOffer close box ("stay in the game", BTN_Close1) | 28 | closed by the go-home walk | unchanged (offer close is also a table entry: decline) |
+| Sell confirmation, Skip Battle confirm, Tavern reset / ascension confirms | 7 / 5 / few | pressed by their own flows | unchanged; the yes is now checked against the table first (`PressYes`) |
+
+**Classes** (`MessageBoxTable`, `RaidActions.Core/Autoplay/MessageBoxTable.cs`): Decline (answered no / closed; the rule's rest time, an hour by default, 15 min for a background battle, 2 min for plain information boxes),
+Yes (spends and loses nothing: skip a mini game, the stalled-round Skip Battle; pressed only by the flow that opened the box), LeaveAlone (session, connection, forced download, update, maintenance: nothing pressed).
+Declined by text, never yes: every purchase / unlock / pass / Life Token price, sales, destroy, sacrifice, fuse, empower, unbind, rework, delete, clan leave/kick/quest, language / avatar / account changes,
+blessing choices, XP barrel / feast, gear swaps that move gear to storage, wasted-token refills, storage / inbox overflow on a battle start, point-stop ("will not affect your Ranking"), the Demon Lord reward already taken,
+saved-team edits, busy champions (Pit, defences, locked), error-report and notification questions.
+
+**Handler** (`LivePlayGame.Refuse` -> `RefuseBox`): a box where a click expected a screen is looked up; LeaveAlone or any "Re-log in" button: the old stop, nothing pressed. Otherwise it is closed (close button, else Esc),
+the full text is logged, and `AreaHoldException` (new, Core) ends the turn: the engine rests that area (hold event) and logs a `wait` event, no error counted, so three boxes never stop Auto Play. An unknown box is closed
+the same way and its area rests an hour. A box with no close button is left (nothing pressed) as before. `PressYes` refuses a yes on a box the table declines or leaves alone. Hydra's special case is now `catch (AreaHoldException) when RuleKey == HydraNotStartedKey`.
+Not changed: the Fast Rank Up and Tavern level-up message boxes still close and stop their own step (a rest of an hour there would hold Chores); the Sell and Deposit flows' own box handling.
+
+Tests: `BotRound23Tests` (known boxes, declines, session rules win, yes rules, holds, tag stripping, table sanity), `AutoplayEngineTests` (a closed box rests the area, no error).
+Needs a live look: an `autoplay: ... answered no (closed ...)` line for the next unknown box, with its full text, then a `hold` event; add the text to the table if it repeats.

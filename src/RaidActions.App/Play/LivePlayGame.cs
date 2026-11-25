@@ -917,7 +917,7 @@ public sealed partial class LivePlayGame(LiveGame game, UnityUi ui, string folde
                     await Task.Delay(500, ct);
                     await Click("battle-giveup", null, (s2, _) => Top(s2) == UiState.MessageBoxView, "Skip Battle", ct, within: TimeSpan.FromSeconds(6));
                     await Task.Delay(500, ct);
-                    await Click("battle-giveup-yes", null, (s2, _) => Top(s2) != UiState.MessageBoxView, "the skip confirmed", ct, within: TimeSpan.FromSeconds(6));
+                    await PressYes("the skip confirmed", ct);
                 }
                 // The round ended under the click (or the pause menu did not open): the battle goes on, watched as before (auto, the result).
                 catch (PlayStopException e) { log($"autoplay: the round was not skipped ({e.Message}); the battle goes on"); }
@@ -947,7 +947,7 @@ public sealed partial class LivePlayGame(LiveGame game, UnityUi ui, string folde
                             await Task.Delay(500, ct);
                             await Click("battle-giveup", null, (s2, _) => Top(s2) == UiState.MessageBoxView, "Skip Battle", ct, within: TimeSpan.FromSeconds(6));
                             await Task.Delay(500, ct);
-                            await Click("battle-giveup-yes", null, (s2, _) => Top(s2) != UiState.MessageBoxView, "the skip confirmed", ct, within: TimeSpan.FromSeconds(6));
+                            await PressYes("the skip confirmed", ct);
                         }
                         catch (PlayStopException e) { log($"autoplay: the battle was not skipped ({e.Message}); the battle goes on"); }
                         battleStart = DateTime.UtcNow;
@@ -1186,12 +1186,53 @@ public sealed partial class LivePlayGame(LiveGame game, UnityUi ui, string folde
             await Back(top, ct);
             throw new PlayStopException($"{what}: the game offered to buy arena tokens (out of tokens); closed, nothing bought.");
         }
-        if (top == UiState.MessageBoxView)
-        {
-            var text = s.MessageBox is { } m ? $"\"{m.Title}\": \"{m.Message}\"" : "(unread)";
-            throw new PlayStopException($"{what}: the game shows a message {text}; nothing pressed. Answer it, then start Auto Play again.");
-        }
+        if (top == UiState.MessageBoxView) await RefuseBox(s, what, ct);
         throw new PlayStopException($"{what}: expected the next screen; the screen shows {top}.");
+    }
+
+    /// <summary>
+    /// A message box where the click should have opened a screen (round 23, <see cref="MessageBoxTable"/>). Session and connection boxes: nothing pressed, the old
+    /// stop (Re-log in is never pressed). Any other box: answered no (its close button, else Esc), logged with its full text, and the area rests (the table's time,
+    /// an hour for a box the table does not know). A yes is never pressed here.
+    /// </summary>
+    private async Task RefuseBox(UiState s, string what, CancellationToken ct)
+    {
+        var text = s.MessageBox is { } m ? $"\"{m.Title}\": \"{m.Message}\"" : "(unread)";
+        var rule = MessageBoxTable.Classify(s.MessageBox?.Title, s.MessageBox?.Message);
+        var (_, targets, _) = await Read(ct);
+        var buttons = targets.Where(t => t.View == UiState.MessageBoxView && t.Kind == "message-button").Select(t => t.Note ?? "?").ToList();
+        // Re-log in is never pressed, whatever the text says.
+        var relog = buttons.Any(b => b.Contains("Re-log", StringComparison.OrdinalIgnoreCase));
+        if (relog || rule is { Class: BoxClass.LeaveAlone })
+            throw new PlayStopException($"{what}: the game shows a message {text}; nothing pressed (buttons: {string.Join(", ", buttons)}). Answer it, then start Auto Play again.");
+        if (!await CloseBox(ct))
+            throw new PlayStopException($"{what}: the game shows a message {text}; it has no close button, nothing pressed (buttons: {string.Join(", ", buttons)}). Answer it, then start Auto Play again.");
+        var hold = MessageBoxTable.HoldFor(rule);
+        var known = rule is null ? "unknown message" : $"message {rule.Key}";
+        var note = $"{what}: the game showed a {known} {text}; answered no (closed, nothing pressed); the area rests {hold.TotalMinutes:0} min";
+        log("autoplay: " + note);
+        throw new AreaHoldException(note, hold, rule?.Key);
+    }
+
+    /// <summary>Closes the message box on top by its close button, else Esc; false when it did not close.</summary>
+    private async Task<bool> CloseBox(CancellationToken ct)
+    {
+        try { await Back(UiState.MessageBoxView, ct); }
+        catch (PlayStopException)
+        {
+            if (Game.Window.GameWindow.Find().Window is { } w) Input.MouseInput.SendEscape(w);
+            await Pause(800, ct);
+        }
+        return Top(await ReadState(ct)) != UiState.MessageBoxView;
+    }
+
+    /// <summary>The confirmation's yes (its second button) for the bot's own flows, refused when the table calls the box a purchase, a sale or anything it never confirms.</summary>
+    private async Task PressYes(string expected, CancellationToken ct)
+    {
+        var s = await ReadState(ct);
+        if (Top(s) == UiState.MessageBoxView && !MessageBoxTable.MayAnswerYes(s.MessageBox?.Title, s.MessageBox?.Message))
+            throw new PlayStopException($"Refused: yes is never pressed on \"{s.MessageBox?.Title}\": \"{s.MessageBox?.Message}\" ({expected}).");
+        await Click("battle-giveup-yes", null, (s2, _) => Top(s2) != UiState.MessageBoxView, expected, ct, within: TimeSpan.FromSeconds(6));
     }
 
     // ------------------------------------------------------------------ clicking and reading

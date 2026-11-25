@@ -404,6 +404,17 @@ public sealed class AutoplayEngine(IReadOnlyList<IActivity> activities, IPlayGam
                         Remember(new AutoplayEvent(host.UtcNow, "engine", "error", "going home failed: " + home.Message));
                     }
                 }
+                catch (AreaHoldException e)
+                {
+                    // A game message the bot answered no (MessageBoxTable): not an error; the area rests, the full text is logged.
+                    if (e.Hold > TimeSpan.Zero) ctx.Hold(act.Id, host.UtcNow + e.Hold, e.Message);
+                    Remember(new AutoplayEvent(host.UtcNow, act.Id, "wait", e.Message));
+                    try { await game.GoHomeAsync(ct); }
+                    catch (Exception home) when (home is not OperationCanceledException || !ct.IsCancellationRequested)
+                    {
+                        Remember(new AutoplayEvent(host.UtcNow, "engine", "error", "going home failed: " + home.Message));
+                    }
+                }
                 catch (Exception e) when (e is not OperationCanceledException || !ct.IsCancellationRequested)
                 {
                     // Paused from the app: the click step finished, the next input refused; held here, then on with the plan (not an error).

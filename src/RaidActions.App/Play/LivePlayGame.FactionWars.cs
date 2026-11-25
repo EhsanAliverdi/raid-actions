@@ -125,7 +125,7 @@ public sealed partial class LivePlayGame : IFactionWarsGame
                 await Click("brew-grade", t => t.Id == c.Rank, (_, _) => true, $"the {c.Rank}★ tab", ct);
                 await Pause(800, ct);
                 // "The selected brews and champions will be reset": confirmed (a fresh screen has none; nothing is spent by it).
-                if (Top(await Settled(ct)) == UiState.MessageBoxView) { await Click("battle-giveup-yes", null, (s2, _) => Top(s2) != UiState.MessageBoxView, "the reset confirmed", ct); await Pause(600, ct); }
+                if (Top(await Settled(ct)) == UiState.MessageBoxView) { await PressYes("the reset confirmed", ct); await Pause(600, ct); }
                 await Click("brew-item", t => t.Id == affinity, (_, _) => true, $"the {c.Element} brew", ct);
                 await Pause(600, ct);
                 await DragIntoView("brew-hero", ct, t => t.Id == id);
@@ -198,7 +198,7 @@ public sealed partial class LivePlayGame : IFactionWarsGame
                         for (var k = 0; k < 4; k++)
                         {
                             var top = Top(await Settled(ct));
-                            if (top == UiState.MessageBoxView) { await Click("battle-giveup-yes", null, (s2, _) => Top(s2) != UiState.MessageBoxView, "the ascension confirmed", ct); continue; }
+                            if (top == UiState.MessageBoxView) { await PressYes("the ascension confirmed", ct); continue; }
                             if (top is { } other && other != PlayTargets.TavernView) { await Back(other, ct); await Pause(1000, ct); continue; }
                             var (w, why) = Game.Window.GameWindow.Find();
                             if (w is null) throw new PlayStopException(why!);

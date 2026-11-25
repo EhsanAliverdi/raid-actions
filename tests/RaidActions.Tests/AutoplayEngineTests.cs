@@ -236,6 +236,24 @@ public class AutoplayEngineTests
         Assert.DoesNotContain("errors in a row", why);
     }
 
+    [Fact]
+    public async Task A_game_message_the_bot_closed_rests_the_area_without_counting_an_error()
+    {
+        var host = new FakeHost(Start) { Settings = ArenaOn() };
+        var game = new FakeArenaGame(() => host.UtcNow) { Delay = host.DelayAsync };
+        host.OnDelay = h => { if (h.UtcNow - Start >= TimeSpan.FromMinutes(50)) h.Stop = true; };
+        var asked = new Throwing("hydra", () => new AreaHoldException("Hydra: the game showed an unknown message \"X\"; answered no", TimeSpan.FromHours(1), null));
+        var fine = new Throwing("chores", () => null);
+        var why = await new AutoplayEngine([asked, fine], game, host, false).RunAsync(once: false, Limit());
+
+        Assert.Equal(1, asked.Turns); // rested an hour after the first answer
+        Assert.DoesNotContain(host.Events, e => e.Kind == "error" && e.Area == "hydra");
+        Assert.Contains(host.Events, e => e.Kind == "wait" && e.Area == "hydra" && e.Text.Contains("answered no"));
+        Assert.Contains(host.Events, e => e.Kind == "hold" && e.Text.StartsWith("hydra|", StringComparison.Ordinal));
+        Assert.True(fine.Turns > 5);
+        Assert.DoesNotContain("errors in a row", why);
+    }
+
     /// <summary>An area that logs a step during its turn (as LivePlayGame's "STEP" lines) and notes what the status said then.</summary>
     private sealed class Stepping(string id, string name, DateTime? waitUntil) : IActivity
     {

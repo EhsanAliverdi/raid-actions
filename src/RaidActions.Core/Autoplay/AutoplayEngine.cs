@@ -323,6 +323,8 @@ public sealed class AutoplayEngine(IReadOnlyList<IActivity> activities, IPlayGam
                 if (waited is not null) act = waited;
                 // The Chores window: Chores with a job due play before full areas (an urgent one still goes first, below).
                 if (!stepAside && ChoresMayPlay(now) && enabled.FirstOrDefault(a => a.Id == ChoresActivity.AreaId && _decisions[a.Id].Act) is { } chores) act = chores;
+                // Keys lost at the reset (Faction Wars, bot round 25): that area before the plain order, after the Chores window and below the urgent ones.
+                if (!stepAside && enabled.FirstOrDefault(a => _decisions[a.Id].Act && a.KeysExpiring(ctx)) is { } expiring && !(act?.Id == ChoresActivity.AreaId && ChoresMayPlay(now))) act = expiring;
                 // An urgent one (a free arena refresh due with nobody to fight) before anything: what a chain of runs was broken for.
                 if (!stepAside && enabled.FirstOrDefault(a => _decisions[a.Id].Act && a.Urgent(ctx)) is { } urgent) act = urgent;
                 if (waited is not null && act == waited) _fairOwed = false;

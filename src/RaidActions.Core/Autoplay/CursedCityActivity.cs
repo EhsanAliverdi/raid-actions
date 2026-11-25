@@ -104,11 +104,22 @@ public sealed class CursedCityActivity(ICursedCityGame game) : IActivity
     {
         var s = ctx.Settings.CursedCity;
         if (_searchWaitUntil > DateTime.MinValue && _plan is not null)
-            return ctx.Utc < _searchWaitUntil ? Decision.Wait(_searchWaitUntil, "team search running in the background") : Decision.Now("team search may be ready");
+        {
+            if (ctx.Utc < _searchWaitUntil) return Decision.Wait(_searchWaitUntil, "team search running in the background");
+            // Bot round 25: no search finished yet (the game's map is not walked to find that out): look again in a minute.
+            if (_search.Completed == 0) { _searchWaitUntil = ctx.Utc + SearchRecheck; return Decision.Wait(_searchWaitUntil, "team search running in the background"); }
+            return Decision.Now("team search ready");
+        }
         if (_plan is null || ctx.Utc - _planAt > PlanStale || _planForQuest != ForQuest(ctx)) return Decision.Now("reading Cursed City");
         if (Next(s, ctx.DryRun) is { } why) return Decision.Now(why);
         return Decision.Wait(ctx.Utc + TimeSpan.FromHours(1), _plan.Next is null ? _plan.Why : $"{Math.Floor(_plan.Keys):0} key(s): waiting for keys");
     }
+
+    /// <summary>
+    /// Bot round 25 (BlackLord65, 25 Nov: searches that took seconds were judged 19 minutes to 2 hours later because the area that waits for a result sits behind
+    /// every area that always has something to do, and the slice ended first): a finished search is read at the next turn, whatever the order.
+    /// </summary>
+    public bool Urgent(PlayContext ctx) => _plan is not null && _searchWaitUntil > DateTime.MinValue && ctx.Utc >= _searchWaitUntil && _search.Completed > 0;
 
     public async Task<string> RunTurnAsync(PlayContext ctx, CancellationToken ct)
     {

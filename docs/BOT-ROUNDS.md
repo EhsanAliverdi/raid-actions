@@ -635,3 +635,27 @@ Full tables and ranking: [resource-check-2026-11-26.md](resource-check-2026-11-2
 (165181897: the quest "Win Campaign Battles 7 times" stayed 0 of 7 all day). Logged once as a `farm` event "surplus: ...". Tests: `BotRound24Tests` (6).
 Not changed: settings.json, spending rules, Super Raid on the referral farm rows (owner's choice: it doubles the energy rate), slice lengths.
 Needs a live look: on 165181897 a `farm` event "surplus: brutal-push-surplus farms Brutal Region12 stage 3" and Energy falling below the cap over the next turns; the "Win Campaign Battles" quest done.
+
+## Bot round 25 (2026-11-26, branch bot25): keys left at the reset (Faction Wars), Cursed City on BlackLord65, Doom Tower silver keys
+
+**1. Faction Wars (165078741, 25 Nov, 30 keys left).** Keys are 12 per open crypt at the UTC reset (+6 from the daily Tag quest, 18 in all) and neither regenerate nor carry over (history snapshots: 12, 18 after the quest, then only down).
+The slice started 08:30 UTC; Chores, Classic, Tag, the Keeps and Super Raid rows took the first 33 minutes; Faction Wars started at 09:03, the gear move of 12 pieces for 2 champions (3 out of a vault) took 09:04 to 09:10,
+one 3-minute battle followed and "rotation: its 45 minutes are used" ended the turn with 17 keys of Banner Lords (and Sylvan Watchers never touched).
+Why the gear move is long: each piece is 35 to 45 s: open the slot, filter, then 12 to 20 one-second wheel scrolls through the picker's virtualized list (the piece is not a target until it is on screen; `NavigatingDriver.Scrolled`
+goes down to the end, then back up). Not shortened blind (it is the shared gear driver; needs a capture review: scroll towards the piece's expected place by the list's sort).
+Fixes: (a) `IActivity.KeysExpiring` (new, default false): Faction Wars reports it in the last 12 hours of the UTC day while a gear or fight step is open; the engine picks it before the plain order
+(after the Chores window, below urgent areas, not past the three-in-a-row step-aside). (b) `TurnHold`: a blocked Faction Wars put-back follow-up (gear lent, keys not used) keeps the turn up to `TurnExtraMinutes` (15) while the area acts, so a gear move is not followed by one battle and a rotation.
+Not changed: slice lengths, settings, spending rules.
+
+**2. Cursed City on BlackLord65 (15 plans for 2 battles).** The 24 Nov events (before the round 15 build at 16:31 local) show the pattern: each level was planned with the strongest champions (100% win), the team screen then showed 5 to 40 of them locked ("195 in all" locked: used elsewhere this rotation or outside the level's criterion), and the level was searched again (150 to 560 s the first time).
+Since the round 15 build (25 Nov 12:27 UTC bot): one search per level, 22 runs each, all 0% (the champions left, e.g. Sentinel, Slayer, Grinner, Umbral Enchantress, win nothing at over 30%), so the keys are idle for a real reason (the game's locks leave only weak champions), not a planning loop.
+What was still wrong: the area that waits for a finished search sits behind every area that always has something to do, so the finished searches (seconds) were judged at 13:03 UTC (19 minutes after they started), and in the 14:47 bot not at all before the slice ended; the first search of a bot is also lost with the bot.
+Fix: `BackgroundSearch.Completed`; `CursedCityActivity.Urgent` is true when a search has finished and the area waits for it (it reads the result next turn, whatever the order), and `Decide` does not take a turn while every search still runs.
+Not changed: the 30% play gate (owner's rule), the saved lists (round 15). Needs a live look: a `sim` event within a minute or two of "team search running" and the keys played when a level passes 30%.
+
+**3. Doom Tower silver keys on the referral accounts (10 to 15 idle).** Silver keys can only be spent on a beaten boss floor or an open secret room (`DoomTowerRules.Pick`; the map read keeps only bosses that are beaten and the top boss). The three referral accounts have no boss beaten: the tower's
+auto-climb starts at floor 2, loses in under two minutes ("lost at floor 2", 23, 24, 25 Nov), and rests a day (`AutoClimbEnded`). The plain floor's team is the Teams card's choice, never simulated (only boss floors have a team search), so a better team for floors 2 to 9 is the fix that would
+unlock the silver keys, but it needs the floor's stage data in the simulator and a live check of the auto-climb with the picked team: left open (not safe blind). Nothing was changed in code.
+
+Tests: `BotRound25Tests` (order early and late in the day, TurnHold rule, `BackgroundSearch.Completed`). Full suite on a scratch build: 821 of 854 pass; the 33 failures are the usual environmental ones (CLI, window, reference screenshots) plus 2 timing flakes under load
+(BotRound3Tests, BotRound5Tests; both pass alone) and CampaignActivityTests.A_three_star_sweep_stops_on_a_defeat_when_asked (one area, not touched by this round).

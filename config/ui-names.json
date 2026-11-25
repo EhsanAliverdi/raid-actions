@@ -73,8 +73,15 @@
                   "Client.ViewModel.Contextes.HeroesInfoDialog.HeroDetails.HeroDetailsContext":  [
                                                                                                      "_heroId",
                                                                                                      "_inventoryArtifactId",
-                                                                                                     "_activeTabIndex"
+                                                                                                     "_activeTabIndex",
+                                                                                                     "Equipment"
                                                                                                  ],
+                  "Client.ViewModel.Contextes.HeroesInfoDialog.HeroDetails.Equipment.HeroEquipmentContext":  [ "_Artifacts_k__BackingField" ],
+                  "Client.ViewModel.Contextes.HeroesInfoDialog.HeroDetails.HeroEquippedItemsContext":  [
+                                                                                                           "_helmetSlot", "_clothesSlot", "_glovesSlot", "_bootsSlot", "_weaponSlot",
+                                                                                                           "_shieldSlot", "_ringSlot", "_cloakSlot", "_bannerSlot"
+                                                                                                       ],
+                  "Client.ViewModel.Contextes.EquipmentArtifactSlotContext":  [ "_artifact", "_isEmpty" ],
                   "Client.ViewModel.Contextes.HeroesInfoDialog.SelectedHero.SelectedHeroContext":  [
                                                                                                        "_heroId"
                                                                                                    ],

@@ -19,8 +19,13 @@ namespace RaidActions.App.Input;
 /// <param name="upgrade">The upgrade command's driver: the popup's Upgrade and the upgrade screen's one-level Upgrade are allowed too
 /// (<see cref="UpgradeOnlyClicks"/>); swap and sell runs never have them.</param>
 public sealed partial class NavigatingDriver(LiveGame game, UnityUi ui, Plan? plan, string folder, WindowPolicy policy, Action<string> log,
-    IReadOnlySet<int>? equipSteps = null, bool sell = false, bool upgrade = false, bool vault = false, bool unequip = false, bool deposit = false) : IGameDriver, IStepPicker
+    IReadOnlySet<int>? equipSteps = null, bool sell = false, bool upgrade = false, bool vault = false, bool unequip = false, bool deposit = false) : IGameDriver, IStepPicker, IScreenVerifiedDriver
 {
+    /// <summary>Bot round 10: the steps whose Equip (and confirmation) the champion screen's gear slots showed done; the runner reads the account once per champion.</summary>
+    private readonly HashSet<int> _screenVerified = [];
+
+    public bool ScreenVerified(int step) => _screenVerified.Contains(step);
+
     /// <summary>The kinds this driver may click: <see cref="AllowedClicks"/>, plus the sell-mode clicks for the sell command.</summary>
     private bool IsAllowed(string kind) => AllowedClicks.Contains(kind) || sell && SellOnlyClicks.Contains(kind) || upgrade && UpgradeOnlyClicks.Contains(kind)
         || vault && VaultOnlyClicks.Contains(kind) || deposit && DepositOnlyClicks.Contains(kind);
@@ -187,6 +192,10 @@ public sealed partial class NavigatingDriver(LiveGame game, UnityUi ui, Plan? pl
             {
                 // The game takes the piece off its champion inside Equip's own confirmation ("SWAP ARTIFACT: ... removed from Apothecary and
                 // equipped on Reliquary Tender instead", 2026-11-09): nothing to click here, only the account checked.
+                // Bot round 10: the Equip step already saw the piece in the champion's slot on the screen (it is on the target, so it left the donor); the account read
+                // after the champion's last step covers the donor.
+                if (_screenVerified.Contains(a.Step))
+                    return DriverResult.Success($"#{a.ArtifactId} is on #{a.ChampionId} on the champion screen (the game took it off its old champion in Equip's confirmation); the account is read after this champion's last step");
                 var fresh = await game.Account.ReadAsync(ct);
                 var owner = fresh.Artifacts.FirstOrDefault(x => x.Id == a.ArtifactId)?.OwnerHeroId;
                 return owner == a.ChampionId
@@ -219,6 +228,7 @@ public sealed partial class NavigatingDriver(LiveGame game, UnityUi ui, Plan? pl
             throw new StopException($"Before Equip: memory shows champion #{s.ChampionScreen?.Champion} and artifact #{s.ChampionScreen?.InventoryArtifactId}; expected #{step.ToChampionId} and #{step.ArtifactId}.");
         var (equip, problem) = UiTargets.Resolve(targets, "popup-equip");
         if (equip is null) throw new StopException("The popup's Equip button: " + problem);
+        var beforeSlots = GearScreenCheck.Snapshot(s.ChampionScreen, [step.Slot]);
         if (!equip.Path.Contains("/SelectedItemWindow/", StringComparison.Ordinal))
             throw new StopException($"Refused: the Equip button is not on the selected piece's panel ({equip.Path}).");
         var (w, why) = GameWindow.Find();
@@ -236,7 +246,8 @@ public sealed partial class NavigatingDriver(LiveGame game, UnityUi ui, Plan? pl
         Clicks.Add((a.Step, $"popup: Equip #{step.ArtifactId}", r, true, png ?? "-"));
         log($"step {a.Step}: clicked Equip for #{step.ArtifactId} at ({x:0},{y:0}); Equip locked again");
 
-        // The click's effect, from the account itself.
+        // The click's effect: bot round 10: the champion screen's own slot (memory, no account read) when it can be read; else the account itself.
+        var changes = new Dictionary<string, int> { [step.Slot] = step.ArtifactId };
         var until = DateTime.Now + TimeSpan.FromSeconds(25);
         while (DateTime.Now < until)
         {
@@ -245,6 +256,18 @@ public sealed partial class NavigatingDriver(LiveGame game, UnityUi ui, Plan? pl
             if (after?.Top?.Name is UiState.SwapView or UiState.UndressView) return await ConfirmSwap(a, step, ct);
             if (after is not null && Screen.Covering(after) == UiState.EquipWarningView) return await DismissEquipWarning(a, step, after, ct);
             if (after is not null && Screen.Covering(after) is { } popup) throw new StopException($"After Equip: unexpected popup {popup}.");
+            if (beforeSlots is not null && after is not null)
+            {
+                var verdict = GearScreenCheck.Compare(after.ChampionScreen, step.ToChampionId, beforeSlots, changes);
+                if (verdict == SlotCheck.Match)
+                {
+                    _screenVerified.Add(a.Step);
+                    return DriverResult.Success($"Equip clicked; the champion screen shows #{step.ArtifactId} in {step.ToName}'s {UiTargets.DisplayName(step.Slot)} slot and the other slots as they were → {png}");
+                }
+                if (verdict == SlotCheck.Mismatch)
+                    throw new StopException($"After Equip the champion screen shows {SlotsText(after.ChampionScreen?.Slots)} on #{after.ChampionScreen?.Champion}; expected {SlotsText(Apply(beforeSlots, changes))} on #{step.ToChampionId}.");
+                if (verdict == SlotCheck.Pending) continue;
+            }
             var fresh = await game.Account.ReadAsync(ct);
             var owner = fresh.Artifacts.FirstOrDefault(x => x.Id == step.ArtifactId)?.OwnerHeroId;
             if (owner == step.ToChampionId) return DriverResult.Success($"Equip clicked; the account shows #{step.ArtifactId} on {step.ToName} (#{step.ToChampionId}) → {png}");
@@ -470,12 +493,27 @@ public sealed partial class NavigatingDriver(LiveGame game, UnityUi ui, Plan? pl
 
         var until = DateTime.Now + TimeSpan.FromSeconds(25);
         var firstLook = true;
+        var beforeSlots = GearScreenCheck.Snapshot(s.ChampionScreen, [step.Slot]);
+        var changes = new Dictionary<string, int> { [step.Slot] = step.ArtifactId };
         while (DateTime.Now < until)
         {
-            await Task.Delay(firstLook ? 150 : 700, ct); // bot round 9: was 1500 ms before every account read (which takes 2 s itself)
+            await Task.Delay(beforeSlots is not null || firstLook ? 150 : 700, ct); // bot round 9: was 1500 ms before every account read (which takes 2 s itself)
             firstLook = false;
             var (after, _) = game.ReadUi();
             if (after is not null && Screen.Covering(after) is { } popup) throw new StopException($"After Continue: unexpected popup {popup}.");
+            // Bot round 10: the champion screen's slot shows the new piece (the old one left with it: same slot); no account read per piece.
+            if (beforeSlots is not null && after is not null)
+            {
+                var verdict = GearScreenCheck.Compare(after.ChampionScreen, step.ToChampionId, beforeSlots, changes);
+                if (verdict == SlotCheck.Match)
+                {
+                    _screenVerified.Add(a.Step);
+                    return DriverResult.Success($"Equip and its swap confirmation done; the champion screen shows #{step.ArtifactId} in {step.ToName}'s {UiTargets.DisplayName(step.Slot)} slot (#{worn} came off) and the other slots as they were");
+                }
+                if (verdict == SlotCheck.Mismatch)
+                    throw new StopException($"After Continue the champion screen shows {SlotsText(after.ChampionScreen?.Slots)} on #{after.ChampionScreen?.Champion}; expected {SlotsText(Apply(beforeSlots, changes))} on #{step.ToChampionId}.");
+                if (verdict == SlotCheck.Pending) continue;
+            }
             var fresh = await game.Account.ReadAsync(ct);
             var owner = fresh.Artifacts.FirstOrDefault(x => x.Id == step.ArtifactId)?.OwnerHeroId;
             var wornOwner = fresh.Artifacts.FirstOrDefault(x => x.Id == worn)?.OwnerHeroId;
@@ -506,10 +544,25 @@ public sealed partial class NavigatingDriver(LiveGame game, UnityUi ui, Plan? pl
         log($"step {a.Step}: confirmed (#{step.ArtifactId} off #{step.FromChampionId}, on {step.ToName})");
         var until = DateTime.Now + TimeSpan.FromSeconds(25);
         var firstLook2 = true;
+        var beforeSlots = GearScreenCheck.Snapshot(s.ChampionScreen, [step.Slot]);
+        var changes = new Dictionary<string, int> { [step.Slot] = step.ArtifactId };
         while (DateTime.Now < until)
         {
-            await Task.Delay(firstLook2 ? 150 : 700, ct);
+            await Task.Delay(beforeSlots is not null || firstLook2 ? 150 : 700, ct);
             firstLook2 = false;
+            if (beforeSlots is not null && game.ReadUi().State is { } after2)
+            {
+                if (Screen.Covering(after2) is { } popup2) throw new StopException($"After Continue: unexpected popup {popup2}.");
+                var verdict = GearScreenCheck.Compare(after2.ChampionScreen, step.ToChampionId, beforeSlots, changes);
+                if (verdict == SlotCheck.Match)
+                {
+                    _screenVerified.Add(a.Step);
+                    return DriverResult.Success($"Equip and its confirmation done; the champion screen shows #{step.ArtifactId} in {step.ToName}'s {UiTargets.DisplayName(step.Slot)} slot and the other slots as they were");
+                }
+                if (verdict == SlotCheck.Mismatch)
+                    throw new StopException($"After Continue the champion screen shows {SlotsText(after2.ChampionScreen?.Slots)} on #{after2.ChampionScreen?.Champion}; expected {SlotsText(Apply(beforeSlots, changes))} on #{step.ToChampionId}.");
+                if (verdict == SlotCheck.Pending) continue;
+            }
             var fresh = await game.Account.ReadAsync(ct);
             if (fresh.Artifacts.FirstOrDefault(x => x.Id == step.ArtifactId)?.OwnerHeroId == step.ToChampionId)
                 return DriverResult.Success($"Equip and its confirmation done; the account shows #{step.ArtifactId} on {step.ToName} (#{step.ToChampionId})");

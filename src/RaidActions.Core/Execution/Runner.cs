@@ -33,6 +33,7 @@ public sealed class Runner(IGameDriver driver, IAccountSource account, IPacer pa
         var doneByRun = script.SkippedDone.ToList();
         // Steps the game refused (an equip warning): not done, their piece stays put, the checks expect that and the rest of their actions are left.
         var skippedSteps = new HashSet<int>();
+        var verifiedSteps = new HashSet<int>();
         log.Write(0, "Run", $"{script.Mode} run of \"{plan.Name}\" ({plan.PlanId}, sha256 {loaded.Sha256}) with the {driver.Name} driver", "info",
             script.SkippedDone.Count > 0 ? $"already done, skipped: {string.Join(", ", script.SkippedDone)}" : null);
 
@@ -120,9 +121,18 @@ public sealed class Runner(IGameDriver driver, IAccountSource account, IPacer pa
                         snapshot = GearSnapshot.Take(loaded, checkedRead, DateTimeOffset.Now).Save(folders.Snapshots, checkedRead);
                         detail = snapshot;
                         break;
+                    case ActionKind.VerifyStep when script.Mode == RunMode.Real && !skippedSteps.Contains(a.Step) && driver is IScreenVerifiedDriver sv && sv.ScreenVerified(a.Step)
+                        && script.Actions.Any(x => x.Kind == ActionKind.VerifyStep && x.ChampionId == a.ChampionId && x.Step != a.Step && !verifiedSteps.Contains(x.Step) && !skippedSteps.Contains(x.Step)):
+                        // Bot round 10: the champion screen showed the piece in its slot (checked by the driver); this champion has more steps, so the account is read once, after
+                        // its last step (the verification then covers every plan piece), not after each piece.
+                        verifiedSteps.Add(a.Step);
+                        if (!doneByRun.Contains(a.Step)) doneByRun.Add(a.Step);
+                        detail = $"verified on the champion screen (the account is read after this champion's last step)";
+                        break;
                     case ActionKind.VerifyStep:
                     case ActionKind.VerifyEnd:
                     {
+                        if (a.Kind == ActionKind.VerifyStep) verifiedSteps.Add(a.Step);
                         // Real run: the steps done before this run, those this run verified, and this one (the order may differ from the plan's).
                         var expectDone = a.Kind == ActionKind.VerifyEnd ? plan.Steps.Select(s => s.Number).ToHashSet()
                             : script.Mode == RunMode.Real ? doneByRun.Append(a.Step).ToHashSet() : a.DoneThrough!.ToHashSet();

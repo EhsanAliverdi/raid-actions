@@ -79,8 +79,9 @@ public sealed partial class LivePlayGame
             {
                 try
                 {
-                    var r = Forecast.Of(data, gd, ExtractorOutput, stageId, cands[i].Ids, new ForecastOptions(Runs: ForecastRuns, MaxSeconds: left, Gear: cands[i].Gear, Fallback: false));
+                    var r = Forecast.Of(data, gd, ExtractorOutput, stageId, cands[i].Ids, new ForecastOptions(Runs: ForecastRuns, MaxSeconds: left, Gear: cands[i].Gear, Fallback: false, DecisionThreshold: PlayThreshold(area ?? ""), UseCache: true));
                     if (r.Runs == 0) return null;
+                    log($"autoplay: team search for stage {stageId}: candidate {i + 1}: {r.WinRate * 100:0}% win ({RunsWords(r)}, {r.Seconds:0.0} s)");
                     _searchesRunning[stageId] = (_searchesRunning.TryGetValue(stageId, out var s1) ? s1.Start : DateTime.UtcNow, Math.Max(r.WinRate, _searchesRunning.TryGetValue(stageId, out var s2) && s2.Best is { } b2 ? b2 : 0));
                     return new EngineScore(r.WinRate, "new engine", r.Why, r.Seconds);
                 }

@@ -20,6 +20,12 @@ public sealed partial class LivePlayGame
 
     internal EngineKind EngineOf(string area, int floor = 0) { try { return EngineChoice.For(LoadBotOptions(), area, floor); } catch (Exception e) when (e is not OperationCanceledException) { return EngineKind.Old; } }
 
+    /// <summary>The rate a gate of the area needs to play (bot round 12: the forecast stops early once it is clearly above or below it): Cursed City 30%, the rest 50%.</summary>
+    public static double PlayThreshold(string area) => area == CursedCityActivity.AreaId ? CursedCityActivity.PushThreshold : area == FactionWarsActivity.AreaId ? FactionWarsActivity.PushThreshold : PushGate.Threshold;
+
+    /// <summary>How a forecast got its runs, for the log: "cached (50 runs)", "early stop after 23 runs", "50 runs".</summary>
+    public static string RunsWords(ForecastResult r) => r.Cached ? $"cached ({r.Runs} runs)" : r.EarlyStopped ? $"early stop after {r.Runs} runs" : $"{r.Runs} runs";
+
     /// <summary>The forecast of one team on a stage by the engine chosen for the area; the old simulator answers when the new one cannot (the score says which).</summary>
     internal EngineScore ForecastTeam(string area, int floor, SavedExport d, GameDataLookup g, int stageId, IReadOnlyList<int> team, PrepareResult? plan, int runs = ForecastRuns, double seconds = ForecastSeconds)
     {
@@ -30,9 +36,9 @@ public sealed partial class LivePlayGame
         {
             try
             {
-                var r = Forecast.Of(d, g, ExtractorOutput, stageId, team, new ForecastOptions(Runs: runs, MaxSeconds: seconds, Gear: plan, Fallback: true));
+                var r = Forecast.Of(d, g, ExtractorOutput, stageId, team, new ForecastOptions(Runs: runs, MaxSeconds: seconds, Gear: plan, Fallback: true, DecisionThreshold: PlayThreshold(area), UseCache: true));
                 score = new EngineScore(r.WinRate, r.Engine == "game-engine" ? "new engine" : "old engine", r.Why, r.Seconds);
-                detail = $", {r.Runs} runs{(r.Errors > 0 ? $", {r.Errors} stopped" : "")}";
+                detail = $", {RunsWords(r)}{(r.Errors > 0 ? $", {r.Errors} stopped" : "")}";
             }
             catch (Exception e) when (e is not OperationCanceledException) { log($"autoplay: new engine forecast failed for {area} {stageId} ({e.GetType().Name}: {e.Message}): the old simulator answers"); }
         }

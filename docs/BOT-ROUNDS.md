@@ -394,3 +394,24 @@ captures: Brier 0.060 against 0.087 overall, dungeons 0.031 against 0.077, Curse
 - Tests: `BotRound11Tests` (defaults and file, floor 40, words, ranking with fakes, the time split, the push gate and its fallback), `EnergyActivityTests` (the old engine by option).
 - Needs a live look: the seconds one forecast really takes on the bot's machine (raid-extractor measured 0.15-1.2 s per fight; the 20 s and 40 s boxes cap it), that a Doom Tower pick on floor 30 / 50 is
   the same team the old engine picked, and the first Cursed City and Faction Wars gate lines.
+
+## Bot round 12 (2026-11-25, branch bot-ui12; banner: raid-extractor branch banner12): Next account with held minutes, Forecast cache and early stop in the gates
+
+**1. Next account (Ehsan: "a button that says move to the next account; it holds the remaining time of the current account and does it after the next account").**
+- Banner (`KillSwitchWindow`, `BannerToday`): a blue "Next account" button in the same row (shortcut N while the banner is in front), shown while a rotation has a next account and the bot is not stopping or paused.
+  It writes `autoplay\next-account.request` in the current account's folder (once). The header adds the held turns: `BlackLord65: 38 min held, back after Smasher8465` (read from `output\accounts\held-turns.json`).
+- Bot: `IAutoplayHost.NextAccountAsked()` (the file exists; `LiveAutoplayHost`). `AutoplayEngine` checks it at the top of each loop and in `ChainBreak` (so a chain of runs ends too), only when `CanRotate()`; it never cuts a
+  battle (both places are between actions) and returns `rotation: moved to the next account from the banner`. A new bot drops a stale request (`ClearNextAccount`).
+- Rotation rule (`HeldTurns`, `AutoplayCommand.PickNext`, file `held-turns.json`, raid-actions-owned): a cut turn (the button, "the account is open on another device", and the game-reloaded case through the same text) switches to the pool's normal next account
+  and records `{account, minutes left, after = that account}` (less than 3 minutes left: nothing held). When a turn ends on its own, the bot first goes to an account whose hold waits for the one that just played; that account's new turn lasts exactly the
+  held minutes (`LiveAutoplayHost.ApplyHeld` writes turn.json with ExtraMinutes; the hold is marked Returning). When a returning turn ends, the normal order goes on from the account it came back after (so 1, 2, 1(held), 3 ...). A held account that was paused or
+  disabled meanwhile is dropped. A second skip while holds exist queues them (each returns after the account it was skipped for). The pool's own choice (order or by urgency) is used as before.
+- Tests: `BotRound12Tests` (rotation with fakes: return after the next account and order afterwards, little time held nothing, paused account dropped, chained skips, file round trip, remaining minutes, the engine on the request with and without another account, another device through `PickNext`);
+  desktop `BannerTodayTests.Next_account_button_rules_header_and_held_turns_file`.
+
+**2. Forecast cache and early stop (raid-extractor round 43).** `ForecastTeam` (Cursed City 30%, Faction Wars 50%, Doom Tower, dungeons, campaign alternatives 50%: `PlayThreshold(area)`), the team-ranking path in `SearchTeamCore` and the push gate's second
+forecast pass `DecisionThreshold` = the gate's play threshold and `UseCache = true`. Log words: `forecast ... (new engine, cached (50 runs), 0 s)`, `... early stop after 23 runs ...`; the ranking logs one line per candidate.
+Note: with an early stop a rate is a bound-side estimate (clearly above or below the threshold), so candidates all clearly above the threshold are ranked on fewer runs; the choice among them is less sharp. Tests: `Forecast_words_and_thresholds`.
+
+**Deploy.** Build raid-actions bot-ui12 (accept the core lock if raid-extractor main moved: `-p:AcceptCoreChanges=true`, commit the lock) and raid-extractor banner12 (publish the app; the bot and banner share held-turns.json and next-account.request).
+**Needs a live look:** the button row on a real screen (five buttons), a press mid-battle (the battle finishes first), the held minutes on the next account's turn and the return (log "comes back for its held N min"), another-device case, and the first "cached" / "early stop" lines.

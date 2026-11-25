@@ -21,6 +21,9 @@ public interface IAutoplayHost
     /// <summary>The banner's "Resume now" was asked while the bot waits for the person's input to go quiet: true once (the request is consumed).</summary>
     bool TakeResumeNow() => false;
 
+    /// <summary>The banner's "Next account" was asked (next-account.request, bot round 12): the turn ends after the current action. Not consumed here: the command removes it when it switches.</summary>
+    bool NextAccountAsked() => false;
+
     /// <summary>The pause begins: the host lets go of any held input.</summary>
     void PauseBegan() { }
 
@@ -196,6 +199,8 @@ public sealed class AutoplayEngine(IReadOnlyList<IActivity> activities, IPlayGam
                 }
                 var now = host.UtcNow;
                 var p = settings.Pacing;
+                // The banner's "Next account" (round 12): the turn ends here, between two actions (never inside a battle); the command holds the minutes left.
+                if (!once && host.NextAccountAsked() && host.CanRotate()) return Stop("rotation: " + HeldTurns.Reason);
 
                 if (p.NextActive(now.ToLocalTime()) is { } wake)
                 {
@@ -816,6 +821,7 @@ public sealed class AutoplayEngine(IReadOnlyList<IActivity> activities, IPlayGam
         // Stop asked (2026-11-14 07:41: a Dragon's Lair chain started run after run while the app asked it to stop).
         if (host.StopRequested()) return "stop asked";
         if (host.PausedSince() is not null) return "paused";
+        if (!once && host.NextAccountAsked() && host.CanRotate()) return "rotation: " + HeldTurns.Reason;
         if (!once && host.RotateDue(null) is { } rotate) return "rotation: " + rotate;
         // A crypt is finished before anything else (Ehsan 2026-11-23: "when you gear up champions and do the battle you must finish that faction and then move to
         // something else"; 23 Nov: Barbarians, 17 keys, back after 5 battles for the Classic Arena): only a stop, a pause or the rotation ends its chain (the crypt's

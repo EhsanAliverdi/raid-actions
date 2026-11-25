@@ -182,8 +182,9 @@ public class EnergyActivityTests
         await engine.RunAsync(once: true, Limit());
         var quest = host.Events.FirstOrDefault(e => e.Kind == "battle" && e.Text.Contains("[row quest-dungeon-any]"));
         Assert.True(quest is not null, string.Join(" / ", host.Events.Select(e => $"{e.Kind}: {e.Text}")));
-        // The cheapest beaten stage, a replay (a quest that counts clears plays Super Raid too since 2026-11-23).
-        Assert.Matches(@"stage 1( \(Super Raid\))?:", quest!.Text);
+        // The highest stage the account reliably wins, a replay (bot round 9: "why did the bot do Dragon Normal 1 while it can do 12?"; a quest that counts
+        // clears plays Super Raid too since 2026-11-23). Never the push row's next, unbeaten stage (25 is the highest beaten here).
+        Assert.Matches(@"stage 25( \(Super Raid\))?", quest!.Text);
     }
 
     private static async Task<IReadOnlyList<AutoplayEvent>> GearQuest(string? setting, params EnergyTarget[] rows)

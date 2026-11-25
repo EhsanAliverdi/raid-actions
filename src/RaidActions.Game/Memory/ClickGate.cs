@@ -10,10 +10,10 @@ namespace RaidActions.Game.Memory;
 public static class ClickGate
 {
     /// <summary>The longest a tap waits for the counter to drop (a loading screen can hold it much longer: then the tap goes anyway, as before).</summary>
-    public const int MaxBlockedPolls = 40;
+    public const int MaxBlockedPolls = 60;
 
     /// <summary>The pause between two looks at the counter, in milliseconds.</summary>
-    public const int PollMs = 150;
+    public const int PollMs = 100;
 
     /// <summary>Opening taps: a second one on the same, unchanged screen opens the same thing, never a second action.</summary>
     public static readonly IReadOnlySet<string> OpeningKinds = new HashSet<string>(StringComparer.Ordinal)

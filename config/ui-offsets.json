@@ -899,6 +899,13 @@
           "field": "_enemyUserName",
           "source": "field",
           "status": "direct"
+        },
+        "_dialogState": {
+          "offset": "0x88",
+          "type": "IntProperty",
+          "field": "_dialogState",
+          "source": "field",
+          "status": "direct"
         }
       }
     },
@@ -1417,6 +1424,74 @@
           "offset": "0x70",
           "type": "IntProperty",
           "field": "_activeTabIndex",
+          "source": "field",
+          "status": "direct"
+        }
+      }
+    },
+    "Client.ViewModel.Contextes.Quests.QuestTabContext": {
+      "kind": "class",
+      "offsetsRelativeTo": "object",
+      "fields": {
+        "_isCompleted": {
+          "offset": "0x80",
+          "type": "BoolProperty",
+          "field": "_isCompleted",
+          "source": "field",
+          "status": "direct"
+        },
+        "_rewardClaimed": {
+          "offset": "0x88",
+          "type": "BoolProperty",
+          "field": "_rewardClaimed",
+          "source": "field",
+          "status": "direct"
+        },
+        "_questGroupId": {
+          "offset": "0x90",
+          "type": "IntProperty",
+          "field": "_questGroupId",
+          "source": "field",
+          "status": "direct"
+        }
+      }
+    },
+    "Client.ViewModel.Contextes.ChallengesDialog.ChallengeContext": {
+      "kind": "class",
+      "offsetsRelativeTo": "object",
+      "fields": {
+        "_challengeCompleted": {
+          "offset": "0x70",
+          "type": "BoolProperty",
+          "field": "_challengeCompleted",
+          "source": "field",
+          "status": "direct"
+        },
+        "_partCompleted": {
+          "offset": "0x80",
+          "type": "BoolProperty",
+          "field": "_partCompleted",
+          "source": "field",
+          "status": "direct"
+        },
+        "_prizeClaimed": {
+          "offset": "0x78",
+          "type": "BoolProperty",
+          "field": "_prizeClaimed",
+          "source": "field",
+          "status": "direct"
+        },
+        "_partIndex": {
+          "offset": "0x98",
+          "type": "IntProperty",
+          "field": "_partIndex",
+          "source": "field",
+          "status": "direct"
+        },
+        "_totalParts": {
+          "offset": "0xA0",
+          "type": "IntProperty",
+          "field": "_totalParts",
           "source": "field",
           "status": "direct"
         }

@@ -25,7 +25,9 @@ public sealed record OpponentHero(int Slot, int TypeId, int Level, int Grade, in
 public sealed record ArenaBoardRead(List<ArenaRow> Rows, bool? FreeRefreshAvailable, string? FreeRefreshText, bool? Loading, int? Tab);
 
 /// <param name="ResultType">BattleResultType: 1 victory, 2 defeat, 3 draw.</param>
-public sealed record ArenaResultRead(int? ResultType, int? EnemyPower, string? EnemyName);
+/// <param name="DialogState">The Classic Arena result's page (BattleFinishArenaDialogContext._dialogState, bot round 9): 0 the Reward and League page, 1 the Stats page;
+/// the tap on the first turns it into the second (OnContinueClick), only a tap on the second closes the dialog (CloseImpl). Null: not read.</param>
+public sealed record ArenaResultRead(int? ResultType, int? EnemyPower, string? EnemyName, int? DialogState = null);
 
 /// <summary>A resource counter on a HUD (UserResourceContext): its resource, the text it shows and its "next one in" text.</summary>
 public sealed record HudResource(string? Resource, string? Value, string? Timer);
@@ -241,6 +243,12 @@ public static partial class PlayTargets
     private const string CvcButton = "Client.ViewModel.Contextes.CvcTournament.CvcTournamentButtonContext";
     private const string QuestClaimAll = "Client.ViewModel.Contextes.Quests.QuestClaimAllButtonContext";
     private const string QuestsDialog = "Client.ViewModel.Contextes.Quests.QuestsDialogContext";
+    // The tab's own reward (bot round 9, 2026-11-25; Ehsan: "when you finish and claim all daily, weekly, monthly quests, for each there is a reward at the top that
+    // needs to be claimed; same as Challenges"). QuestTabContext: _isCompleted (every quest of the group done), _rewardClaimed, OnClaimClick (ClaimPeriodicQuestRewardCmd,
+    // only when QuestExtensions.CanClaimReward); ChallengeContext: _challengeCompleted / _partCompleted, _prizeClaimed, ClaimPrize (-> Claim, ClaimQuestRewardCmd).
+    private const string QuestTab = "Client.ViewModel.Contextes.Quests.QuestTabContext";
+    private const string ChallengeCtx = "Client.ViewModel.Contextes.ChallengesDialog.ChallengeContext";
+    private const string ChallengeQuestCtx = "Client.ViewModel.Contextes.ChallengesDialog.ChallengeQuestContext";
     // Tag Team Arena (plan/tag-arena.md; from the dump 2026-10-31).
     private const string TagOpponent = "Client.ViewModel.Contextes.Arena3x3Dialog.Tabs.Battle.Arena3x3BattleOpponentItemContext";
     private const string TagTab = "Client.ViewModel.Contextes.Arena3x3Dialog.Tabs.Battle.Arena3x3BattleTabContext";
@@ -318,9 +326,29 @@ public static partial class PlayTargets
         "mode-clan", "clan-quickjoin", "clan-demonlord", "clan-hydra", "clan-chimera", "clan-difficulty", "clan-battle", "clan-collect", "clan-continue", "clan-chests", "clan-score", "clan-chest", "live-open", "live-find", "live-register", "live-reward", "resource-add", "refill-use", "live-state", "live-phase", "live-slot", "live-confirm",
         "mode-dt", "dt-stage", "dt-final-boss", "live-badge", "pass-card", "menu-open", "menu-item", "reward-claim", "reward-tab", "event-card", "event-claimall", "event-close", "challenge-confirm", "wizard-next", "wizard-arrow", "mastery-tab", "mastery-open", "mastery-node", "mastery-learn", "mastery-getmax", "mastery-buy", "mastery-unlock", "village-academy", "pit-slot", "pit-hero", "pit-confirm", "dt-difficulty", "dt-difficulty-item", "battle-pause", "battle-giveup", "battle-giveup-yes", "village-market", "village-gems", "village-shop", "shop-free", "shop-gift", "shop-claim", "shop-section", "shop-subtab", "village-pass", "village-challenges", "village-clan", "clan-tab", "clan-checkin", "pass-tab", "challenge-tab", "pass-claim", "market-item", "market-get", "tavern-level-tab", "tavern-hero", "tavern-deselect", "tavern-levelup",
         "village-referral", "referral-getlink", "village-cvc", "cvc-tab", "cvc-claim", "cvc-reward", "cvc-status", "loyalty-claim",
-        "village-gifts", "gifts-status", "battle-info", "gift-prize", "village-quests", "quest-tab", "quest-claim-all", "quest-claim", "village-missions", "mission-item",
+        "village-gifts", "gifts-status", "battle-info", "gift-prize", "village-quests", "quest-tab", "quest-claim-all", "quest-claim", "quest-tab-reward", "challenge-prize", "village-missions", "mission-item",
         "arena-tag", "tag-opponent", "tag-refresh", "arena-defence-slot", "defence-save", "noaura-confirm", "tag-tab", "pit-levelup", "brew-open", "brew-grade", "brew-item", "brew-hero", "brew-upgrade", "brew-close", "ascend-tab", "ascend-max", "ascend-go", "bg-result", "bg-running", "autoclimb-checkbox",
     };
+
+    /// <summary>The reward's state in a target's note: "ready" only when the group is done and the reward not yet claimed; unknown flags are "unknown", never ready.</summary>
+    public static string TabRewardNote(bool? done, bool? claimed) =>
+        claimed == true ? "claimed" : done == true && claimed == false ? "ready" : done == false ? "not ready" : "unknown";
+
+    /// <summary>
+    /// The one clickable element of a quests tab / challenge outside its quest rows that is the group's reward: bound to its claim command or named like a
+    /// claim, reward, prize or chest, and not a Claim all, an info, close or tab button. Null when none or when several different ones claim it.
+    /// </summary>
+    public static UiNode? TabRewardButtons(IReadOnlyList<UiNode> clickable)
+    {
+        var hits = clickable.Where(x => !TabRewardAvoid().IsMatch(x.Name) && (TabRewardName().IsMatch(x.Name) || x.BindingPath is { } b && TabRewardBinding().IsMatch(b))).ToList();
+        if (hits.Count <= 1) return hits.FirstOrDefault();
+        var bound = hits.Where(x => x.BindingPath is { } b && TabRewardBinding().IsMatch(b)).ToList();
+        return bound.Count == 1 ? bound[0] : null;
+    }
+
+    [GeneratedRegex(@"Claim|Reward|Prize|Chest|Collect|Gift", RegexOptions.IgnoreCase)] private static partial Regex TabRewardName();
+    [GeneratedRegex(@"^(OnClaimClick|ClaimPrize|Claim)$|ClaimClick|ClaimPrize", RegexOptions.IgnoreCase)] private static partial Regex TabRewardBinding();
+    [GeneratedRegex(@"ClaimAll|CollectAll|Info|Close|Back|Tab|Help|Faq|Go|Buy|Skip", RegexOptions.IgnoreCase)] private static partial Regex TabRewardAvoid();
 
     /// <summary>The Doom Tower's team screen (game 11.95).</summary>
     public const string DoomTowerTeamView = "DoomTowerHeroesSelectionDialog";
@@ -735,6 +763,34 @@ public static partial class PlayTargets
                     // A quest tab's Claim all (available only when a quest's reward waits).
                     var available = Try(() => BoolValue(g, g.Ref(c.Address, QuestClaimAll, "_available")), null, notes, "QuestClaimAllButtonContext._available");
                     targets.Add(Make("quest-claim-all", "quests: Claim all", n, Own(i), available == true ? "available" : "not available"));
+                    break;
+                }
+                case QuestTab or ChallengeCtx:
+                {
+                    // The group's own reward button (the top bar's chest of a quests tab, a challenge's prize): ready by the context's flags, the element found by its
+                    // name or binding among the clickable ones that are not part of a quest row (the rows have their own Claim). The name is a guess from the
+                    // view model's commands (OnClaimClick, ClaimPrize); when nothing matches the dry run and the quest pass dump the screen.
+                    var isQuest = c.Class == QuestTab;
+                    bool? done, claimedAlready;
+                    if (isQuest)
+                    {
+                        done = Try(() => BoolValue(g, g.Ref(c.Address, QuestTab, "_isCompleted")), null, notes, "QuestTabContext._isCompleted");
+                        claimedAlready = Try(() => BoolValue(g, g.Ref(c.Address, QuestTab, "_rewardClaimed")), null, notes, "QuestTabContext._rewardClaimed");
+                    }
+                    else
+                    {
+                        var all = Try(() => BoolValue(g, g.Ref(c.Address, ChallengeCtx, "_challengeCompleted")), null, notes, "ChallengeContext._challengeCompleted");
+                        var part = Try(() => BoolValue(g, g.Ref(c.Address, ChallengeCtx, "_partCompleted")), null, notes, "ChallengeContext._partCompleted");
+                        done = all == true || part == true ? true : all is null && part is null ? null : false;
+                        claimedAlready = Try(() => BoolValue(g, g.Ref(c.Address, ChallengeCtx, "_prizeClaimed")), null, notes, "ChallengeContext._prizeClaimed");
+                    }
+                    var rowIndexes = new HashSet<int>();
+                    foreach (var row in Below(i).Where(x => x.Context?.Class is PeriodicQuest or AdvancedQuest or QuestClaimAll or ChallengeQuestCtx))
+                        foreach (var inner in SelfAndBelow(row.Index)) rowIndexes.Add(inner.Index);
+                    var found = TabRewardButtons(SelfAndBelow(i).Where(x => !rowIndexes.Contains(x.Index) && x.Interactable is not null && x.ActiveInHierarchy && x.Screen is not null).ToList());
+                    if (found is { } b)
+                        targets.Add(Make(isQuest ? "quest-tab-reward" : "challenge-prize", isQuest ? "quests: the tab's reward" : "challenges: the prize", n, b,
+                            TabRewardNote(done, claimedAlready)));
                     break;
                 }
                 case QuestsDialog:
@@ -1154,7 +1210,8 @@ public static partial class PlayTargets
                     result = new ArenaResultRead(
                         Try(() => IntValue(g, g.Ref(c.Address, ArenaResult, "_battleResultType")), null, notes, "BattleFinishArenaDialogContext._battleResultType"),
                         Try(() => IntValue(g, g.Ref(c.Address, ArenaResult, "_enemyCombatPower")), null, notes, "BattleFinishArenaDialogContext._enemyCombatPower"),
-                        Try(() => StringValue(g, g.Ref(c.Address, ArenaResult, "_enemyUserName")), null, notes, "BattleFinishArenaDialogContext._enemyUserName"));
+                        Try(() => StringValue(g, g.Ref(c.Address, ArenaResult, "_enemyUserName")), null, notes, "BattleFinishArenaDialogContext._enemyUserName"),
+                        Try(() => IntValue(g, g.Ref(c.Address, ArenaResult, "_dialogState")), null, notes, "BattleFinishArenaDialogContext._dialogState"));
                     break;
                 case LiveResult:
                     result = new ArenaResultRead(

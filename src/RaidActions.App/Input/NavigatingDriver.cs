@@ -240,7 +240,7 @@ public sealed partial class NavigatingDriver(LiveGame game, UnityUi ui, Plan? pl
         var until = DateTime.Now + TimeSpan.FromSeconds(25);
         while (DateTime.Now < until)
         {
-            await Task.Delay(400, ct);
+            await Task.Delay(150, ct);
             var (after, _) = game.ReadUi();
             if (after?.Top?.Name is UiState.SwapView or UiState.UndressView) return await ConfirmSwap(a, step, ct);
             if (after is not null && Screen.Covering(after) == UiState.EquipWarningView) return await DismissEquipWarning(a, step, after, ct);
@@ -469,9 +469,11 @@ public sealed partial class NavigatingDriver(LiveGame game, UnityUi ui, Plan? pl
         log($"step {a.Step}: confirmed the swap (#{worn} off, #{step.ArtifactId} on {step.ToName})");
 
         var until = DateTime.Now + TimeSpan.FromSeconds(25);
+        var firstLook = true;
         while (DateTime.Now < until)
         {
-            await Task.Delay(1500, ct);
+            await Task.Delay(firstLook ? 150 : 700, ct); // bot round 9: was 1500 ms before every account read (which takes 2 s itself)
+            firstLook = false;
             var (after, _) = game.ReadUi();
             if (after is not null && Screen.Covering(after) is { } popup) throw new StopException($"After Continue: unexpected popup {popup}.");
             var fresh = await game.Account.ReadAsync(ct);
@@ -503,9 +505,11 @@ public sealed partial class NavigatingDriver(LiveGame game, UnityUi ui, Plan? pl
             before: s2 => s2.ChampionScreen?.Champion == step.ToChampionId && s2.ChampionScreen.InventoryArtifactId == step.ArtifactId ? null : "the selection changed before Continue");
         log($"step {a.Step}: confirmed (#{step.ArtifactId} off #{step.FromChampionId}, on {step.ToName})");
         var until = DateTime.Now + TimeSpan.FromSeconds(25);
+        var firstLook2 = true;
         while (DateTime.Now < until)
         {
-            await Task.Delay(1500, ct);
+            await Task.Delay(firstLook2 ? 150 : 700, ct);
+            firstLook2 = false;
             var fresh = await game.Account.ReadAsync(ct);
             if (fresh.Artifacts.FirstOrDefault(x => x.Id == step.ArtifactId)?.OwnerHeroId == step.ToChampionId)
                 return DriverResult.Success($"Equip and its confirmation done; the account shows #{step.ArtifactId} on {step.ToName} (#{step.ToChampionId})");
@@ -633,7 +637,7 @@ public sealed partial class NavigatingDriver(LiveGame game, UnityUi ui, Plan? pl
         // after the slot opened (2026-11-09: a copy left from the step before said "listed", then the list refreshed without it).
         if (a.FromChampionId is null)
         {
-            await Task.Delay(500, ct); // the list settles after the slot opened
+            await Ready(ct, floorMs: 250); // the list settles after the slot opened (bot round 9: the UI block down and the screen still, not a fixed 500 ms)
             var (_, first) = await Read(ct);
             if (first.Any(x => x.Kind == "inventory-item" && x.Id == a.ArtifactId && x.Active && x.NotClickable is null or "not fully visible (outside its scroll viewport)"))
             {
@@ -652,11 +656,11 @@ public sealed partial class NavigatingDriver(LiveGame game, UnityUi ui, Plan? pl
         {
             try { await Click(a, "picker-filter", null, null, (_, t) => Open(t), "the filter panel opens", ct); }
             catch (StopException) when (attempt == 1) { log($"step {a.Step}: the filter panel did not open: Filter clicked again"); }
-            await Task.Delay(500, ct);
+            await Ready(ct, floorMs: 150);
             (_, targets) = await Read(ct);
             if (attempt >= 2 && !Open(targets)) throw new StopException("The picker's filter panel did not open after two clicks.");
         }
-        await Task.Delay(900, ct); // the panel slides in: a click before it settles is lost
+        await Ready(ct, floorMs: 450); // the panel slides in: a click before it settles is lost (the floor is the slide; was 900 ms fixed)
         (_, targets) = await Read(ct);
         // Storage (pieces nobody wears) and Equipped (pieces a champion wears) both ticked: every piece is listed (Ehsan 2026-11-09).
         foreach (var (kind, label) in new[] { ("picker-filter-free", "Storage"), ("picker-filter-equipped", "Equipped") })
@@ -668,7 +672,7 @@ public sealed partial class NavigatingDriver(LiveGame game, UnityUi ui, Plan? pl
             if (box.Note != "on")
             {
                 await Click(a, kind, null, null, (_, t) => t.Any(x => x.Kind == kind && x.Note == "on"), $"{label} is ticked", ct);
-                await Task.Delay(400, ct);
+                await Ready(ct, floorMs: 120);
                 (_, targets) = await Read(ct);
             }
         }
@@ -690,7 +694,7 @@ public sealed partial class NavigatingDriver(LiveGame game, UnityUi ui, Plan? pl
         log($"step {a.Step}: picker filter: {string.Join(", ", targets.Where(x => x.Kind.StartsWith("picker-filter-", StringComparison.Ordinal)).Select(x => $"{x.Name} {x.Note}"))}");
         // The panel stays open: closing it turns Equipped off again (2026-11-09: the worn boots #1026 were listed with the panel open and gone
         // once it closed). It sits left of the list, which stays visible and scrollable beside it.
-        await Task.Delay(500, ct);
+        await Ready(ct, floorMs: 200);
         _filteredFor = a.Slot;
     }
 
@@ -770,10 +774,23 @@ public sealed partial class NavigatingDriver(LiveGame game, UnityUi ui, Plan? pl
         {
             await Task.Delay(200, ct);
             var s2 = await ReadState(ct);
-            if (s2.Top?.Name != s.Top?.Name || s2.ChampionScreenOpen != s.ChampionScreenOpen) since = DateTime.Now;
+            if (s2.Top?.Name != s.Top?.Name || s2.ChampionScreenOpen != s.ChampionScreenOpen || s2.UiBlocked) since = DateTime.Now; // a loading layer up (BlockUi) is not a screen at rest
             s = s2;
             if (DateTime.Now - since >= TimeSpan.FromMilliseconds(HomeTiming.StableMs(AtVillage(s), afterOwnClose))) break;
         }
+        return s;
+    }
+
+    /// <summary>
+    /// Bot round 9: the screen is ready for the next tap: the game's UI block counter at 0 (the transparent loading layer is gone) and the screen the same on
+    /// two reads <see cref="Readiness.GapMs"/> apart, but not before <paramref name="floorMs"/> (only where the game moves its targets, a panel sliding in).
+    /// At most <paramref name="maxMs"/>, then the caller goes on as it did (a long loading screen is waited for by the click's own gate).
+    /// </summary>
+    private async Task<UiState> Ready(CancellationToken ct, int floorMs = 0, int maxMs = 6000)
+    {
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        var (s, ok, looks) = await Readiness.WaitAsync(() => ReadState(ct), ms => Task.Delay(ms, ct), () => clock.ElapsedMilliseconds, floorMs, maxMs);
+        if (!ok) log($"the screen was not at rest after {clock.ElapsedMilliseconds} ms ({looks} looks); going on");
         return s;
     }
 

@@ -801,6 +801,8 @@ public sealed partial class LivePlayGame : IChoresGame
                 if (box is not null) await Back(box, ct);
                 await Pause(800, ct);
             }
+            // The challenge's own prize at the top of the tab (bot round 9; Ehsan 2026-11-25: "same as Challenges"): lit when the challenge's quests are all done.
+            if (view == "ChallengesDialog") claimed += await ClaimGroupReward("challenge-prize", $"the prize of challenge tab {(path.Length > 0 ? path[(path.LastIndexOf('/') + 1)..] : "")}", [], dryRun, ct);
         }
         return claimed;
     }

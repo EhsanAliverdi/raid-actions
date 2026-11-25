@@ -169,11 +169,7 @@
                                                          "_isChimeraBattle"
                                                      ],
                   "Client.ViewModel.Contextes.BattleFinishDialog.BattleFinishLiveArenaDialogContext":  [ "_battleResultType", "_enemyUserName" ],
-                  "Client.ViewModel.Contextes.BattleFinishDialog.BattleFinishArenaDialogContext":  [
-                                                                                                       "_battleResultType",
-                                                                                                       "_enemyCombatPower",
-                                                                                                       "_enemyUserName"
-                                                                                                   ],
+                  "Client.ViewModel.Contextes.BattleFinishDialog.BattleFinishArenaDialogContext":  [ "_battleResultType", "_enemyCombatPower", "_enemyUserName", "_dialogState" ],
                   "Client.ViewModel.Contextes.Generic.UserResources.UserResourceContext":  [
                                                                                                "_resource",
                                                                                                "_value",
@@ -244,6 +240,8 @@
                   "Client.ViewModel.Contextes.VillageHUDContext":  [ "_hourlyGiftsButtonContext" ],
                   "Client.ViewModel.Contextes.Quests.QuestClaimAllButtonContext":  [ "_available" ],
                   "Client.ViewModel.Contextes.Quests.QuestsDialogContext":  [ "_activeTabIndex" ],
+                  "Client.ViewModel.Contextes.Quests.QuestTabContext":  [ "_isCompleted", "_rewardClaimed", "_questGroupId" ],
+                  "Client.ViewModel.Contextes.ChallengesDialog.ChallengeContext":  [ "_challengeCompleted", "_partCompleted", "_prizeClaimed", "_partIndex", "_totalParts" ],
                   "Client.ViewModel.Contextes.Arena3x3Dialog.Tabs.Battle.Arena3x3BattleOpponentItemContext":  [ "_arenaOpponent", "_teamPower", "_opponentStatusId", "_onQuarantine" ],
                   "Client.ViewModel.Contextes.Arena3x3Dialog.Tabs.Battle.Arena3x3BattleTabContext":  [ "_freeRefreshAvailable", "_freeRefreshTimeLeft" ],
                   "Client.ViewModel.Contextes.Masteries.BuyMasteriesOverlayContext":  [ "_gemsPrice" ],

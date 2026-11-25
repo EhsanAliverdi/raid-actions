@@ -69,6 +69,54 @@ public sealed partial class LivePlayGame : IFreeRewardsGame
         return on;
     }
 
+    /// <summary>
+    /// A group's top reward (bot round 9): a quests tab's chest (<c>quest-tab-reward</c>) or a challenge's prize (<c>challenge-prize</c>), taken once when the game's own
+    /// flags say it is ready (every quest done, reward not yet claimed); the reward box that follows is closed. Returns how many were claimed (0 or 1). When every
+    /// quest of the screen is done and no reward element is found, the screen is dumped once so the names can be looked at.
+    /// </summary>
+    private async Task<int> ClaimGroupReward(string kind, string what, IReadOnlyList<QuestRead> quests, bool dryRun, CancellationToken ct)
+    {
+        var (s, now, _) = await Read(ct);
+        var reward = now.FirstOrDefault(t => t.Kind == kind && t.Note == "ready" && t.NotClickable is null);
+        if (reward is null)
+        {
+            var seen = now.Where(t => t.Kind == kind).Select(t => $"{t.Note}{(t.NotClickable is { } why ? $" ({why})" : "")}").ToList();
+            if (seen.Count == 0 && quests.Count > 0 && quests.All(q => q.Completed) && !_rewardDumped.Contains(kind))
+            {
+                _rewardDumped.Add(kind);
+                log($"autoplay: {what}: every quest is done but no reward element was found. Screen dump: {DumpScreen(what)}");
+            }
+            else if (seen.Count > 0 && seen.All(x => x.StartsWith("unknown", StringComparison.Ordinal))) log($"autoplay: {what}: the game's flags could not be read; nothing pressed");
+            return 0;
+        }
+        if (dryRun)
+        {
+            if (reward.Rect is { } r) Shot($"autoplay: WOULD CLICK {what} (dry run: NOT pressed)", r, always: true);
+            return 0;
+        }
+        var top = Top(s);
+        try { await Click(kind, t => t.Path == reward.Path, (s3, scan) => Top(s3) != top || !scan().Targets.Any(t => t.Kind == kind && t.Note == "ready"), $"{what} claimed", ct, within: TimeSpan.FromSeconds(6)); }
+        catch (PlayStopException e) when (e.Message.StartsWith("After clicking", StringComparison.Ordinal)) { }
+        log($"autoplay: claimed {what}");
+        for (var i = 0; i < 3; i++)
+        {
+            var s4 = await ReadyAsync(ct, floorMs: 400);
+            if (Top(s4) is not { } t4 || t4 == top) break;
+            await Back(t4, ct);
+        }
+        return 1;
+    }
+
+    private readonly HashSet<string> _rewardDumped = [];
+
+    /// <summary>The screen ready for the next tap (the UI block counter at 0, two reads alike); at most <paramref name="maxMs"/>.</summary>
+    private async Task<UiState> ReadyAsync(CancellationToken ct, int floorMs = 0, int maxMs = 6000)
+    {
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        var (s, _, _) = await Readiness.WaitAsync(() => ReadState(ct), ms => Task.Delay(ms, ct), () => clock.ElapsedMilliseconds, floorMs, maxMs);
+        return s;
+    }
+
     public async Task<QuestPass> QuestPassAsync(bool claim, bool dryRun, CancellationToken ct, bool claimMissions = true)
     {
         var read = new Dictionary<(string, int, string), QuestRead>();
@@ -106,10 +154,11 @@ public sealed partial class LivePlayGame : IFreeRewardsGame
             var seen = after.Where(t => t.Kind == "quest-claim-all").Select(t => $"{t.Note}{(t.NotClickable is { } why ? $" ({why})" : "")}").ToList();
             if (claimAll is null && (claimable > 0 || (play.Quests ?? []).Any(q => q.Completed)))
                 log($"autoplay: quest tab {k}: {claimable} claimable, {(play.Quests ?? []).Count(q => q.Completed)} completed, Claim all: {(seen.Count == 0 ? "not found" : string.Join(", ", seen))}. Screen dump: {DumpScreen($"quest tab {k}")}");
-            if (claimAll is null) continue;
+            if (claimAll is null) { claimed += await ClaimGroupReward("quest-tab-reward", $"quest tab {k}'s reward", play.Quests ?? [], dryRun, ct); continue; }
             if (dryRun)
             {
                 if (claimAll.Rect is { } r) Shot($"autoplay: WOULD CLICK Claim all on quest tab {k} (dry run: NOT pressed)", r, always: true);
+                claimed += await ClaimGroupReward("quest-tab-reward", $"quest tab {k}'s reward", play.Quests ?? [], dryRun, ct);
                 continue;
             }
             var top = Top(s2);
@@ -127,6 +176,8 @@ public sealed partial class LivePlayGame : IFreeRewardsGame
                 if (Top(s4) is not { } t4 || t4 == top) break;
                 await Back(t4, ct);
             }
+            // Then the tab's own reward at the top (the chest of the daily / weekly / monthly quests): lit once every quest is done and claimed.
+            claimed += await ClaimGroupReward("quest-tab-reward", $"quest tab {k}'s reward", (await Read(ct)).Play.Quests ?? [], dryRun, ct);
         }
         await HomeAsync(Action("from the quests"), ct);
         // The village's Missions: read, and each completed one collected (a click on it) when claiming.

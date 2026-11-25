@@ -61,7 +61,9 @@ public sealed partial class NavigatingDriver
             }
             _once = "manage-remove";
             await Click(a, "manage-remove", null, null, (s2, _) => s2.Top?.Name != ManageGearView, "the manage-gear dialog closes", ct, view: ManageGearView);
-            var after = await Settled(ct);
+            // Bot round 9: the screen ready (UI block down, two reads alike) instead of a full second of stillness; the account read below takes 2 s more, a popup
+            // that comes up late is seen by the next click's own check.
+            var after = await Ready(ct, floorMs: 250);
             if (Screen.Covering(after) is { } popup) throw new StopException($"After Remove ({what}): unexpected popup {popup}.");
 
             // The account: this piece in the inventory, the champion's other pieces where they were.

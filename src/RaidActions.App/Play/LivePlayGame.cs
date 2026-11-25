@@ -1046,26 +1046,54 @@ public sealed partial class LivePlayGame(LiveGame game, UnityUi ui, string folde
         if (!Has(await ReadState(ct), view)) return; // already left (WaitBattle leaves a result screen it did not expect)
         var (_, now, _) = await Read(ct);
         var kind = now.Any(x => x.Kind == "result-close" && x.View == view) ? "result-close" : "back";
-        // Up to three taps, a little longer apart each time (a tap during the result's animations can be ignored).
         // The Classic Arena's result has two pages: BattleFinishArenaDialogContext.OnContinueClick turns the Reward and League page into the Stats page
-        // (_dialogState 0 -> 1) and only the next tap closes it (1 -> CloseImpl). The first tap was waited on for 6 s as if it should close the screen
-        // (83 times in three days): now it gets 2 s and the second tap follows at once.
-        var twoPages = view == PlayTargets.ArenaResultView;
+        // (_dialogState 0 -> 1) and only the next tap closes it (1 -> CloseImpl, which opens the ArenaDialog by routing, with the UI blocked meanwhile).
+        // Round 1 gave the first tap 2 s and sent the second at once, three taps in all; 2026-11-25 11:04 (165181897): all three came to nothing ("After clicking
+        // arena result: Return to Arena, expected the result screen closes; the screen shows BattleFinishArenaDialog"): a tap during the page's animations
+        // or while the UI is blocked is lost without a sound, so three taps are too few. Round 9: each tap waits for the UI to be ready first (the block
+        // counter at 0, the screen alike on two reads), then its answer is the page turning (_dialogState read) or the dialog gone; a tap that did neither
+        // is sent again, up to six, a little later each time; only the page-1 tap gets the long wait (the routing).
+        if (view == PlayTargets.ArenaResultView) { await LeaveArenaResult(kind, view, ct); await Settled(ct); return; }
         for (var attempt = 1; ; attempt++)
         {
             try
             {
-                await Click(kind, null, (s2, _) => !Has(s2, view), "the result screen closes", ct, view: view,
-                    within: TimeSpan.FromSeconds(twoPages && attempt < 3 ? 2 : 6));
+                await Click(kind, null, (s2, _) => !Has(s2, view), "the result screen closes", ct, view: view, within: TimeSpan.FromSeconds(6));
                 break;
             }
             catch (PlayStopException) when (attempt < 3)
             {
-                if (!twoPages) log($"autoplay: the result screen is still open; tapping again ({attempt + 1} of 3)");
-                await Task.Delay(twoPages ? 250 : 1500 * attempt, ct);
+                log($"autoplay: the result screen is still open; tapping again ({attempt + 1} of 3)");
+                await Task.Delay(1500 * attempt, ct);
             }
         }
         await Settled(ct);
+    }
+
+    /// <summary>The Classic Arena result's two pages closed (see <see cref="LeaveResult"/>): up to six taps, each after the UI is ready, each judged by the page turning or the dialog closing.</summary>
+    private async Task LeaveArenaResult(string kind, string view, CancellationToken ct)
+    {
+        for (var attempt = 1; ; attempt++)
+        {
+            var clock = System.Diagnostics.Stopwatch.StartNew();
+            var (ready, ok, looks) = await Readiness.WaitAsync(() => ReadState(ct), ms => Task.Delay(ms, ct), () => clock.ElapsedMilliseconds);
+            if (!Has(ready, view)) return;
+            if (!ok) log($"autoplay: the arena result was not at rest after {clock.ElapsedMilliseconds} ms ({looks} looks); tapping anyway");
+            var (_, now, play) = await Read(ct);
+            var page = play.Result?.DialogState;
+            if (!now.Any(x => x.Kind == kind && x.View == view)) { if (!Has(await ReadState(ct), view)) return; kind = "back"; }
+            try
+            {
+                await Click(kind, null, (s2, scan) => !Has(s2, view) || page == 0 && scan().Result?.DialogState is 1, "the result screen closes or turns to its second page", ct, view: view,
+                    within: TimeSpan.FromSeconds(page == 1 || page is null && attempt >= 3 ? 6 : 2.5));
+                if (!Has(await ReadState(ct), view)) return;
+            }
+            catch (PlayStopException e) when (attempt < 6 && e.Message.StartsWith("After clicking", StringComparison.Ordinal))
+            {
+                log($"autoplay: the arena result did not answer the tap (page {(page?.ToString() ?? "?")}); tapping again ({attempt + 1} of 6)");
+                await Task.Delay(250 * attempt, ct);
+            }
+        }
     }
 
     /// <summary>A screen's back or close element (its own; an overlay's BTN_Close1).</summary>
@@ -1387,12 +1415,14 @@ public sealed partial class LivePlayGame(LiveGame game, UnityUi ui, string folde
         {
             var (s, targets, _) = ReadSync();
             var now = s is null ? null : Signature(s, targets);
-            if (now is not null && now != before && now == last)
+            // The UI block counter above 0 (BlockingView up, bot round 9): a loading layer is no screen at rest, whatever the targets show under it.
+            if (s is { UiBlocked: true }) { last = null; same = 0; }
+            else if (now is not null && now != before && now == last)
             {
                 if (++same >= 2) return;
             }
             else same = 0;
-            last = now;
+            last = s is { UiBlocked: true } ? null : now;
             var left = until - DateTime.UtcNow;
             if (left <= TimeSpan.Zero) return;
             await Task.Delay(left < TimeSpan.FromMilliseconds(120) ? left : TimeSpan.FromMilliseconds(120), ct);

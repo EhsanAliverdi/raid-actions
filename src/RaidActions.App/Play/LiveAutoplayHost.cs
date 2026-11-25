@@ -257,7 +257,12 @@ public sealed class LiveAutoplayHost(string dir, Action<string> print, bool watc
     public static void Relaunch(string dir, string args = "autoplay --restart-first")
     {
         var exe = Environment.ProcessPath!;
-        var log = Environment.GetEnvironmentVariable("AUTOPLAY_LOG") ?? Path.Combine(dir, AutoplaySettings.Folder, "bot.log");
+        // The log of the account that is active now (2026-11-25 live: AUTOPLAY_LOG, set by the app for the first account, was passed down every rotation, so each
+        // new account's bot wrote into the previous account's bot.log). A log the app pointed outside the account folders is kept.
+        var given = Environment.GetEnvironmentVariable("AUTOPLAY_LOG");
+        var log = given is not null && !given.Contains(Path.DirectorySeparatorChar + RaidExtractor.OutputLayout.AccountsFolder + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)
+            ? given
+            : Path.Combine(RaidExtractor.OutputLayout.ForAccount(dir), AutoplaySettings.Folder, "bot.log");
         // Through "start", in its own process tree: a plain child died with this process (2026-11-02: the old bot left and no new one came).
         System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("cmd.exe", $"/c start \"\" /b cmd /c \"ping -n 4 127.0.0.1 >nul & \"{exe}\" {args} >> \"{log}\" 2>&1\"")
             { UseShellExecute = true, WindowStyle = System.Diagnostics.ProcessWindowStyle.Hidden });

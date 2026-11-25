@@ -127,7 +127,9 @@ public sealed class DoomTowerActivity(IDoomTowerGame game) : IActivity
     public bool Full(PlayContext ctx)
     {
         var gold = _mapFresh ? _map?.Gold : ctx.Resource(DoomTowerRules.Gold) ?? _map?.Gold;
-        return gold is { } g && g >= GoldCap && ctx.Settings.DoomTower.UseGold && NormalDue(ctx);
+        // Any gold key to spend (Ehsan 2026-11-26: "the bot should start climbing the normal level, we got 9 more keys"): the climb is one start, then the game's
+        // auto-climb plays in the background, so it never holds other areas long; NormalDue is false after a loss (a day) or with the tower finished.
+        return gold is { } g && g >= 1 && ctx.Settings.DoomTower.UseGold && NormalDue(ctx);
     }
 
     /// <summary>A gold key above the kept ones (a floor takes one; Ehsan 2026-11-10: with none left, Start on a floor does nothing). Unknown counts as free.</summary>

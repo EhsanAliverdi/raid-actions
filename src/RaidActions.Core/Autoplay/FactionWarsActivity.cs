@@ -262,6 +262,7 @@ public sealed class FactionWarsActivity(IFactionWarsGame game) : IActivity
                     return "";
                 }
                 _battles++;
+                ctx.Day.Bump($"{Id}:{c.Faction}:runs", 1);
                 // The keys the battle used and the stage beaten, for the next battle of this turn (the next turn plans the day again).
                 var keysBefore = c.Keys;
                 var spent = c.Cost(stage) * (super && !outcome.Text.Contains(", normal run", StringComparison.Ordinal) ? SuperRaidMultiplier : 1);
@@ -298,7 +299,34 @@ public sealed class FactionWarsActivity(IFactionWarsGame game) : IActivity
     public IReadOnlyList<DayItem>? DayItems(PlayContext ctx)
     {
         if (_day?.Open is not { Count: > 0 } open) return [DayItemKit.Fights(ctx, Id, "Keys", "Faction Wars", _day is null ? null : 0, _day is null ? null : "no crypt open")];
-        return [.. open.Select(c => new DayItem($"{Id}:{c.Faction}", "Keys", $"Faction Wars: {c.Name}", DayState.Todo, 0, c.Keys, c.Keys == 0 ? "no key now" : null))];
+        var s = ctx.Settings.FactionWars;
+        return [.. open.Select(c => CryptItem(ctx, c, s))];
+    }
+
+    /// <summary>
+    /// One crypt's item in the game's own unit (bot round 27): runs, not keys and not the two battles a Super Raid is. A Super Raid is one run that costs
+    /// <see cref="SuperRaidMultiplier"/> times the keys; "left" is the runs the keys still pay for (keys kept for Clan vs Clan not counted), not the keys.
+    /// </summary>
+    public DayItem CryptItem(PlayContext ctx, CryptPlan c, FactionWarsSettings s)
+    {
+        var runs = ctx.Day.Count($"{Id}:{c.Faction}:runs");
+        var left = RunsLeft(c, s, out var superRaid);
+        var label = $"Faction Wars: {c.Name}" + (superRaid ? " (Super Raid)" : "");
+        if (left > 0) return new DayItem($"{Id}:{c.Faction}", "Keys", label, DayState.Todo, runs, left, null);
+        var why = c.Keys <= 0 ? "no key left" : "the keys left are kept back";
+        return new DayItem($"{Id}:{c.Faction}", "Keys", label, runs > 0 ? DayState.Done : DayState.Cannot, runs, 0, why);
+    }
+
+    /// <summary>The runs the crypt's keys still pay for at the stage the next run plays (0: none; a Super Raid run costs the multiplier times the stage's keys).</summary>
+    public int RunsLeft(CryptPlan c, FactionWarsSettings s, out bool superRaid)
+    {
+        superRaid = false;
+        if (c.Team.Count == 0 || _dryShown.Contains(c.Name)) return 0;
+        if (Run(c, s) is not { } run) return 0;
+        superRaid = run.SuperRaid;
+        var spendable = c.Keys - Math.Max(0, KeepFor(c, s));
+        var cost = Math.Max(1, c.Cost(run.Stage) * (run.SuperRaid ? SuperRaidMultiplier : 1));
+        return Math.Max(1, spendable / cost);
     }
 
     public AreaStatus Status(PlayContext ctx, Decision decision)

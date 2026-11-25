@@ -243,12 +243,15 @@ public sealed partial class LivePlayGame : ILiveArenaGame
         var (data, _, _, _) = await Account(ct);
         var phasesSeen = new HashSet<string>();
         var leaders = new List<int>();
-        var until = DateTime.UtcNow + TimeSpan.FromMinutes(6);
+        var until = DateTime.UtcNow + LiveArenaResult.MatchLimit;
+        var fought = false;
+        var opponentsTurn = false;
         while (DateTime.UtcNow < until)
         {
             await Pause(700, ct);
             var state = await ReadState(ct);
-            if (state.Active.Any(v => BattleViews.Contains(v.Name)) || Has(state, LiveResultView)) break;
+            if (state.Active.Any(v => BattleViews.Contains(v.Name))) fought = true;
+            if (fought || Has(state, LiveResultView)) break;
             if (!Has(state, LiveDraftView))
             {
                 if (PlayTargets.LiveOverlayAction(Top(state), 0) != "none") await HandleLiveOverlays(ct);
@@ -259,11 +262,13 @@ public sealed partial class LivePlayGame : ILiveArenaGame
             var parts = (phase?.Note ?? "").Split('|');
             var name = parts.ElementAtOrDefault(0);
             if (phasesSeen.Add(name ?? "?")) log($"autoplay: Live Arena phase '{name}' ({phase?.Note}). Screen dump: {DumpScreen($"live arena {name}")}");
-            if (parts.ElementAtOrDefault(1) != "mine") continue;
+            // The opponent's turn seen after our last confirm: if the match then ends without a fight, they left (or timed out).
+            if (parts.ElementAtOrDefault(1) != "mine") { opponentsTurn = true; continue; }
             // Confirm lit means the turn's choices are made (first in the draft: 1 pick; second: 2): never a choice more.
             if (targets.Any(t => t.Kind == "live-confirm" && t.NotClickable is null))
             {
                 await Click("live-confirm", null, (_, _) => true, "the turn confirmed", ct);
+                opponentsTurn = false;
                 continue;
             }
             switch (LiveArenaDraft.Kind(name))
@@ -308,8 +313,10 @@ public sealed partial class LivePlayGame : ILiveArenaGame
         }
         var result = await WaitBattle(ct, LiveResultView);
         var (_, _, last) = await Read(ct);
-        var outcome = (result ?? last).Result?.ResultType switch { 1 => BattleResult.Victory, 2 => BattleResult.Defeat, 3 => BattleResult.Draw, _ => BattleResult.Unknown };
+        var type = (result ?? last).Result?.ResultType;
+        var outcome = LiveArenaResult.Resolve(type, fought, opponentsTurn, out var note);
+        if (note is not null) log($"autoplay: Live Arena: {note}");
         await LeaveResult(ct, LiveResultView);
-        return new BattleOutcome(outcome, $"{(DateTime.UtcNow - started).TotalSeconds:0} s");
+        return new BattleOutcome(outcome, $"{(DateTime.UtcNow - started).TotalSeconds:0} s" + (note is null ? "" : "; " + note));
     }
 }

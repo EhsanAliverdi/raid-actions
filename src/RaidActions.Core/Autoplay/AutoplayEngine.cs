@@ -687,9 +687,15 @@ public sealed class AutoplayEngine(IReadOnlyList<IActivity> activities, IPlayGam
             try { items = a.DayItems(ctx) ?? DayItemFor(a, ctx); }
             catch (Exception e) when (e is not OperationCanceledException) { items = null; }
             foreach (var i in items ?? []) ctx.Day.Upsert(i, now);
+            DayItemKit.Retire(ctx.Day, a.Id, items ?? []);
             // Held for hours (locked, no team, repeated errors): to the day's list as "cannot", with the reason.
             if (ctx.Held(a.Id) is { } held && held.Until - now >= LongHold)
-                ctx.Day.Upsert(new DayItem(a.Id + ":held", "Areas", Say(a.Name), DayState.Cannot, 0, 0, held.Why), now);
+            {
+                // The area's own to-do item would say the same thing twice (Hydra waiting for the Clash: "to do" and "cannot"): the held item replaces it.
+                var plain = ctx.Day.Get(a.Id);
+                if (plain is { State: DayState.Todo }) ctx.Day.Items.Remove(plain);
+                ctx.Day.Upsert(new DayItem(a.Id + ":held", "Areas", Say(a.Name), DayState.Cannot, plain?.Done ?? 0, 0, held.Why), now);
+            }
             else if (ctx.Day.Get(a.Id + ":held") is not null)
                 ctx.Day.Items.RemoveAll(x => x.Id == a.Id + ":held");
         }

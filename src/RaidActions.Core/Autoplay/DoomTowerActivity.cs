@@ -328,8 +328,23 @@ public sealed class DoomTowerActivity(IDoomTowerGame game) : IActivity
         return $"{outcome.Result}: {name}";
     }
 
-    public IReadOnlyList<DayItem>? DayItems(PlayContext ctx) =>
-        [DayItemKit.Fights(ctx, Id, "Keys", "Doom Tower", _map is { } m ? (int)Math.Floor(m.Silver) + (int)Math.Floor(m.Gold) : null, _map is { } m0 && Math.Floor(m0.Silver) + Math.Floor(m0.Gold) < 1 ? "no key now" : null)];
+    public IReadOnlyList<DayItem>? DayItems(PlayContext ctx) => [DayItemKit.Fights(ctx, Id, "Keys", "Doom Tower", RunsLeft(ctx, out var why), why)];
+
+    /// <summary>
+    /// The runs the keys still pay for (bot round 27; was the number of keys: a Super Raid run on a silver stage costs two battles' keys, so 10 keys are 5 runs).
+    /// The next floor decides the key kind and the price; null: the map is not read yet; 0: no floor can be played now (<paramref name="why"/>).
+    /// </summary>
+    public int? RunsLeft(PlayContext ctx, out string? why)
+    {
+        why = null;
+        if (_map is null) return null;
+        if (Math.Floor(_map.Silver) + Math.Floor(_map.Gold) < 1) { why = "no key now"; return 0; }
+        if (Pick(ctx).Stage is not { } stage) { why = "no floor to play with these keys now"; return 0; }
+        var silver = DoomTowerRules.KeyOf(stage) == DoomTowerRules.Silver;
+        var keys = silver ? SpendableSilver(ctx) : (int)Math.Floor(_map.Gold);
+        var per = Math.Max(1, DoomTowerRules.Cost(stage) * (SuperFor(ctx, stage) ? SuperRaidMultiplier : 1));
+        return Math.Max(1, keys / per);
+    }
 
     public AreaStatus Status(PlayContext ctx, Decision decision)
     {

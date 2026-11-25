@@ -680,3 +680,19 @@ Read the ordered item list of the shown tab (offsets from the dump with `scripts
 Also open: a faster read for the picker (the walk of the whole champion screen costs 0.6 s per turn; reading only the InventoryWindow subtree would make each turn about 0.2 s).
 
 Tests: `BotRound26Tests` (13: turn sizes, notch measure range, jump back, simulated searches, timing line).
+
+## Bot round 27 (2026-11-26, branch bot27, with app27): the day list in the game's units, and a Live Arena opponent who left
+
+**1. The banner's Today list (owner, 26 Nov: "nothing is crossed as being done ... Hydra, Chimera, Faction War ... on Super Raid 3 runs max, why 6 done ... '+20 more' ... if something is done it should not be in the chores").**
+What the day record (`today-<date>.json`, BlackLord65 25 Nov) held: an aggregate "Faction Wars 6 done" beside the two crypts (3 Super Raid runs in Banner Lords and 3 in Sylvan Watchers: 18 to 12 keys each, "Super Raid x2" = one run that costs two battles' keys), "Hydra" and "Chimera" to do (-1 left) beside their "held" rows (cannot), the placeholder "Spending energy" and old energy rows, and to-do rows with 0 left (Tag Team, Clan Boss, the crypts).
+Units checked per area: Faction Wars (per crypt, runs, and "left" was keys), Doom Tower (a Super Raid run on a silver stage costs two battles' keys; "left" was keys), Hydra, Chimera, Clan Boss, Cursed City, Classic and Tag Arena (one battle one key or token: right), Live Arena (open-ended), Energy (runs: right).
+Changes: `FactionWarsActivity.CryptItem` / `RunsLeft`: one item per crypt, `Done` = runs of that crypt today (`faction-wars:<faction>:runs`), `Left` = keys / (price x Super Raid multiplier) after the Clan vs Clan hold, label "(Super Raid)"; finished is Done (or Cannot with no run). `DoomTowerActivity.RunsLeft`: the next floor's key kind and price decide.
+`DayItemKit.Fights`: nothing left to spend is Done (with a count) or Cannot, not a to-do. `DayItemKit.Retire` (engine `RefreshDay`): an area's placeholder is dropped once it reports rows of its own, and a to-do row of an old plan the new plan lacks; a held area's own to-do item is replaced by the held one (Hydra waiting for the Clash is one line).
+The banner (app27 `BannerToday`) crosses out finished items, lists them after the to-do items, pages a long list (12 a page, 6 s) instead of "+N more", and hides old placeholders. Not changed: settings, spending rules.
+
+**2. Live Arena, the opponent left (BlackLord65, 26 Nov 06:33 to 06:36).** The draft sat on "Ban Champions" after our confirm for 165 s, then the result dialog opened with no result type: the bot logged "Unknown. 370 s" (also 21 Nov x3, 25 Nov 19:35: 5 of 24 recent matches; each about 370 s because the loop stopped at 6 minutes).
+From the 11.95 dump: `BattleFinishCause` has `UserConnectionTimeout` (5) and `IsLeftTheBattle`; `LiveArenaBattleWrapper.BattleResult`; the result dialog's `_battleResultType` (1 Victory, 2 Defeat, 3 Draw) is only set for a fought battle, and the game has no message for it (only the match-making disconnect strings). The 165 s is the server's turn timer: shortening it would need `LiveArenaBattleCancelCmd`, a forfeit, not done.
+Fix: `LiveArenaResult.Resolve`: a match that ends with no fight after the opponent's turn (seen after our last confirm) is a Victory, with the note "the opponent left before the fight ... counted as a win" in the event and the log; an unreadable result with a fight, or on our own turn, stays Unknown. The match limit is 10 minutes (was 6). The result screen is left at once as before (the 165 s are the game's wait, not the bot's).
+Needs a live look: the next opponent who leaves (a `battle` event "Victory. NNN s; the opponent left ...", and the Wins counter).
+
+Tests: `BotRound27Tests` (12: Faction Wars per crypt, runs, retire, finished arena, Live Arena results). Banner tests: raid-extractor `BannerTodayTests` (paging, finished items, placeholders).

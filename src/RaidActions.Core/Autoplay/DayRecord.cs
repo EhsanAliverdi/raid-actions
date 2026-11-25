@@ -104,8 +104,36 @@ public sealed class DayRecord
 public static class DayItemKit
 {
     /// <summary>An area that fights as often as a resource allows: the battles done today (kept in the record), how many it can fight now (null: not known).</summary>
-    public static DayItem Fights(PlayContext ctx, string areaId, string group, string label, int? left, string? reason = null) =>
-        new(areaId, group, label, DayState.Todo, ctx.Day.Count(areaId + ":battles"), left ?? -1, reason);
+    public static DayItem Fights(PlayContext ctx, string areaId, string group, string label, int? left, string? reason = null)
+    {
+        var done = ctx.Day.Count(areaId + ":battles");
+        // Nothing can be spent now (no key, no token): finished for the day, not a to-do (bot round 27); it opens again if the resource comes back.
+        if (left == 0) return new DayItem(areaId, group, label, done > 0 ? DayState.Done : DayState.Cannot, done, 0, reason);
+        return new DayItem(areaId, group, label, DayState.Todo, done, left ?? -1, reason);
+    }
+
+    /// <summary>
+    /// Items of the record an area no longer reports (bot round 27): its placeholder (the item with the area's own id, written before the area knew its rows)
+    /// once the area reports rows of its own, and a to-do row of an old plan that the new plan does not have. Done and cannot rows stay (a restarted bot
+    /// has not counted yet); refill entries (group Inbox) belong to the refill gate. Returns the ids dropped.
+    /// </summary>
+    public static List<string> Retire(DayRecord day, string areaId, IReadOnlyList<DayItem> reported)
+    {
+        var dropped = new List<string>();
+        if (reported.Count == 0) return dropped;
+        var ids = reported.Select(i => i.Id).ToHashSet();
+        var prefix = areaId + ":";
+        foreach (var i in day.Items.ToList())
+        {
+            if (ids.Contains(i.Id) || i.Group == "Inbox" || i.State != DayState.Todo) continue;
+            if (i.Id == areaId && ids.Any(x => x.StartsWith(prefix, StringComparison.Ordinal)) || i.Id.StartsWith(prefix, StringComparison.Ordinal) && !i.Id.EndsWith(":held", StringComparison.Ordinal))
+            {
+                day.Items.Remove(i);
+                dropped.Add(i.Id);
+            }
+        }
+        return dropped;
+    }
 }
 
 /// <summary>The quest board's counts per tab, pure.</summary>

@@ -9,6 +9,8 @@ namespace RaidActions.Autoplay.Fake;
 /// </summary>
 public sealed class FakeEnergyGame(Func<DateTime> now) : IEnergyGame
 {
+    public BotOptions Options { get; set; } = new();
+    public BotOptions LoadBotOptions() => Options;
     public double Energy { get; set; } = 100;
     public int EnergyCap { get; set; } = 130;
     public double FortressKeys { get; set; }

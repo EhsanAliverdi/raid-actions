@@ -441,6 +441,7 @@ public class PushGateTests
     public async Task A_forecast_over_half_pushes_the_new_stage()
     {
         var (host, game, engine) = Make(Push());
+        game.Options = new BotOptions { EngineDungeon = "old" };
         game.Forecast = _ => new PushForecast(0.62, 0.40, "x");
         await engine.RunAsync(once: true, Limit());
         Assert.Contains(game.Calls, c => c.StartsWith("forecast DragonsLair 26", StringComparison.Ordinal));
@@ -452,7 +453,7 @@ public class PushGateTests
     public async Task A_forecast_of_half_or_less_does_not_push()
     {
         var (host, game, engine) = Make(Push());
-        game.Forecast = _ => new PushForecast(0.50, 0.90, "x"); // the old engine is the trusted one for Dragon's Lair
+        game.Forecast = _ => new PushForecast(0.90, 0.50, "x"); // the new engine is the default for dungeons (bot round 11)
         await engine.RunAsync(once: true, Limit());
         Assert.DoesNotContain(game.Calls, c => c.StartsWith("run", StringComparison.Ordinal));
         Assert.Contains(host.Events, e => e.Kind == "hold" && e.Text.Contains("not pushed", StringComparison.Ordinal));
@@ -494,9 +495,9 @@ public class PushGateTests
     }
 
     [Theory]
-    [InlineData("DragonsLair", PushEngine.Old)]
-    [InlineData("IceGolemCave", PushEngine.Old)]
-    [InlineData("MagicKeep", PushEngine.Old)]
+    [InlineData("DragonsLair", PushEngine.New)]
+    [InlineData("IceGolemCave", PushEngine.New)]
+    [InlineData("MagicKeep", PushEngine.New)]
     [InlineData("ArcaneKeep", PushEngine.New)]
     [InlineData("VoidDoubleAscendDungeon", PushEngine.New)]
     [InlineData("SpiderCave", PushEngine.None)]

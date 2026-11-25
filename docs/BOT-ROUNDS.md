@@ -370,3 +370,27 @@ Tests: `BotRound10Tests` (slot check: match, pending, other slot changed, wrong 
 offsets; the runner reads the account once per champion with a screen-verifying driver, as before with an unverified step, and still catches a wrong piece at the champion's last read).
 Needs a live look: that the slot contexts update within the 4 s after a Remove / Equip (log lines "the champion screen's slot is empty" versus "the slots do not settle ... asking the
 account"), the offsets on the live game (a read of `ChampionScreen.Slots` on a real champion with gear), and a swap confirmation (slots read under the dialog).
+
+## Bot round 11 (2026-11-25, branch bot-ui11): the gates use the new engine (Forecast API)
+
+raid-extractor round 42 added `Forecast.Of / Rank / Best` (new engine, the old StageSim behind it for Hydra, arenas and runs that stop at a not-ported piece). Against 80 real
+captures: Brier 0.060 against 0.087 overall, dungeons 0.031 against 0.077, Cursed City equal, Doom Tower worse (0.226 against 0.185, floor 40 only).
+
+- **Setting** (`output\accounts\<id>\autoplay\bot-options.json`, raid-actions-owned like round 4's): `EngineDungeon`, `EngineCampaign`, `EngineCursedCity`, `EngineFactionWars`,
+  `EngineClanBoss` = "new" (default) or "old"; `EngineDoomTower` = "auto" (default: new, old on the floors in `DoomTowerOldFloors`, default `[40]`), "new" or "old". A bad word keeps the
+  default. Hydra and the arenas are not forecast by the new engine and stay on the old simulator whatever is set (the arena forecaster is unchanged).
+- **Gates switched** (old -> new, `LivePlayGame.Engine.cs` `ForecastTeam`: `Forecast.Of`, 50 runs, 20 s box, the bot's gear plan, Fallback on):
+  Cursed City (`SimulateAsync`: the level's own team and a cached pick without a gear plan), Faction Wars (`ForecastStageAsync`: crypt team at the stage, the push gate and the boss quests),
+  Doom Tower (`SimulateTower`, a cached pick), stage team memory alternatives (`RememberedStageTeam`: dungeons and the Campaign, 30 runs, 4 s per team, 45 s in all as before),
+  energy push gate (`PushGate.EngineFor` now asks the options: Dragon's Lair, Ice Golem, the Keeps, Arcane Keep, Iron Twins, the Campaign are all "new" by default; Spider, Fire Knight and the
+  rest stay "no trusted forecast"; `Decisive` falls back to the old number when the new engine gave none).
+- **Team search** (`SearchTeam`, round 3's 60 s budget and background search unchanged): the old `StageTeam.Find` still screens and gears up under its budget (Forecast.Best has no budget and no pool,
+  so it is not called); its best 4 candidates are then forecast by `Forecast.Of` with their own gear plans, sharing a 40 s box (`EngineChoice.Best`, the same split as `Forecast.Rank`), and
+  the best forecast wins. No answer from the engine: the old search's best stands. The cache key now carries the engine ("new" / "old"), so an old cached pick is not reused for the new engine.
+- **Second opinion** (`sim2:` lines, `sim-compare.csv`): kept only where the old engine decides (an area set to "old", Doom Tower floor 40); where the new engine decides it would compare itself to itself.
+- **Clan Boss**: the bot has no simulating gate there (the tune and gear come from `BotTeams` / `PrepareTeam`), so nothing is switched; `EngineClanBoss` is read by `EngineChoice.For("clan-boss")` for when a gate is added.
+- **Log words**: `forecast faction-wars 5011009: 92% win (new engine, 50 runs, 6 s)`; the team search logs `... ranked by the new engine in 31 s: (new engine, 92% win)`; the status note
+  while a search runs reads `picking a team for Doom Tower ... (42 s, best so far 63% win (new engine))` (old engine while the old screening runs, new engine while the candidates are ranked).
+- Tests: `BotRound11Tests` (defaults and file, floor 40, words, ranking with fakes, the time split, the push gate and its fallback), `EnergyActivityTests` (the old engine by option).
+- Needs a live look: the seconds one forecast really takes on the bot's machine (raid-extractor measured 0.15-1.2 s per fight; the 20 s and 40 s boxes cap it), that a Doom Tower pick on floor 30 / 50 is
+  the same team the old engine picked, and the first Cursed City and Faction Wars gate lines.

@@ -94,7 +94,14 @@ public sealed partial class LivePlayGame : IEnergyGame
             var watch = System.Diagnostics.Stopwatch.StartNew();
             var pool = BotTeams.Tries(d, g, extractorRoot, contentArea, slots, 6)
                 .Concat(TeamTries.Variants(d.Champions.Where(c => !c.InVault && !_notPickable.Contains(c.Id)).ToList(), slots, 6)).ToList();
-            double Rate(List<int> team) { try { return RaidExtractor.Battle.StageSim.WinRate(d, g, ExtractorOutput, stageId, team, 100).WinRate; } catch (Exception e) when (e is not OperationCanceledException) { return 0; } }
+            // Bot round 11: the engine of the area (dungeons, or the Campaign) judges the alternatives, a few runs each (30 runs, 4 s at most); the old simulator answers where the engine cannot.
+            var rateArea = run.Target.Area == "Story" ? EngineChoice.Campaign : EngineChoice.Dungeon;
+            var engineWords = "";
+            double Rate(List<int> team)
+            {
+                try { var sc = ForecastTeam(rateArea, 0, d, g, stageId, team, null, runs: 30, seconds: 4); engineWords = sc.Engine; return sc.Rate; }
+                catch (Exception e) when (e is not OperationCanceledException) { return 0; }
+            }
             var currentRate = leaveOut.Count > 0 ? Rate(leaveOut[^1]) : 0;
             (List<int>? Team, double Rate) best = (null, Math.Max(0.5, currentRate));
             foreach (var team in pool)
@@ -104,7 +111,7 @@ public sealed partial class LivePlayGame : IEnergyGame
                 var rate = Rate(team);
                 if (rate > best.Rate) best = (team, rate);
             }
-            log($"autoplay: stage team forecast at {key}: current team {currentRate:P0}, {(best.Team is null ? "no other team over it and 50%" : $"other team {string.Join(",", best.Team.Select(i => $"#{i}"))} {best.Rate:P0}")}");
+            log($"autoplay: stage team forecast at {key} ({(engineWords == "" ? "no engine" : engineWords)}): current team {currentRate:P0}, {(best.Team is null ? "no other team over it and 50%" : $"other team {string.Join(",", best.Team.Select(i => $"#{i}"))} {best.Rate:P0}")}");
             return best.Team;
         }
         var decision = StageTeamMemory.Decide(book.GetValueOrDefault(key), shown, slots, StageTeamMemory.RegionFielded(book, key), Alternative, DateTime.UtcNow);

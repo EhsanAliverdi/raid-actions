@@ -3,6 +3,7 @@ using RaidActions.Game.Window;
 using RaidActions.Autoplay;
 using RaidActions.Game.Memory;
 using RaidExtractor.Autoplay;
+using RaidExtractor.Battle;
 
 namespace RaidActions.App.Play;
 
@@ -25,11 +26,12 @@ public sealed partial class LivePlayGame : IDoomTowerGame
     {
         var (sd, sgd, sr, sl) = await Account(CancellationToken.None);
         log($"autoplay: Doom Tower {tower} floor {floor} ({boss}): team search started in the background for stage {stage}");
-        var pick = SearchTeam(sd, sgd, sr, sl, stage, label: $"Doom Tower {tower} floor {floor}");
+        var pick = SearchTeam(sd, sgd, sr, sl, stage, label: $"Doom Tower {tower} floor {floor}", area: DoomTowerActivity.AreaId, floor: floor);
         if (pick is null) return new DoomSim(null, 0, "");
         var plan = pick.Gear ?? RaidExtractor.Battle.Prepare.Make(sd, sgd, sr, pick.Ids, $"Auto Play: Doom Tower {tower} {boss}", locks: sl);
-        var (rate, why) = pick.Gear is not null ? (pick.WinRate, pick.Why) : RaidExtractor.Battle.StageSim.WinRate(sd, sgd, ExtractorOutput, stage, pick.Ids, gear: plan);
-        SecondOpinion(DoomTowerActivity.AreaId, stage, pick.Ids, plan, rate, sd, sgd);
+        var scored = pick.Gear is not null ? null : ForecastTeam(DoomTowerActivity.AreaId, floor, sd, sgd, stage, pick.Ids, plan);
+        var (rate, why) = scored is null ? (pick.WinRate, pick.Why) : (scored.Rate, scored.Why);
+        if (EngineOf(DoomTowerActivity.AreaId, floor) == EngineKind.Old) SecondOpinion(DoomTowerActivity.AreaId, stage, pick.Ids, plan, rate, sd, sgd);
         return new DoomSim(pick, rate, why);
     }
 

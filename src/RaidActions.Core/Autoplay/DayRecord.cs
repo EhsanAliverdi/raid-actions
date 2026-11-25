@@ -9,7 +9,17 @@ public enum DayState { Todo, Done, Cannot }
 /// One planned thing of the day (bot round 7): "Arcane Keep Hard stage 3 (Super Raid)" 2 done, 1 left; "Clan check-in" done; "Tag Team quest" cannot (no tokens).
 /// <paramref name="Left"/> is the count still to do (-1: open-ended, as many as the resource allows); <paramref name="Done"/> the count done today.
 /// </summary>
-public sealed record DayItem(string Id, string Group, string Label, DayState State, int Done = 0, int Left = -1, string? Reason = null, DateTime UpdatedUtc = default);
+/// <param name="Kind">Bot round 28: the owner's four groups, <see cref="DayKinds"/> (Endless, Limited; "" for an older record).</param>
+/// <param name="Status">An Endless item's short status ("3 tokens", "keeping up", "unable: no opponent under the power limit").</param>
+/// <param name="NextUtc">An Endless item: when the next token or key comes (UTC); null: not known.</param>
+public sealed record DayItem(string Id, string Group, string Label, DayState State, int Done = 0, int Left = -1, string? Reason = null, DateTime UpdatedUtc = default,
+    string Kind = "", string? Status = null, DateTime? NextUtc = null);
+
+/// <summary>One quest or mission of the board (bot round 28): its tab (Daily, Weekly, Monthly, Advanced, Mission), words, progress, and whether it is done, open or one the bot cannot do (why).</summary>
+public sealed record DayQuestItem(string Tab, string Text, string? Progress, DayState State, string? Reason = null);
+
+/// <summary>What a once-a-day job of the bot last did today and when (UTC): "sold 4 piece(s)" at 07:21 (bot round 28, the Daily chores group).</summary>
+public sealed record DayJob(string Text, DateTime AtUtc);
 
 /// <summary>One quest tab of the day: how many quests are done, how many there are, how many the bot cannot do.</summary>
 public sealed record DayQuestTab(string Tab, int Done, int Total, int Cannot);
@@ -26,6 +36,18 @@ public sealed class DayRecord
     public DateTime UpdatedUtc { get; set; }
     public List<DayItem> Items { get; set; } = [];
     public List<DayQuestTab> Quests { get; set; } = [];
+
+    /// <summary>Every quest and mission of the last board read with its state (bot round 28); the banner's Quests and Missions groups.</summary>
+    public List<DayQuestItem> Board { get; set; } = [];
+
+    /// <summary>Each quest tab's overall reward as read: "claimed", "ready" (done, not claimed) or "not ready" (bot round 28).</summary>
+    public Dictionary<string, string> TabRewards { get; set; } = [];
+
+    /// <summary>The last result of each daily job by key (cleanup, market, upgrade, checkin, ...), for the Daily chores group.</summary>
+    public Dictionary<string, DayJob> Jobs { get; set; } = [];
+
+    /// <summary>The account's level at the last read (bot round 28); 0: not read.</summary>
+    public int Level { get; set; }
 
     /// <summary>When the quest board was last read (UTC); null: not today.</summary>
     public DateTime? QuestsReadUtc { get; set; }
@@ -139,7 +161,25 @@ public static class DayItemKit
 /// <summary>The quest board's counts per tab, pure.</summary>
 public static class DayQuests
 {
-    private static readonly string[] Tabs = ["Daily", "Weekly", "Monthly"];
+    private static readonly string[] Tabs = ["Daily", "Weekly", "Monthly", "Advanced"];
+
+    /// <summary>
+    /// The board as day items (bot round 28): done, open (with the progress) or one the bot cannot do (the planner's reason). A mission is an item of the tab "Mission".
+    /// </summary>
+    public static List<DayQuestItem> Items(QuestBoard board, QuestSnapshot? open)
+    {
+        var order = new[] { "Daily", "Weekly", "Monthly", "Advanced", "Mission" };
+        return
+        [
+            .. board.Quests.OrderBy(q => Array.IndexOf(order, q.Tab) is var i && i < 0 ? 99 : i).Select(q =>
+            {
+                if (q.Done) return new DayQuestItem(q.Tab, q.Text, q.Progress, DayState.Done);
+                var seen = open?.Quests.FirstOrDefault(o => o.Tab == q.Tab && o.Text == q.Text);
+                return seen is { Playable: false } ? new DayQuestItem(q.Tab, q.Text, q.Progress, DayState.Cannot, seen.Why ?? "the bot cannot do this one")
+                    : new DayQuestItem(q.Tab, q.Text, q.Progress, DayState.Todo);
+            }),
+        ];
+    }
 
     /// <summary>
     /// Daily, Weekly and Monthly: the quests done of all on the board, and those open that the bot cannot do (not playable: switched off or not built).

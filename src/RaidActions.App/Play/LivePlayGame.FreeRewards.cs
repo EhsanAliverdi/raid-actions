@@ -117,6 +117,8 @@ public sealed partial class LivePlayGame : IFreeRewardsGame
         return s;
     }
 
+    private static readonly string[] QuestTabNames = ["Daily", "Weekly", "Monthly", "Advanced"];
+
     public async Task<QuestPass> QuestPassAsync(bool claim, bool dryRun, CancellationToken ct, bool claimMissions = true)
     {
         var read = new Dictionary<(string, int, string), QuestRead>();
@@ -129,6 +131,7 @@ public sealed partial class LivePlayGame : IFreeRewardsGame
         await Click("village-quests", null, (_, scan) => scan().Targets.Any(t => t.Kind == "quest-tab"), "the quests open", ct, within: TimeSpan.FromSeconds(8));
         await Pause(800, ct);
         var claimed = 0;
+        var tabRewards = new Dictionary<string, string>();
         var tabs = (await Read(ct)).Item2.Where(t => t.Kind == "quest-tab").Select(t => t.Id ?? -1).Where(k => k >= 0).Distinct().Order().ToList();
         foreach (var k in tabs)
         {
@@ -148,6 +151,8 @@ public sealed partial class LivePlayGame : IFreeRewardsGame
             }
             var (s2, after, play) = await Read(ct);
             foreach (var q in play.Quests ?? []) read[(q.Tab, q.Id, q.Text)] = q;
+            // The tab's own reward (the chest): claimed, ready or not ready, as the game's tab context says (bot round 28: the banner's Quests group).
+            if (after.FirstOrDefault(t => t.Kind == "quest-tab-reward")?.Note is { } rewardNote && k >= 0 && k < QuestTabNames.Length) tabRewards[QuestTabNames[k]] = rewardNote;
             if (!claim) continue;
             var claimAll = after.FirstOrDefault(t => t.Kind == "quest-claim-all" && t.Note == "available" && t.NotClickable is null);
             var claimable = (play.Quests ?? []).Count(q => q.Claimable);
@@ -179,6 +184,8 @@ public sealed partial class LivePlayGame : IFreeRewardsGame
             // Then the tab's own reward at the top (the chest of the daily / weekly / monthly quests): lit once every quest is done and claimed.
             claimed += await ClaimGroupReward("quest-tab-reward", $"quest tab {k}'s reward", (await Read(ct)).Play.Quests ?? [], dryRun, ct);
         }
+        // A reward that was ready was claimed in the loop above (Claim all, then the tab's chest): the record says claimed.
+        if (claim && !dryRun) foreach (var name in tabRewards.Where(r => r.Value == "ready").Select(r => r.Key).ToList()) tabRewards[name] = "claimed";
         await HomeAsync(Action("from the quests"), ct);
         // The village's Missions: read, and each completed one collected (a click on it) when claiming.
         try
@@ -214,6 +221,6 @@ public sealed partial class LivePlayGame : IFreeRewardsGame
         }
         catch (PlayStopException e) { log($"autoplay: missions not read: {e.Message}"); }
         log($"autoplay: quests read: {read.Count} ({string.Join("; ", read.Values.Select(q => $"{q.Tab} {q.Type}: {q.Text} {q.Progress}{(q.Completed ? " done" : "")}"))})");
-        return new QuestPass(claimed, [.. read.Values]);
+        return new QuestPass(claimed, [.. read.Values], tabRewards);
     }
 }

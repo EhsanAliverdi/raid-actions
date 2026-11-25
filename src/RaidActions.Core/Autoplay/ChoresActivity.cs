@@ -506,23 +506,46 @@ public sealed class ChoresActivity(IChoresGame game) : IActivity
             var waiting = _brought.Contains(job) && Open(ctx, job);
             var stuck = _notClaimable.ContainsKey(job);
             items.Add(new DayItem($"{AreaId}:{job}", "Chores", label, waiting ? DayState.Todo : stuck ? DayState.Cannot : DayState.Done, n, waiting ? 1 : 0,
-                waiting ? "a red dot is lit" : stuck ? "the dot stays lit but nothing can be claimed" : null));
+                waiting ? "a red dot is lit" : stuck ? "the dot stays lit but nothing can be claimed" : null,
+                Status: waiting ? "a red dot is lit: not done yet" : stuck ? null : Did(ctx, job) is { } did ? did : n > 0 ? $"claimed {n} today" : "nothing waits"));
+        }
+        // Recurring jobs with a result of their own (market shards, gear upgrades): done with the last result and when the next look is.
+        void Recurring(string job, string label, bool on, DateTime next)
+        {
+            if (!on) return;
+            var did = Did(ctx, job);
+            items.Add(new DayItem($"{AreaId}:{job}", "Chores", label, did is null ? DayState.Todo : DayState.Done, did is null ? 0 : 1, did is null ? 1 : 0, null,
+                Status: did ?? "not done yet", NextUtc: next > ctx.Utc ? next : null));
         }
         Reward("pass", "Pass and challenge rewards", s.PassRewards);
         Reward("free", "Free Shop offers", s.FreeItems);
         Reward("inbox", "Inbox items about to expire", s.InboxExpiringTokens);
         Reward("pit", "Sparring Pit", s.SparringPit);
+        Recurring("market", "Market shards", s.MarketShards, _marketAt);
+        Recurring("upgrade", "Gear upgrades", s.ArtifactUpgrades, _upgradeAt);
         if (s.ClanCheckIn)
-            items.Add(new DayItem($"{AreaId}:checkin", "Chores", "Clan check-in", _checkInDay == today && ctx.Day.Count($"{AreaId}:checkin") > 0 ? DayState.Done : DayState.Todo,
-                ctx.Day.Count($"{AreaId}:checkin"), ctx.Day.Count($"{AreaId}:checkin") > 0 ? 0 : 1));
+        {
+            var did = _checkInDay == today && ctx.Day.Count($"{AreaId}:checkin") > 0;
+            items.Add(new DayItem($"{AreaId}:checkin", "Chores", "Clan check-in", did ? DayState.Done : DayState.Todo,
+                ctx.Day.Count($"{AreaId}:checkin"), did ? 0 : 1, null, Status: did ? Did(ctx, "checkin") ?? "checked in" : "not done yet", NextUtc: !did && _checkInNext > ctx.Utc ? _checkInNext : null));
+        }
         if (s.Cleanup.Enabled)
-            items.Add(new DayItem($"{AreaId}:cleanup", "Chores", "Gear clean-up", _cleanupDay == CleanupToday(ctx) ? DayState.Done : DayState.Todo, 0, _cleanupDay == CleanupToday(ctx) ? 0 : 1));
+        {
+            var did = _cleanupDay == CleanupToday(ctx);
+            items.Add(new DayItem($"{AreaId}:cleanup", "Chores", "Gear clean-up", did ? DayState.Done : DayState.Todo, 0, did ? 0 : 1, null,
+                Status: did ? Did(ctx, "cleanup")?.Replace("gear clean-up: ", "") ?? "done" : "not done yet",
+                NextUtc: !did && _paused.TryGetValue("cleanup", out var at) && at > ctx.Utc ? at : null));
+        }
         return items;
     }
+
+    /// <summary>What a job last did today ("sold 4 piece(s)"), or null when it has not reported today.</summary>
+    private static string? Did(PlayContext ctx, string job) => ctx.Day.Jobs.TryGetValue(job, out var j) && ctx.Day.IsDay(j.AtUtc) ? j.Text : null;
 
     private string Report(PlayContext ctx, string kind, string text)
     {
         _last = text;
+        if (!ctx.DryRun) ctx.Day.Jobs[kind] = new DayJob(text, ctx.Utc);
         ctx.Event(AreaId, kind, text);
         return text;
     }

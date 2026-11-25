@@ -696,3 +696,16 @@ Fix: `LiveArenaResult.Resolve`: a match that ends with no fight after the oppone
 Needs a live look: the next opponent who leaves (a `battle` event "Victory. NNN s; the opponent left ...", and the Wins counter).
 
 Tests: `BotRound27Tests` (12: Faction Wars per crypt, runs, retire, finished arena, Live Arena results). Banner tests: raid-extractor `BannerTodayTests` (paging, finished items, placeholders).
+
+## Bot round 28 (2026-11-26, branch bot28, with app28): the day record in the owner's five groups
+
+**Owner's spec (26 Nov):** Endless (Classic Arena and Clan Boss keys by time, rewards), Limited (Faction Wars, Iron Twins, Live Arena 5 + 5, ... done when the allowance is used, unable with a reason), Missions, Quests (Daily, Weekly, Monthly), each done / not done / unable; later a fifth group: the bot's own once-a-day jobs ("gear clean-up ... should have their own level of visibility").
+
+**Record (`DayItem.Kind`, `Status`, `NextUtc`; `DayRecord.Board`, `TabRewards`, `Jobs`, `Level`).** `DayKinds.Stamp` (engine `RefreshDay`, before each item goes in): Endless = Classic Arena, Tag Team Arena, Clan Boss, Energy places (status: "3 tokens to spend" with the next token time, "keeping up", "unable: <held reason or no opponent under the power limit>");
+Limited = Faction Wars (per crypt), Live Arena, Doom Tower, Cursed City, Hydra, Chimera, Iron Twins (an Energy row `energy:iron*`); Daily chores = `chores:*`, `free-rewards:*`, inbox refills, the account read (`account:read`).
+An area switched off in the settings gets `<area>:off` (unable: "switched off in settings"); a held area shows its reason, with the account level when the game's lock text has no level (`DayKinds.LockedWords`, `GameResources.Level` from the account read). Clan Boss is Endless (the owner's list), not Limited.
+Live Arena: counts from the account's `LiveArenaToken`: Left = tokens, done at 10 used (5 a day + 5 after the first 5), else "no token (5 a day, 5 more after the first 5)".
+Daily chores: `ChoresActivity.Report` keeps what each job did and when (`DayRecord.Jobs`); items: pass, free, inbox, pit, market shards, gear upgrades, clan check-in, gear clean-up ("sold 4 piece(s)", or "not done yet" with the next time), playtime gifts, account read.
+Missions and quests: `DayQuests.Items` (every quest of the last board read: done, to do, or cannot with the planner's reason), tab "Mission" = the missions; Advanced added to the tab counts; `QuestPass.TabRewards` = each tab's chest from the game's tab context (claimed / ready / not ready; a ready one the pass claims is written as claimed).
+**Allowances.** Faction Wars 12 keys per open crypt a day (+6 for the Tag Team quest), Live Arena 5 + 5 are in the words (`DayKinds.Allowance`); the numeric values of the other areas live in the game's static data (binary, not read here), so the bot uses the account's live key counts, which are exact, and the lock/hold text for "unable". Account level unlocks are not tabulated for the same reason (the game's own lock text is shown with the level). Open: tabulate them from the static data.
+Tests: `BotRound28Tests` (kinds, endless status, off area, Live Arena tokens, lock words, quest board, chores, JSON). Full suite: only the usual CLI/real-step environmental failures.

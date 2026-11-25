@@ -22,7 +22,7 @@ public interface IFreeRewardsGame
 /// ready are collected. Nothing is spent. A check that fails is tried again at the next check, never in a loop.
 /// </summary>
 /// <summary>A quests window visit: tabs claimed, the quests read.</summary>
-public sealed record QuestPass(int Claimed, List<QuestRead> Quests);
+public sealed record QuestPass(int Claimed, List<QuestRead> Quests, Dictionary<string, string>? TabRewards = null);
 
 public sealed class FreeRewardsActivity(IFreeRewardsGame game) : IActivity
 {
@@ -134,6 +134,8 @@ public sealed class FreeRewardsActivity(IFreeRewardsGame game) : IActivity
                         var board = QuestBoard.From(ctx.Utc, pass.Quests);
                         ctx.Host.SaveQuestBoard(board);
                         ctx.Day.Quests = DayQuests.Summarize(board, snap);
+                        ctx.Day.Board = DayQuests.Items(board, snap);
+                        foreach (var (tab, state) in pass.TabRewards ?? []) ctx.Day.TabRewards[tab] = state;
                         ctx.Day.QuestsReadUtc = ctx.Utc;
                         ctx.Day.QuestsDirty = false;
                         ctx.Day.Needs = [.. ctx.QuestNeeds];
@@ -163,7 +165,8 @@ public sealed class FreeRewardsActivity(IFreeRewardsGame game) : IActivity
         if (s.PlaytimeGifts)
         {
             var n = ctx.Day.Count(Id + ":gifts");
-            items.Add(new DayItem(Id + ":gifts", "Chores", "Playtime gifts", n >= PlaytimeGiftsPerDay ? DayState.Done : DayState.Todo, n, Math.Max(0, PlaytimeGiftsPerDay - n)));
+            items.Add(new DayItem(Id + ":gifts", "Chores", "Playtime gifts", n >= PlaytimeGiftsPerDay ? DayState.Done : DayState.Todo, n, Math.Max(0, PlaytimeGiftsPerDay - n),
+                Status: n >= PlaytimeGiftsPerDay ? $"collected all {n}" : $"{n} of {PlaytimeGiftsPerDay} collected: not done yet"));
         }
         return items;
     }

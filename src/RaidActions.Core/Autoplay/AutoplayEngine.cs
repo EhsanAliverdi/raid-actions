@@ -681,20 +681,32 @@ public sealed class AutoplayEngine(IReadOnlyList<IActivity> activities, IPlayGam
             ctx.QuestsStale = true;   // a new game day: new quests
         }
         if (ctx.Day.QuestsReadUtc is not null) ctx.Day.Needs = [.. ctx.QuestNeeds];
+        if (ctx.LastResources?.Level is { } level and > 0) ctx.Day.Level = level;
+        // The account read is a daily job too (bot round 28, Daily chores): done once the account has been read today.
+        if (ctx.LastResources is { } read && ctx.Day.IsDay(read.Utc))
+            ctx.Day.Upsert(new DayItem("account:read", "Chores", "Account read", DayState.Done, 1, 0, null, Kind: DayKinds.Chores,
+                Status: ctx.Day.Level > 0 ? $"read, account level {ctx.Day.Level}" : "read"), now);
+        // Bot round 28: an area that is switched off shows as "unable" (the four groups: Endless, Limited, Missions, Quests); back on, the item goes.
+        foreach (var off in activities.Where(a => !a.IsEnabled(ctx.Settings)))
+        {
+            ctx.Day.Upsert(DayKinds.Off(off, now), now);
+        }
         foreach (var a in activities.Where(a => a.IsEnabled(ctx.Settings)))
         {
+            ctx.Day.Items.RemoveAll(x => x.Id == a.Id + ":off");
             IReadOnlyList<DayItem>? items;
             try { items = a.DayItems(ctx) ?? DayItemFor(a, ctx); }
             catch (Exception e) when (e is not OperationCanceledException) { items = null; }
+            items = items?.Select(x => DayKinds.Stamp(x, a, ctx)).ToList();
             foreach (var i in items ?? []) ctx.Day.Upsert(i, now);
             DayItemKit.Retire(ctx.Day, a.Id, items ?? []);
             // Held for hours (locked, no team, repeated errors): to the day's list as "cannot", with the reason.
-            if (ctx.Held(a.Id) is { } held && held.Until - now >= LongHold)
+            if (DayKinds.AreaKind(a.Id) == DayKinds.Limited && ctx.Held(a.Id) is { } held && held.Until - now >= LongHold)   // an Endless area says "unable" in its own status
             {
                 // The area's own to-do item would say the same thing twice (Hydra waiting for the Clash: "to do" and "cannot"): the held item replaces it.
                 var plain = ctx.Day.Get(a.Id);
                 if (plain is { State: DayState.Todo }) ctx.Day.Items.Remove(plain);
-                ctx.Day.Upsert(new DayItem(a.Id + ":held", "Areas", Say(a.Name), DayState.Cannot, plain?.Done ?? 0, 0, held.Why), now);
+                ctx.Day.Upsert(new DayItem(a.Id + ":held", "Areas", Say(a.Name), DayState.Cannot, plain?.Done ?? 0, 0, DayKinds.LockedWords(held.Why, ctx.Day.Level), Kind: DayKinds.AreaKind(a.Id)), now);
             }
             else if (ctx.Day.Get(a.Id + ":held") is not null)
                 ctx.Day.Items.RemoveAll(x => x.Id == a.Id + ":held");

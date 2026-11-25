@@ -119,6 +119,24 @@ public sealed class ChoresActivity(IChoresGame game) : IActivity
     public const int MaxDotRepeats = 3;
     public static readonly TimeSpan NotClaimableFor = TimeSpan.FromHours(4);
 
+    /// <summary>
+    /// Bot round 15 (time audit 2026-11-25): a dot that stays lit for ever (the Shop's: 19 of 22 sweeps claimed nothing, 107 s each) was looked at again every
+    /// <see cref="NotClaimableFor"/>, 6 empty sweeps a day on each account. Each further empty run in a row doubles the wait, up to this; a run that claims,
+    /// or the dot going out, starts again at <see cref="NotClaimableFor"/>.
+    /// </summary>
+    public static readonly TimeSpan NotClaimableMax = TimeSpan.FromHours(12);
+
+    /// <summary>How long a dot is left after <paramref name="emptyRuns"/> runs in a row that claimed nothing (the first: <see cref="NotClaimableFor"/>).</summary>
+    public static TimeSpan NotClaimableAfter(int emptyRuns)
+    {
+        var wait = NotClaimableFor;
+        for (var i = 1; i < emptyRuns && wait < NotClaimableMax; i++) wait *= 2;
+        return wait < NotClaimableMax ? wait : NotClaimableMax;
+    }
+
+    /// <summary>Runs in a row that claimed nothing while the dot stayed lit, by job (kept across bots).</summary>
+    private readonly Dictionary<string, int> _emptyStreak = [];
+
     /// <summary>The look at the village's red dots ends a chain of runs only when it is this late (it is due every 20 minutes otherwise).</summary>
     private static readonly TimeSpan DotsLookLate = TimeSpan.FromMinutes(40);
 
@@ -205,7 +223,7 @@ public sealed class ChoresActivity(IChoresGame game) : IActivity
 
     private sealed record Saved(DateTime Market, DateTime Upgrade, DateTime Free, DateTime Inbox, DateTime Pass, DateTime Pit, Dictionary<string, DateTime> Paused, DateTime Clan = default,
         DateOnly? CheckIn = null, DateOnly? Cleanup = null, DateTime CheckInNext = default, DateTime CvcAt = default, Dictionary<string, DateTime>? NotClaimable = null,
-        Dictionary<string, int>? DotClaims = null, List<string>? EmptyRun = null, DateOnly? DotsNotedDay = null);
+        Dictionary<string, int>? DotClaims = null, List<string>? EmptyRun = null, DateOnly? DotsNotedDay = null, Dictionary<string, int>? EmptyStreak = null);
 
     private DateOnly? _checkInDay, _cleanupDay;
     private DateTime _cvcAt;
@@ -218,7 +236,7 @@ public sealed class ChoresActivity(IChoresGame game) : IActivity
 
     // The checks' next times kept for the next bot on the account (2026-11-06: each rotation restarted the bot and every reward page was opened again).
     public string? SaveState() => System.Text.Json.JsonSerializer.Serialize(new Saved(_marketAt, _upgradeAt, _freeAt, _inboxAt, _passAt, _pitAt, new(_paused), _clanAt, _checkInDay, _cleanupDay,
-        _checkInNext, _cvcAt, new(_notClaimable), new(_dotClaims), [.. _emptyRun]), AutoplayJson.Options);
+        _checkInNext, _cvcAt, new(_notClaimable), new(_dotClaims), [.. _emptyRun], null, new(_emptyStreak)), AutoplayJson.Options);
 
     public void LoadState(string json, DateTime utc)
     {
@@ -232,6 +250,7 @@ public sealed class ChoresActivity(IChoresGame game) : IActivity
         foreach (var (k, v) in s.NotClaimable ?? []) _notClaimable[k] = v;
         foreach (var (k, v) in s.DotClaims ?? []) _dotClaims[k] = v;
         foreach (var j in s.EmptyRun ?? []) _emptyRun.Add(j);
+        foreach (var (k, v) in s.EmptyStreak ?? []) _emptyStreak[k] = v;
         foreach (var j in _notClaimable.Keys) _notedStuck.Add(j);   // already said by the last bot
     }
 
@@ -399,9 +418,9 @@ public sealed class ChoresActivity(IChoresGame game) : IActivity
         var lit = dots.Select(d => (d.Button, d.Dot, Job: RedDots.For(d.Button, d.Dot).Job)).ToList();
         var litJobs = lit.Where(d => d.Job is not null).Select(d => d.Job!).ToHashSet();
         // A dot that went out: the job's memory goes with it.
-        foreach (var gone in _dotClaims.Keys.Concat(_notClaimable.Keys).Concat(_emptyRun).Concat(_notedStuck).Where(j => !litJobs.Contains(j)).Distinct().ToList())
+        foreach (var gone in _dotClaims.Keys.Concat(_notClaimable.Keys).Concat(_emptyRun).Concat(_notedStuck).Concat(_emptyStreak.Keys).Where(j => !litJobs.Contains(j)).Distinct().ToList())
         {
-            _dotClaims.Remove(gone); _notClaimable.Remove(gone); _emptyRun.Remove(gone); _notedStuck.Remove(gone);
+            _dotClaims.Remove(gone); _notClaimable.Remove(gone); _emptyRun.Remove(gone); _notedStuck.Remove(gone); _emptyStreak.Remove(gone);
         }
         foreach (var job in litJobs)
         {
@@ -411,12 +430,15 @@ public sealed class ChoresActivity(IChoresGame game) : IActivity
                 if (ctx.Utc < until) continue;                       // left until the dot goes out
                 _notClaimable.Remove(job); _dotClaims.Remove(job); _notedStuck.Remove(job);   // the hours passed: tried afresh
             }
-            var stuck = _emptyRun.Remove(job) ? $"the {JobLabel(job)} job claimed nothing"
+            var empty = _emptyRun.Remove(job);
+            if (empty) _emptyStreak[job] = _emptyStreak.GetValueOrDefault(job) + 1;
+            var stuck = empty ? $"the {JobLabel(job)} job claimed nothing"
                 : _dotClaims.GetValueOrDefault(job) >= MaxDotRepeats ? $"the {JobLabel(job)} job claimed {_dotClaims[job]} times and it is still lit" : null;
             if (stuck is not null)
             {
-                _notClaimable[job] = ctx.Utc + NotClaimableFor;
-                if (_notedStuck.Add(job)) ctx.Event(AreaId, "reddot", $"{buttons} dot stays lit but {stuck}: not opened again until the dot goes out (or {NotClaimableFor.TotalHours:0} hours)");
+                var wait = NotClaimableAfter(Math.Max(1, _emptyStreak.GetValueOrDefault(job)));
+                _notClaimable[job] = ctx.Utc + wait;
+                if (_notedStuck.Add(job)) ctx.Event(AreaId, "reddot", $"{buttons} dot stays lit but {stuck}: not opened again until the dot goes out (or {wait.TotalHours:0} hours)");
                 continue;
             }
             // Its job now: the timer that would have waited is cleared.
@@ -448,7 +470,7 @@ public sealed class ChoresActivity(IChoresGame game) : IActivity
     private void Judge(string job, int claimed)
     {
         if (!_byDot.Remove(job)) return;
-        if (claimed > 0) { _dotClaims[job] = _dotClaims.GetValueOrDefault(job) + 1; _emptyRun.Remove(job); }
+        if (claimed > 0) { _dotClaims[job] = _dotClaims.GetValueOrDefault(job) + 1; _emptyRun.Remove(job); _emptyStreak.Remove(job); }
         else _emptyRun.Add(job);
     }
 

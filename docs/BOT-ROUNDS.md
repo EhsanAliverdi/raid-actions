@@ -429,3 +429,11 @@ to the open one. Keeps are left to the learnt schedule (a new account has them o
 battles are replayed in time order through `StageTeamMemory.Record`, and the team with the best record (at least 2 wins, more wins than losses; most wins, then rate, then latest win) whose champions are all on the account and
 out of the vaults becomes Current and LastWon. No such team: the replay's own entry stands when its Current is available. The entry is `Seeded`: the game's own swapped-in team on the screen at that first visit is not taken for the
 player's hand-set team (the seeded team is fielded, log "seeded from the battle history"); afterwards the usual rule applies (a team the bot did not put there stands). Tests: `BotRound14Tests`.
+
+## Bot round 15 (2026-11-25): time audit
+
+Full audit and ranked wastes: [time-audit-2026-11-25.md](time-audit-2026-11-25.md). Three fixes:
+- Cursed City keeps each level's locked champions across bots (`CcDisabledStore`, `autoplay\cc-disabled.json`, valid for the rotation and 24 h): the first team search of a level leaves them out and a level whose list is known is not scanned again.
+- A red dot that stays lit with nothing to claim is left 4 h, then 8 h, then 12 h (`ChoresActivity.NotClaimableAfter`; a claim or the dot going out restarts at 4 h; saved with the chores state).
+- The account read is reused for 8 s (was 3 s) while no input was sent (`AccountReadReuse`).
+Tests: `BotRound15Tests`.

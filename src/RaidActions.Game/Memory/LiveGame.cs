@@ -191,7 +191,7 @@ public sealed class LiveGame : IDisposable
 
     /// <summary>
     /// The last account read and when it started. A full read (every champion and piece of gear, written to output/live) takes seconds, and Auto Play
-    /// asked for one many times a turn with nothing sent in between (Ehsan 2026-11-06: "you seem to be very slow"): reused for 3 s after it is done while no input was sent.
+    /// asked for one many times a turn with nothing sent in between (Ehsan 2026-11-06: "you seem to be very slow"): reused for 8 s (bot round 15; was 3 s) after it is done while no input was sent.
     /// </summary>
     private (SavedExport Data, DateTime StartedUtc, DateTime DoneUtc)? _lastRead;
 
@@ -204,7 +204,7 @@ public sealed class LiveGame : IDisposable
             {
                 var now = DateTime.UtcNow;
                 // Its age from when it was done (a read takes about 2 s: counted from its start, the next one never found it fresh); any input since it began: read again.
-                if (game._lastRead is { } last && now - last.DoneUtc < TimeSpan.FromSeconds(3) && (LastInputUtc?.Invoke() ?? DateTime.MaxValue) < last.StartedUtc)
+                if (game._lastRead is { } last && AccountReadReuse.Fresh(now, last.StartedUtc, last.DoneUtc, LastInputUtc?.Invoke()))
                     return last.Data;
                 var clock = System.Diagnostics.Stopwatch.StartNew();
                 var dir = Path.Combine(game._paths.Output, "live");
@@ -273,4 +273,22 @@ internal sealed class CoreObjects(GameSession session, OffsetConfig offsets) : I
     public int? NullableInt(ulong obj, string type, string member) => R.ReadNullableInt32(obj + (ulong)offsets.Field(type, member).Offset, $"{type}.{member}");
     public IReadOnlyList<ulong> RefList(ulong list, int max) => R.ReadReferenceList(list, max, "list");
     public string? EnumName(string enumType, int value) => offsets.Enum(enumType).TryGetValue(value, out var n) ? n : null;
+}
+
+/// <summary>
+/// When the last account read may be handed out again (bot round 15, time audit 2026-11-25). The 3-second window of 2026-11-06 missed most repeats: of 2,085 reads in
+/// two days (4,934 s, 2.4 s each), 324 came within 10 s of the one before with nothing sent to the game in between (789 s), 201 of them within 6 s: the engine's own
+/// read, the plan's read and the simulation's read of the same state, one after the other. The guard is unchanged: any input since the read began forces a new one.
+/// </summary>
+public static class AccountReadReuse
+{
+    /// <summary>How long after it is done a read stands while no input was sent.</summary>
+    public static readonly TimeSpan Window = TimeSpan.FromSeconds(8);
+
+    /// <param name="now">The time of the new request.</param>
+    /// <param name="startedUtc">When the last read began.</param>
+    /// <param name="doneUtc">When it was done.</param>
+    /// <param name="lastInputUtc">When the app last sent input to the game; null when it cannot say (then nothing is reused).</param>
+    public static bool Fresh(DateTime now, DateTime startedUtc, DateTime doneUtc, DateTime? lastInputUtc) =>
+        now - doneUtc < Window && now >= doneUtc && (lastInputUtc ?? DateTime.MaxValue) < startedUtc;
 }

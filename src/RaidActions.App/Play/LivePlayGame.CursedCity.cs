@@ -51,8 +51,10 @@ public sealed partial class LivePlayGame : ICursedCityGame
     private void LoadLocked(DateTime? rotation, string difficulty)
     {
         if (_ccRotation is not null && _ccRotation == rotation && _ccLockDifficulty == difficulty) return;
+        var rotationChanged = _ccRotation != rotation || !_ccDisabledLoaded;
         _ccRotation = rotation;
         _ccLockDifficulty = difficulty;
+        if (rotationChanged) LoadDisabled();
         _ccLocked.Clear();
         try
         {
@@ -61,6 +63,34 @@ public sealed partial class LivePlayGame : ICursedCityGame
             else _ccLocked.Clear();
         }
         catch (Exception e) when (e is IOException or System.Text.Json.JsonException) { }
+    }
+
+    private bool _ccDisabledLoaded;
+    private DateTime? _ccDisabledSince;
+    private string DisabledFile => Path.Combine(Path.GetDirectoryName(LockedFile)!, "cc-disabled.json");
+
+    /// <summary>
+    /// The champions each level showed locked, kept by <see cref="CcDisabledStore"/> for the rotation (bot round 15): the levels' first team search then
+    /// leaves them out, and a level whose list is known is not scanned again (its list was read by an earlier bot).
+    /// </summary>
+    private void LoadDisabled()
+    {
+        _ccDisabledLoaded = true;
+        _ccDisabled.Clear();
+        var (levels, since) = CcDisabledStore.Load(DisabledFile, _ccRotation, DateTime.UtcNow);
+        _ccDisabledSince = since;
+        foreach (var (level, ids) in levels)
+        {
+            _ccDisabled[level] = ids;
+            _ccScanned.Add(level);
+        }
+        if (levels.Count > 0) log($"autoplay: Cursed City: {levels.Count} level(s)' locked champions known from an earlier bot ({string.Join(", ", levels.Select(l => $"{l.Key}: {l.Value.Count}"))}); their lists are not scanned again");
+    }
+
+    private void SaveDisabled()
+    {
+        _ccDisabledSince ??= DateTime.UtcNow;
+        CcDisabledStore.Save(DisabledFile, _ccRotation, _ccDisabledSince.Value, _ccDisabled);
     }
 
     private void SaveLocked()
@@ -277,6 +307,7 @@ public sealed partial class LivePlayGame : ICursedCityGame
             _ccScanned.Add(level.Stage.Id);
             var disabledHere = _ccDisabled.TryGetValue(level.Stage.Id, out var dh) ? dh : _ccDisabled[level.Stage.Id] = [];
             foreach (var id in shownLocked) disabledHere.Add(id);
+            SaveDisabled();
             await CloseTeamScreen(ct);
             var lockedPlanned = team.Where(shownLocked.Contains).ToList();
             log($"autoplay: {where}: the list shows {shownLocked.Count} locked champion(s){(lockedPlanned.Count > 0 ? $", {lockedPlanned.Count} of the planned team" : "")}");
@@ -302,6 +333,7 @@ public sealed partial class LivePlayGame : ICursedCityGame
                 if (seen.Count >= 2) _ccLocked.Add(id);
             }
             SaveLocked();
+            SaveDisabled();
             log($"autoplay: not pickable for this level with the slots emptied: {string.Join(", ", e.Shown.Append((e.HeroId, e.State)).Distinct().Select(x => $"#{x.Item1}:{x.Item2}"))}");
             await CloseTeamScreen(ct);
             return new BattleOutcome(BattleResult.Retry, $"{disabled.Count - before} champion(s) cannot join this level: planning it again without them");

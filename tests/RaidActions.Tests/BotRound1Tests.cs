@@ -40,6 +40,10 @@ public class BotRound1Tests
     [InlineData("village-battle", "VillageHUD", "VillageHUD", false, true)]       // the village's Battle tap that changed nothing
     [InlineData("clan-demonlord", "AllianceActivityHUD", "AllianceActivityHUD", false, true)]
     [InlineData("dt-difficulty", "DoomTowerHUD", "DoomTowerHUD", false, true)]
+    [InlineData("brew-open", "HeroesDevelopmentDialog", "HeroesDevelopmentDialog", false, true)]       // the Tavern's Brew tap (log 2026-11-25 10:34)
+    [InlineData("pass-card", "BattlePassAggregatorDialog", "BattlePassAggregatorDialog", false, true)] // a pass card on the hub ("pass 4 opens", 4 times)
+    [InlineData("brew-open", "HeroesDevelopmentDialog", "InstantBrewLevelUpOverlay", false, false)]    // it opened (late): no second tap
+    [InlineData("brew-open", "HeroesDevelopmentDialog", "HeroesDevelopmentDialog", true, false)]
     [InlineData("village-battle", "VillageHUD", "VillageHUD", true, false)]        // only once
     [InlineData("village-battle", "VillageHUD", "MessageBox", false, false)]       // something else came up: never tap over it
     [InlineData("village-battle", "VillageHUD", "ArenaDialog", false, false)]      // it opened (late): no second tap

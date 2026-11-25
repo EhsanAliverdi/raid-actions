@@ -1673,6 +1673,33 @@
         }
       }
     },
+    "Client.ViewModel.Contextes.BattlePassAggregator.BattlePassAggregatorItemContext": {
+      "kind": "class",
+      "offsetsRelativeTo": "object",
+      "fields": {
+        "_anyPrizeAvailable": {
+          "offset": "0x60",
+          "type": "BoolProperty",
+          "field": "_anyPrizeAvailable",
+          "source": "field",
+          "status": "direct"
+        },
+        "_locked": {
+          "offset": "0x68",
+          "type": "BoolProperty",
+          "field": "_locked",
+          "source": "field",
+          "status": "direct"
+        },
+        "_unlockLevel": {
+          "offset": "0x88",
+          "type": "IntProperty",
+          "field": "_unlockLevel",
+          "source": "field",
+          "status": "direct"
+        }
+      }
+    },
     "Client.ViewModel.Contextes.Arena3x3Dialog.Tabs.Battle.Arena3x3BattleOpponentItemContext": {
       "kind": "class",
       "offsetsRelativeTo": "object",

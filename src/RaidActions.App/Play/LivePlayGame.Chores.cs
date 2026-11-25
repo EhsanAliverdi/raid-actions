@@ -472,9 +472,16 @@ public sealed partial class LivePlayGame : IChoresGame
             if (Top(await ReadState(ct)) == Hub)
             {
                 // Several passes (a new account): each card's pass in turn; a locked card opens nothing and is left.
-                var cards = (await Read(ct)).Targets.Count(t => t.Kind == "pass-card");
+                var cardTargets = (await Read(ct)).Targets.Where(t => t.Kind == "pass-card").ToList();
+                var cards = cardTargets.Count;
                 for (var k = 0; k < cards; k++)
                 {
+                    // Bot round 19: a pass the account level does not reach opens nothing (its click only toasts "reach level N"); not tapped at all.
+                    if (PassHub.IsLocked(cardTargets.FirstOrDefault(t => t.Id == k)?.Note))
+                    {
+                        log($"autoplay: pass {k + 1} is locked ({cardTargets.First(t => t.Id == k).Note}): not tapped");
+                        continue;
+                    }
                     // A card outside the hub's scroll view is dragged in first (2026-11-24: "pass-card: not fully visible (outside its scroll
                     // viewport)" stopped the whole pass job for an hour, the Events and Tournaments rewards with it); one that still cannot be reached is left.
                     try
@@ -578,17 +585,30 @@ public sealed partial class LivePlayGame : IChoresGame
         return claimed;
     }
 
-    /// <summary>The side menu left open (its last items absent) covers the village's buttons: closed with its toggle, or Esc when the toggle is off the window.</summary>
+    /// <summary>
+    /// The side menu left open (its last items absent, or one that threw half way) covers the village: its out-of-panel catcher takes the first tap on anything
+    /// else (bot round 19: the first Events tap of every visit, 8 of 8, only closed the menu and the bot waited 8 s before sending it again). Closed with a tap
+    /// outside its panel (HiddenMenuContext.OnOutOfPanelClick), else its toggle. Never Esc: in the village the game's back key opens the exit box
+    /// (2026-11-25: "Esc sent to close it" was followed by "clicked ExitMessageBox" on every visit, 3 s, and the menu stayed open).
+    /// </summary>
     private async Task CloseSideMenuAsync(CancellationToken ct)
     {
         var (s, ts, _) = await Read(ct);
-        if (Top(s) != PlayTargets.VillageHudView || !ts.Any(t => t.Kind == "menu-item" && t.Rect is { X: >= 0 })) return;
+        if (Top(s) != PlayTargets.VillageHudView || !SideMenuOut(ts)) return;
+        if (ts.Any(t => t.Kind == "menu-close" && t.NotClickable is null))
+        {
+            try { await Click("menu-close", null, (_, scan) => !SideMenuOut(scan().Targets), "the side menu closes", ct, within: TimeSpan.FromSeconds(4)); await Pause(400, ct); return; }
+            catch (PlayStopException e) { log($"autoplay: side menu: the tap outside its panel did not close it: {e.Message}"); }
+        }
         if (ts.FirstOrDefault(t => t.Kind == "menu-open") is { Rect: { X: >= 0 } })
-            try { await Click("menu-open", null, (_, scan) => !scan().Targets.Any(t => t.Kind == "menu-item" && t.Rect is { X: >= 0 }), "the side menu closes", ct, within: TimeSpan.FromSeconds(4)); return; }
+            try { await Click("menu-open", null, (_, scan) => !SideMenuOut(scan().Targets), "the side menu closes", ct, within: TimeSpan.FromSeconds(4)); await Pause(400, ct); return; }
             catch (PlayStopException) { }
-        if (Game.Window.GameWindow.Find().Window is { } w && Input.MouseInput.SendEscape(w) is null) log("autoplay: side menu: Esc sent to close it");
-        await Pause(800, ct);
+        log("autoplay: side menu: still open (no way to close it found)");
+        await Pause(300, ct);
     }
+
+    /// <summary>The side menu is out: one of its items is on the screen (not slid off to the left).</summary>
+    public static bool SideMenuOut(IEnumerable<UiTarget> targets) => targets.Any(t => t.Kind == "menu-item" && t.Rect is { X: >= 0 });
 
     /// <summary>
     /// An opened daily login program (7/14-day, monthly, 90-day, advent calendar): every enabled Collect, once each (a day item that stays after its tap is
@@ -650,6 +670,8 @@ public sealed partial class LivePlayGame : IChoresGame
     {
         var (s, _, _) = await Read(ct);
         if (Top(s) != PlayTargets.VillageHudView) await ToVillage(ct);
+        // Bot round 19: a side menu still out swallows the first tap on the Events button (its out-of-panel catcher); closed first, whatever left it open.
+        await CloseSideMenuAsync(ct);
         // Only when the village's Events button has its red dot, and then only the cards with theirs (Ehsan 2026-11-17: "you should not go to every event.
         // just the one has red dot and claim if there is anything to claim").
         if ((await Read(ct)).Targets.FirstOrDefault(t => t.Kind == "event-card" && t.Id == -1) is not { Note: "open dot" })

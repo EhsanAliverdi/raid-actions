@@ -252,6 +252,7 @@
                   "Client.ViewModel.Contextes.CooperationEventDialog.RewardsTab.CooperationEventPersonalRewardContext":  [ "_collected", "_available" ],
                   "Client.ViewModel.Contextes.CooperationEventDialog.RewardsTab.CooperationEventGlobalRewardContext":  [ "_collected", "_available" ],
                   "Client.ViewModel.Contextes.ConquestEvent.BottomMenu.ConquestEventQuestRewardItemContext":  [ "_isClaimed", "_isAvailableToClaim", "_isPremium" ],
+                  "Client.ViewModel.Contextes.BattlePassAggregator.BattlePassAggregatorItemContext":  [ "_anyPrizeAvailable", "_locked", "_unlockLevel" ],
                   "Client.ViewModel.Contextes.Arena3x3Dialog.Tabs.Battle.Arena3x3BattleOpponentItemContext":  [ "_arenaOpponent", "_teamPower", "_opponentStatusId", "_onQuarantine" ],
                   "Client.ViewModel.Contextes.Arena3x3Dialog.Tabs.Battle.Arena3x3BattleTabContext":  [ "_freeRefreshAvailable", "_freeRefreshTimeLeft" ],
                   "Client.ViewModel.Contextes.Masteries.BuyMasteriesOverlayContext":  [ "_gemsPrice" ],

@@ -241,6 +241,7 @@ public static partial class PlayTargets
     private const string VillageHudCtx = "Client.ViewModel.Contextes.VillageHUDContext";
     private const string CvcReward = "Client.ViewModel.Contextes.CvcTournament.Tabs.Versus.CvcVersusRewardContext";
     private const string CvcButton = "Client.ViewModel.Contextes.CvcTournament.CvcTournamentButtonContext";
+    private const string PassHubItem = "Client.ViewModel.Contextes.BattlePassAggregator.BattlePassAggregatorItemContext";
     private const string QuestClaimAll = "Client.ViewModel.Contextes.Quests.QuestClaimAllButtonContext";
     private const string QuestsDialog = "Client.ViewModel.Contextes.Quests.QuestsDialogContext";
     // The tab's own reward (bot round 9, 2026-11-25; Ehsan: "when you finish and claim all daily, weekly, monthly quests, for each there is a reward at the top that
@@ -330,7 +331,7 @@ public static partial class PlayTargets
         "mode-campaign", "campaign-region", "village-tavern", "village-heroes", "champion-tavern", "tavern-rankup-tab", "tavern-fast-rankup", "fastrankup-grade", "fastrankup-item",
         "fastrankup-go", "fastrankup-filter", "food-filter-apply", "village-portal", "portal-shard", "portal-summon1",
         "mode-clan", "clan-quickjoin", "clan-demonlord", "clan-hydra", "clan-chimera", "clan-difficulty", "clan-battle", "clan-collect", "clan-continue", "clan-chests", "clan-score", "clan-chest", "live-open", "live-find", "live-register", "live-reward", "resource-add", "refill-use", "live-state", "live-phase", "live-slot", "live-confirm",
-        "mode-dt", "dt-stage", "dt-final-boss", "live-badge", "pass-card", "menu-open", "menu-item", "reward-claim", "reward-tab", "event-card", "event-claimall", "event-close", "challenge-confirm", "wizard-next", "wizard-arrow", "mastery-tab", "mastery-open", "mastery-node", "mastery-learn", "mastery-getmax", "mastery-buy", "mastery-unlock", "village-academy", "pit-slot", "pit-hero", "pit-confirm", "dt-difficulty", "dt-difficulty-item", "battle-pause", "battle-giveup", "battle-giveup-yes", "village-market", "village-gems", "village-shop", "shop-free", "shop-gift", "shop-claim", "shop-section", "shop-subtab", "village-pass", "village-challenges", "village-clan", "clan-tab", "clan-checkin", "pass-tab", "challenge-tab", "pass-claim", "market-item", "market-get", "tavern-level-tab", "tavern-hero", "tavern-deselect", "tavern-levelup",
+        "mode-dt", "dt-stage", "dt-final-boss", "live-badge", "pass-card", "menu-open", "menu-item", "menu-close", "reward-claim", "reward-tab", "event-card", "event-claimall", "event-close", "challenge-confirm", "wizard-next", "wizard-arrow", "mastery-tab", "mastery-open", "mastery-node", "mastery-learn", "mastery-getmax", "mastery-buy", "mastery-unlock", "village-academy", "pit-slot", "pit-hero", "pit-confirm", "dt-difficulty", "dt-difficulty-item", "battle-pause", "battle-giveup", "battle-giveup-yes", "village-market", "village-gems", "village-shop", "shop-free", "shop-gift", "shop-claim", "shop-section", "shop-subtab", "village-pass", "village-challenges", "village-clan", "clan-tab", "clan-checkin", "pass-tab", "challenge-tab", "pass-claim", "market-item", "market-get", "tavern-level-tab", "tavern-hero", "tavern-deselect", "tavern-levelup",
         "village-referral", "referral-getlink", "village-cvc", "cvc-tab", "cvc-claim", "cvc-reward", "cvc-status", "loyalty-claim",
         "village-gifts", "gifts-status", "battle-info", "gift-prize", "village-quests", "quest-tab", "quest-claim-all", "quest-claim", "quest-tab-reward", "challenge-prize", "event-reward", "event-tab", "village-missions", "mission-item",
         "arena-tag", "tag-opponent", "tag-refresh", "arena-defence-slot", "defence-save", "noaura-confirm", "tag-tab", "pit-levelup", "brew-open", "brew-grade", "brew-item", "brew-hero", "brew-upgrade", "brew-close", "ascend-tab", "ascend-max", "ascend-go", "bg-result", "bg-running", "autoclimb-checkbox",
@@ -458,6 +459,7 @@ public static partial class PlayTargets
             classic = Try(() => g.Ref(n.Context!.Address, ArenaMap, "_arena1x1"), 0UL, notes, "ArenaMapContext._arena1x1");
             tagItem = Try(() => g.Ref(n.Context!.Address, ArenaMap, "_arena3x3"), 0UL, notes, "ArenaMapContext._arena3x3");
         }
+        List<(int Node, string? Note)>? passHub = null;
         List<ArenaRow>? tagRows = null;
         bool? tagFree = null;
         string? tagFreeText = null;
@@ -762,6 +764,15 @@ public static partial class PlayTargets
                         new ClientRect(row.X + row.Width * 0.1f, row.Y + row.Height * 0.25f, row.Width * 0.5f, row.Height * 0.5f), n.ActiveInHierarchy, true, inside, false, n.Path,
                         $"{name}; {(selected == true ? "selected" : "not selected")}; {(unlocked == false ? "locked" : "unlocked")}; type {type}",
                         ClientWidth: t.ClientWidth, ClientHeight: t.ClientHeight));
+                    break;
+                }
+                case PassHubItem:
+                {
+                    // A pass card the account level does not reach opens nothing (bot round 19); the click only toasts "reach level N".
+                    var locked = Try(() => BoolValue(g, g.Ref(c.Address, PassHubItem, "_locked")), null, notes, "BattlePassAggregatorItemContext._locked");
+                    var unlock = Try(() => IntValue(g, g.Ref(c.Address, PassHubItem, "_unlockLevel")), null, notes, "BattlePassAggregatorItemContext._unlockLevel");
+                    var prize = Try(() => BoolValue(g, g.Ref(c.Address, PassHubItem, "_anyPrizeAvailable")), null, notes, "BattlePassAggregatorItemContext._anyPrizeAvailable");
+                    (passHub ??= []).Add((i, PassHub.Note(locked, unlock, prize)));
                     break;
                 }
                 case QuestClaimAll:
@@ -1665,6 +1676,14 @@ public static partial class PlayTargets
                 or "Loyalty7DayProgram_h" or "LoyaltyProgramsAggregator_h"
                 && x.Path.Contains("/HiddenMenu/", StringComparison.Ordinal) && x.Interactable is not null && x.ActiveInHierarchy && x.Screen is not null))
                 targets.Add(Make("menu-item", $"side menu: {x.Name}", x, x, x.Name));
+            // The open menu's out-of-panel click catcher (bot round 19; HiddenMenuContext.OnOutOfPanelClick -> Hide): HiddenMenu/UiCollider_h is active only while
+            // the menu is out and covers the village behind it. The first tap on anything else (the Events button, 2026-11-25: 8 visits of 8) is swallowed by it and
+            // only closes the menu; its right part (clear of the panel) is the way to close it. Esc would open the game's exit box instead.
+            foreach (var x in nodes.Where(x => x.Name == "UiCollider_h" && x.Path.EndsWith("/HiddenMenu/UiCollider_h", StringComparison.Ordinal) && x.Interactable is not null && x.ActiveInHierarchy && x.Screen is not null).Take(1))
+            {
+                var r = x.Screen!.Value;
+                targets.Add(Make("menu-close", "village: outside the side menu", x, x, null) with { Rect = new ClientRect(r.X + r.Width * 0.7f, r.Y + r.Height * 0.4f, r.Width * 0.2f, r.Height * 0.2f) });
+            }
             // Its red dot in the note (2026-11-17, Ehsan: "just the one has red dot and claim if there is anything to claim").
             for (var i = 0; i < nodes.Count; i++)
             {
@@ -1746,7 +1765,9 @@ public static partial class PlayTargets
         if (t.View == "BattlePassAggregatorDialog")
         {
             var cards = nodes.Where(x => x.Name == "Background" && x.Interactable is not null && x.ActiveInHierarchy && x.Screen is not null).OrderBy(x => x.Screen!.Value.X).ToList();
-            for (var k = 0; k < cards.Count; k++) targets.Add(Make("pass-card", $"pass hub: card {k + 1}", cards[k], cards[k], null, id: k));
+            // The card's own item context says whether the pass is open to this account (bot round 19): a locked card carries "locked: reach account level N".
+            string? NoteOf(UiNode bg) => passHub?.Where(p => bg.Path.StartsWith(nodes[p.Node].Path + "/", StringComparison.Ordinal)).Select(p => p.Note).FirstOrDefault();
+            for (var k = 0; k < cards.Count; k++) targets.Add(Make("pass-card", $"pass hub: card {k + 1}", cards[k], cards[k], NoteOf(cards[k]), id: k));
         }
 
         // The game's tutorial (WizardView, a new account, 2026-11-03): its Next, or where its arrow points (ArrowHolder is the arrow's tip). Its elements read

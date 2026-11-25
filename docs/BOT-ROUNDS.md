@@ -493,3 +493,27 @@ Deploy: build raid-actions bot17 (`-p:AcceptCoreChanges=true`); the new offsets 
 Full check: [live-check-2026-11-25.md](live-check-2026-11-25.md). Fixed: the login programs' day item no longer counts as a claim every pass run (`LoyaltyVisits`: pressed once a UTC day, empty for 3 h), which made the pass
 job repeat itself twice per account turn (about 4 minutes); the "hands off" line is said once per input (jittering input time); the inbox "left this time" key leaves out the time left; errors from our own code name their first stack frame.
 Tests: `BotRound18Tests`.
+
+## Bot round 19 (2026-11-25, branch bot19): the three items round 18 left open
+
+**1. The first tap on Events is lost on every visit (8 of 8; about 9 s each).** Cause: the side menu. The pass job reads the menu's login programs just before the Events visit; the last item (AdventCalendar_h) is absent, the menu stays
+out, and `CloseSideMenuAsync` sent Esc because the toggle is off the window while the menu is out. In the village Esc is the game's back key: it opened the exit box (`step 0: clicked ExitMessageBox: BTN_Close1_h (stay in the game)`,
+3 s, on every visit) and did not close the menu. The menu's out-of-panel catcher (`HiddenMenu/UiCollider_h`, `HiddenMenuContext.OnOutOfPanelClick` -> `Hide`; active only while the menu is out) then took the first Events tap and only closed
+the menu; the repeat of an opening tap 8 s later landed. Fix: new target `menu-close` (a tap on the right part of that catcher); `CloseSideMenuAsync` uses it, then the toggle, never Esc; `ClaimEventsAsync` closes a menu still out before its first tap.
+Expected: no exit box (3 s), no lost tap (9 s) on each Events visit.
+
+**2. Pass card 4 never opens (165078741 only, 7 runs).** Cause: the card is a pass the account level does not reach. `BattlePassAggregatorItemContext.Set` sets `_locked` = account level < `MinRequiredLevelToUnlock` and `OpenBattlePass`
+on a locked card only pushes the toast "reach level N" and returns (decompiled, 11.95). The bot tapped it twice and waited 6 s each. Fix: the card's `_locked` / `_unlockLevel` / `_anyPrizeAvailable` (offsets 0x68 / 0x88 / 0x60, added to
+ui-names.json and ui-offsets.json) become the target's note (`PassHub.Note`: "locked: reach account level N"); the pass job logs "pass 4 is locked (...): not tapped" and goes on. An unreadable flag leaves the old behaviour.
+
+**3. Inbox Collect does not take Token / "Silver" entries.** Cause: the cap. `InboxRewardItemContext.Collect` runs `ValidateCollect` first; a token prize goes through `ArenaTokenLimitValidator` (Tag: `Arena3x3TokenLimitValidator`,
+Live: `LiveArenaTokenLimitValidation`) whose `Validate` is "not `TokensLimitReached`" (resource >= `MaxTokens` 10 / `MaxArena3X3Tokens` 10 / `MaxLiveArenaTokens` 5, from GameplayData). At the cap `Notify` pushes the toast "inbox collect
+token refill" and the entry stays: no window, so the bot's tap "did not take it" after 8 s. The "Silver ... ResourceTokensMax" entries are the Classic Arena refill (item 3/0), mislabelled Silver by their resource type, and "Quest Reward Token"
+is plain tokens: all five failures of the day are token-type, none a gift or booster. The owner's rule is kept: the token entries are taken only within a day (refills in the last 2 hours), gifts only in their last day, any entry with "boost" in it
+only in its last day (`CollectInbox.match`, whatever the caller asked); an unreadable time is never taken. Fix: `InboxCaps.AtCap` (resource read before the visit and again after each token entry): a token entry whose resource is at its cap is not
+pressed and logged once ("not pressed: Token are at the cap (10 of 10) ... the arena spends them first, a later visit takes it"). Not changed: a refill that would expire while the tokens stay full is lost (the arena spends tokens first).
+Not proven from the logs: the token counts at 16:32 (the account file is overwritten); the cause is the code path, the evidence that every refused entry is a token entry.
+
+Tests: `BotRound19Tests` (11): side menu out rule, `menu-close` allowed and not an opening kind, pass card lock notes (4 cases, unreadable flags), inbox cap (Classic at/below cap incl. fractional regeneration, Tag and Live caps, non-token gifts,
+the "Silver" refill), the booster / last-day rule. Full suite on a scratch build: 793 tests, the same 31 environmental failures as rounds 3 to 18.
+Needs a live look: `menu-close` on a real open menu (the dry run lists it as `village: outside the side menu`), the first Events visit after it (no "tap changed nothing"), "pass 4 is locked" on 165078741, the first "not pressed ... at the cap" line.

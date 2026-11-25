@@ -632,7 +632,7 @@ public sealed partial class LivePlayGame(LiveGame game, UnityUi ui, string folde
 
     /// <summary>Collects every inbox entry <paramref name="match"/> takes; what the account gained of <paramref name="resource"/>.</summary>
     /// <summary>A booster in the inbox (XP, Silver, Energy, ...: its icon or text says "Booster" or "Boost").</summary>
-    internal static bool IsBooster(InboxEntry e) => System.Text.RegularExpressions.Regex.IsMatch($"{e.Title} {e.Message} {e.Icon}", "boost", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+    public static bool IsBooster(InboxEntry e) => System.Text.RegularExpressions.Regex.IsMatch($"{e.Title} {e.Message} {e.Icon}", "boost", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
 
     private async Task<double> CollectInbox(Func<InboxEntry, bool> asked, string resource, string what, bool dryRun, CancellationToken ct)
     {
@@ -641,7 +641,8 @@ public sealed partial class LivePlayGame(LiveGame game, UnityUi ui, string folde
         // A collected entry stays listed for a moment, no longer valid (2026-11-16: "did not take it" was logged while the game had taken it): not counted.
         bool match(InboxEntry e) => e.Valid != false && asked(e) && (!IsBooster(e) || ChoreRules.ExpiresWithinADay(e.Expires));
         _inboxTaken = 0;
-        var before = (await game.Account.ReadAsync(ct)).Account.Resources.GetValueOrDefault(resource);
+        var resources = new Dictionary<string, double>((await game.Account.ReadAsync(ct)).Account.Resources);
+        var before = resources.GetValueOrDefault(resource);
         await GoHomeAsync(ct);
         await Click("village-inbox", null, (s2, _) => Has(s2, PlayTargets.InboxView), "the inbox opens", ct);
         await Pause(1500, ct);
@@ -650,15 +651,19 @@ public sealed partial class LivePlayGame(LiveGame game, UnityUi ui, string folde
         // Entries left this time (over a cap, or Collect did not take them): skipped, the next ones collected (2026-11-16, Smasher8465: one capped Quest
         // Reward stopped the whole inbox and eleven free gifts stayed).
         var left = new HashSet<string>();
+        var capSaid = new HashSet<string>();
         static string KeyOf(InboxEntry e) => InboxEntryKey(e);
         for (var n = 0; n < 20; n++)
         {
             var (_, _, play) = await Read(ct);
             // The soonest to expire first (Ehsan 2026-11-08: "many of them about to expire").
-            var entry = play.Inbox.Where(e => match(e) && e.Collect?.NotClickable is null && !left.Contains(KeyOf(e))).OrderBy(e => ChoreRules.MinutesLeft(e.Expires) ?? double.MaxValue).FirstOrDefault();
+            // A token entry with its resource at the cap is refused by the game with a toast (bot round 19: InboxCaps); not pressed, said once.
+            foreach (var capped in play.Inbox.Where(e => match(e) && InboxCaps.AtCap(e, resources) is not null && capSaid.Add(KeyOf(e))))
+                log($"autoplay: inbox: [{capped.Title}|{capped.Message}|{capped.Icon}|{capped.Expires}] not pressed: {InboxCaps.AtCap(capped, resources)}; the arena spends them first, a later visit takes it");
+            var entry = play.Inbox.Where(e => match(e) && e.Collect?.NotClickable is null && !left.Contains(KeyOf(e)) && InboxCaps.AtCap(e, resources) is null).OrderBy(e => ChoreRules.MinutesLeft(e.Expires) ?? double.MaxValue).FirstOrDefault();
             if (entry is null)
             {
-                if (n == 0) log($"autoplay: inbox: no {what} ({play.Inbox.Count} entries: {string.Join("; ", play.Inbox.Select(e => $"[{e.Title}|{e.Message}|{e.Icon}|{e.Expires}]").Take(10))}). Screen dump: {DumpScreen("inbox")}");
+                if (n == 0 && capSaid.Count == 0) log($"autoplay: inbox: no {what} ({play.Inbox.Count} entries: {string.Join("; ", play.Inbox.Select(e => $"[{e.Title}|{e.Message}|{e.Icon}|{e.Expires}]").Take(10))}). Screen dump: {DumpScreen("inbox")}");
                 break;
             }
             if (dryRun)
@@ -691,6 +696,8 @@ public sealed partial class LivePlayGame(LiveGame game, UnityUi ui, string folde
                 continue;
             }
             _inboxTaken++;
+            // What it filled changes the cap check of the next token entry.
+            if (InboxCaps.TokenResource(entry) is not null) resources = new Dictionary<string, double>((await game.Account.ReadAsync(ct)).Account.Resources);
             log($"autoplay: inbox: collected [{entry.Title}|{entry.Message}|{entry.Icon}|{entry.Expires}] ({what})");
             if (Top(s3) == "GachaChestOverlay") { await CloseChestWindow(ct); s3 = await ReadState(ct); }
             if (Top(s3) is { } top && top != PlayTargets.InboxView && top.EndsWith("Overlay", StringComparison.Ordinal)) await Back(top, ct);

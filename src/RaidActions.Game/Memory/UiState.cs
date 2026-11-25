@@ -78,6 +78,16 @@ public sealed record ChampionScreenState(int? HeroId, int? SelectedHeroId, int? 
 
     /// <summary>The champion the screen shows, only when every part of it agrees.</summary>
     public int? Champion => HeroId is { } h && (SelectedHeroId is null || SelectedHeroId == h) && (DetailsHeroId is null || DetailsHeroId == h) ? h : null;
+
+    // Equality by the slots' contents (2026-11-25 live: the record compared the two reads' dictionaries by reference, so LiveGame's "two reads agree" check never
+    // passed on the champion screen and every gear run stopped with "the UI changed between reads").
+    public bool Equals(ChampionScreenState? o) => o is not null && HeroId == o.HeroId && SelectedHeroId == o.SelectedHeroId && DetailsHeroId == o.DetailsHeroId
+        && InventoryArtifactId == o.InventoryArtifactId && DetailsTab == o.DetailsTab && ViewState == o.ViewState && SameSlots(Slots, o.Slots);
+
+    public override int GetHashCode() => HashCode.Combine(HeroId, SelectedHeroId, DetailsHeroId, InventoryArtifactId, DetailsTab, ViewState, Slots?.Count ?? -1);
+
+    private static bool SameSlots(IReadOnlyDictionary<string, int>? a, IReadOnlyDictionary<string, int>? b) =>
+        a is null || b is null ? a is null && b is null : a.Count == b.Count && a.All(kv => b.TryGetValue(kv.Key, out var v) && v == kv.Value);
 }
 
 /// <summary>The game's UI as read from memory: the open views (in the view master's order), whether the UI is blocked, the champion screen.</summary>

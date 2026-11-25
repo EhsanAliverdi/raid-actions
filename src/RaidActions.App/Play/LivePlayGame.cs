@@ -637,6 +637,23 @@ public sealed partial class LivePlayGame(LiveGame game, UnityUi ui, string folde
     /// <summary>The entries the last <see cref="CollectInbox"/> really took (one left at the game's over-the-cap warning is not counted).</summary>
     private int _inboxTaken;
 
+    /// <summary>Token resources whose last-day inbox entry sat at the cap in the last inbox visits (bot round 22); drained by <see cref="TakeCappedRefills"/>.</summary>
+    private readonly HashSet<string> _cappedRefills = [];
+
+    public IReadOnlyCollection<string> TakeCappedRefills()
+    {
+        var r = _cappedRefills.ToArray();
+        _cappedRefills.Clear();
+        return r;
+    }
+
+    /// <summary>Takes the last-day entries of one token kind (the arena spent a token, so the game accepts them; bot round 22).</summary>
+    public async Task<int> CollectRefillAsync(string resource, bool dryRun, CancellationToken ct)
+    {
+        await CollectInbox(e => InboxCaps.TokenResource(e)?.Resource == resource && ChoreRules.ExpiresWithinADay(e.Expires), resource, $"{resource} refill in its last day", dryRun, ct);
+        return _inboxTaken;
+    }
+
     /// <summary>Collects every inbox entry <paramref name="match"/> takes; what the account gained of <paramref name="resource"/>.</summary>
     /// <summary>A booster in the inbox (XP, Silver, Energy, ...: its icon or text says "Booster" or "Boost").</summary>
     public static bool IsBooster(InboxEntry e) => System.Text.RegularExpressions.Regex.IsMatch($"{e.Title} {e.Message} {e.Icon}", "boost", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
@@ -663,6 +680,10 @@ public sealed partial class LivePlayGame(LiveGame game, UnityUi ui, string folde
         for (var n = 0; n < 20; n++)
         {
             var (_, _, play) = await Read(ct);
+            // Bot round 22: an entry in its last day that the game refuses at the cap is reported (RefillGate): the arena spends a token first, then takes it.
+            if (n == 0)
+                foreach (var e in play.Inbox.Where(e => e.Valid != false && ChoreRules.ExpiresWithinADay(e.Expires) && InboxCaps.AtCap(e, resources) is not null))
+                    if (InboxCaps.TokenResource(e) is { } tr) _cappedRefills.Add(tr.Resource);
             // The soonest to expire first (Ehsan 2026-11-08: "many of them about to expire").
             // A token entry with its resource at the cap is refused by the game with a toast (bot round 19: InboxCaps); not pressed, said once.
             foreach (var capped in play.Inbox.Where(e => match(e) && InboxCaps.AtCap(e, resources) is not null && capSaid.Add(KeyOf(e))))
@@ -705,7 +726,7 @@ public sealed partial class LivePlayGame(LiveGame game, UnityUi ui, string folde
             _inboxTaken++;
             // What it filled changes the cap check of the next token entry.
             if (InboxCaps.TokenResource(entry) is not null) resources = new Dictionary<string, double>((await game.Account.ReadAsync(ct)).Account.Resources);
-            log($"autoplay: inbox: collected [{entry.Title}|{entry.Message}|{entry.Icon}|{entry.Expires}] ({what})");
+            log($"autoplay: inbox: collected [{entry.Title}|{entry.Message}|{entry.Icon}|{entry.Expires}] ({(InboxCaps.TokenResource(entry) is null ? what : InboxCaps.Describe(entry))})");
             if (Top(s3) == "GachaChestOverlay") { await CloseChestWindow(ct); s3 = await ReadState(ct); }
             if (Top(s3) is { } top && top != PlayTargets.InboxView && top.EndsWith("Overlay", StringComparison.Ordinal)) await Back(top, ct);
         }

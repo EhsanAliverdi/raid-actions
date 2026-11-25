@@ -7,7 +7,7 @@ namespace RaidActions.Autoplay;
 public sealed record LiveArenaState(bool Active, bool CanPlay);
 
 /// <summary>What Live Arena asks of the game.</summary>
-public interface ILiveArenaGame
+public interface ILiveArenaGame : IRefillGame
 {
     Task<LiveArenaState> ReadLiveArenaAsync(CancellationToken ct);
 
@@ -42,6 +42,8 @@ public sealed class LiveArenaActivity(ILiveArenaGame game) : IActivity
     private bool _dryShown;
     private int _battles, _wins, _losses;
     private string _last = "";
+
+    private readonly RefillTaker _refill = new("LiveArenaToken");
 
     public bool IsEnabled(AutoplaySettings settings) => settings.LiveArena.Enabled;
 
@@ -78,6 +80,8 @@ public sealed class LiveArenaActivity(ILiveArenaGame game) : IActivity
             var state = await game.ReadLiveArenaAsync(ct);
             if (!state.Active || !state.CanPlay)
             {
+                // Bot round 22: an inbox refill in its last day cannot be used while Live Arena is closed or has no match for us.
+                if (await game.ReadLiveTokensAsync(ct) is { } held && RefillGate.Wants(ctx.Day, "LiveArenaToken", held)) RefillGate.Cannot(ctx, "LiveArenaToken", state.Active ? "no match could be played" : "Live Arena is closed now");
                 _checkAt = ctx.Utc + wait;
                 _last = state.Active ? "open, no token" : "closed now";
                 if (state.Active && ctx.Utc >= _rewardsAt)
@@ -113,6 +117,8 @@ public sealed class LiveArenaActivity(ILiveArenaGame game) : IActivity
             else if (outcome.Result == BattleResult.Defeat) _losses++;
             _last = $"{outcome.Result}. {outcome.Text}";
             ctx.Event(AreaId, "battle", _last);
+            // A refill that waited at the cap (bot round 22): a token is spent now, so the game takes it.
+            await _refill.TryAsync(ctx, game, async c => await game.ReadLiveTokensAsync(c) ?? double.MaxValue, ct);
             return _last;
         }
         catch (PlayStopException)

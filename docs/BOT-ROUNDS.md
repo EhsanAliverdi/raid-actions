@@ -567,3 +567,26 @@ Expected: about 1,100 to 1,500 s a day (estimates). Not done: the 1.9 s read its
 Tests: `BotRound21Tests` (kept values and stamps, stable-read rule, kinds, default interface method, own-work summary and drain); `BotRound20Tests` and the new class share one xunit collection (static counters).
 Full suite on a scratch build: 807 tests, 32 failures: the 31 environmental ones of earlier rounds plus two timing-sensitive tests (`BotRound5` Cursed City search, `BotRound3` background search) that pass alone.
 Needs a live look: the first `own work` parts in the timing line (is "game data (parsed)" 1x per day and "(kept)" the rest?), "account read (stable)" before Start, a PNG for every Start, no "expected X on top" after a stable pick.
+
+## Bot round 22 (2026-11-25, branch bot22): an inbox token refill is not lost at the cap
+
+**Findings (logs of 25 Nov, code).** Six "Collect did not take it" lines on three accounts (16:32 x3, 11:49 x2 and one more) are all token entries; the game refuses an arena token entry while that token is at its cap (round 19), so a refill
+that reaches its last day while the tokens stay full is lost. The logs do not say how often that happened (the token count is not logged at an inbox visit and the account file is overwritten), so the count is unknown; the code shows the ways
+tokens stay full: no opponent under the power limit with the free refresh off or not ready, the Classic daily battle limit, the arena switched off, Live Arena closed. Before this round the chores inbox visit only logged "not pressed ... at the cap" and the
+arena never knew (tokens at the cap and nobody to fight is a plain wait). The collection windows are unchanged (a refill picture "...TokensMax" is taken by chores in its last 2 hours, other token entries in the last day).
+
+**1. Marker in the day record** (`RefillGate`, items `refill:Token`, `refill:Arena3x3Token`, `refill:LiveArenaToken`). Every inbox visit reads the entries once: one in its last day (a readable time under a day) whose token is at the cap is reported by the game
+(`TakeCappedRefills`); the chores inbox job writes the item as Todo (`ChoresActivity.NoteCappedRefills`), or as Cannot with the reason when that arena is switched off (logged once), and closes it (Done) on the next visit that no longer sees such an entry.
+The day record is a file per account and UTC day, so a rotation or new bot reads it.
+
+**2. The arena's turn.** The arena never goes past its power limit or the arena power rules; nothing was changed in `ArenaRules`. With a refill pending and the tokens at the cap: the arena already opens its board and fights an opponent under the limit
+(tokens above the kept ones); when it has nobody under the limit or hits its daily limit, `Decide` reports once `a <arena> token refill is in its last day with the tokens at the cap, and the arena cannot spend one: <why>; the refill cannot be used and is left`
+(item Cannot, event kind `refill`); it stays wanted, so an opponent after a free refresh or a new board is fought as usual. After a fight with the item pending (Classic, Tag, Live), `RefillTaker` reads the token; below the cap it opens the inbox
+(`CollectRefillAsync`: that token's entries in their last day only, never a booster with time left, an unreadable time never) and marks the item Done; a visit that took nothing is not repeated for an hour. Dry runs never visit. Live Arena closed: logged as cannot, left.
+
+**3. Entry kind from the game data** (`InboxCaps.Classify`). The reader's item data, not the title or message, says what an entry is: item type 3 is a refill (its resource field holds a default, "Silver"; the arena is in the item's own picture: `ResourceTokensMax` Classic,
+`ResourceArena3X3TokensMax` Tag, `...LiveArena...TokensMax` Live), item type 4 is plain resource tokens by the resource enum. Item data that describes a non-token (a Silver gift with "token" in its words) is never a token. Without item data the old text rules still apply.
+Log lines say "Classic Arena token refill" instead of "Silver". The chores token and gift filters use it.
+
+Tests: `BotRound22Tests` (15): kinds by item data (6 forms), the Silver refill and a token-word gift, marking and closing, arena off logged once, the marker through the day file, Classic with nobody under the limit (one log), a fight then the inbox visit, the cap / gap / dry-run rules of `RefillTaker`.
+Needs a live look: an `inbox: ... not pressed ... at the cap` line followed by a `[classic-arena] refill:` event (taken or cannot); the Live refill picture name (not seen in a log yet: a Live refill reads as a Live entry only if its picture contains `LiveArena` and `TokensMax`).

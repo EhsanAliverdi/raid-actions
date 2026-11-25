@@ -191,14 +191,15 @@ public sealed partial class LivePlayGame : IChoresGame
         // A Classic Arena Refill fills the tokens to the top (2026-11-03): Classic Arena takes it when they run out; here only in its last 2 hours.
         static bool LastHours(string? left) => ChoreRules.ExpiresWithinADay(left)
             && System.Text.RegularExpressions.Regex.Match(left!, @"(\d+)\s*h") is var h && (!h.Success || int.Parse(h.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture) < 2);
-        bool Soon(InboxEntry e) => PlayTargets.IsAnyTokens(e) && (e.Icon?.Contains("TokensMax", StringComparison.Ordinal) == true ? LastHours(e.Expires) : ChoreRules.ExpiresWithinADay(e.Expires));
+        bool Soon(InboxEntry e) => InboxCaps.TokenResource(e) is not null && (InboxCaps.IsRefill(e) ? LastHours(e.Expires) : ChoreRules.ExpiresWithinADay(e.Expires));
+        _cappedRefills.Clear();
         // The entries taken, not the token counts that rose (2026-11-10 09:36: one left at the over-the-cap warning was reported claimed, the regen counted).
         await CollectInbox(Soon, "Token", "tokens expiring within a day", dryRun, ct);
         var taken = _inboxTaken;
         // Other gifts only in their last day (Ehsan 2026-11-17: "you claimed xp banners which had 70 days plus to expire": every gift was collected on
         // BlackLord65, and a booster starts running when claimed). Nothing with more time left, nor one whose time cannot be read, is ever taken; tokens and
         // energy are their areas' (taken when needed).
-        await CollectInbox(e => !PlayTargets.IsAnyTokens(e) && !PlayTargets.IsEnergy(e) && ChoreRules.ExpiresWithinADay(e.Expires), "Silver", "gifts in their last day", dryRun, ct);
+        await CollectInbox(e => !PlayTargets.IsAnyTokens(e) && InboxCaps.TokenResource(e) is null && !PlayTargets.IsEnergy(e) && ChoreRules.ExpiresWithinADay(e.Expires), "Silver", "gifts in their last day", dryRun, ct);
         return taken + _inboxTaken;
     }
 

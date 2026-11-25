@@ -8,7 +8,7 @@ namespace RaidActions.Autoplay;
 /// <see cref="PlayStopException"/> (the engine sends the game home and backs off); a dry run never presses anything that spends a
 /// resource or changes the account (it shows the click instead).
 /// </summary>
-public interface IPlayGame
+public interface IPlayGame : IRefillGame
 {
     /// <summary>A running team search (also in the background) in words for the status: "simulating teams for stage N (42 s, best so far 63%)"; null: none.</summary>
     string? ActivityNote => null;

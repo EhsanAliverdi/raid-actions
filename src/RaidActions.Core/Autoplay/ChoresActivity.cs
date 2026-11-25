@@ -3,7 +3,7 @@ using RaidExtractor.Autoplay;
 namespace RaidActions.Autoplay;
 
 /// <summary>What Chores ask of the game.</summary>
-public interface IChoresGame
+public interface IChoresGame : IRefillGame
 {
     /// <summary>The Market opened, what <see cref="ChoreRules.Buy"/> picks bought; returns what was bought, by name.</summary>
     Task<IReadOnlyList<string>> BuyAtMarketAsync(ChoresSettings s, bool quest, bool dryRun, CancellationToken ct);
@@ -221,6 +221,24 @@ public sealed class ChoresActivity(IChoresGame game) : IActivity
         !ctx.Settings.Chores.RedDots || _brought.Contains(job)
         || fallback is { } f && (_inboxAt == DateTime.MinValue || ctx.Utc - _inboxAt + TimeSpan.FromMinutes(Math.Max(30, ctx.Settings.Chores.InboxEveryMinutes)) >= f);
 
+    /// <summary>
+    /// Bot round 22: the token kinds whose last-day inbox entry sits at the cap are put into the day record for the arena to spend a token first
+    /// (<see cref="RefillGate"/>); one whose arena is switched off cannot be used (logged once); a kind with no such entry any more is closed.
+    /// </summary>
+    public static void NoteCappedRefills(PlayContext ctx, IReadOnlyCollection<string> capped)
+    {
+        foreach (var k in RefillGate.Kinds)
+        {
+            var on = k.Resource switch { "Token" => ctx.Settings.ClassicArena.Enabled, "Arena3x3Token" => ctx.Settings.TagArena.Enabled, _ => ctx.Settings.LiveArena.Enabled };
+            if (capped.Contains(k.Resource))
+            {
+                if (ctx.Day.Get(RefillGate.Id(k.Resource))?.State is null or DayState.Done) RefillGate.Mark(ctx, k.Resource, "the game refuses it while the tokens are at the cap");
+                if (!on) RefillGate.Cannot(ctx, k.Resource, $"{k.Label} is switched off");
+            }
+            else if (RefillGate.Pending(ctx.Day, k.Resource)) RefillGate.Done(ctx, k.Resource);
+        }
+    }
+
     private sealed record Saved(DateTime Market, DateTime Upgrade, DateTime Free, DateTime Inbox, DateTime Pass, DateTime Pit, Dictionary<string, DateTime> Paused, DateTime Clan = default,
         DateOnly? CheckIn = null, DateOnly? Cleanup = null, DateTime CheckInNext = default, DateTime CvcAt = default, Dictionary<string, DateTime>? NotClaimable = null,
         Dictionary<string, int>? DotClaims = null, List<string>? EmptyRun = null, DateOnly? DotsNotedDay = null, Dictionary<string, int>? EmptyStreak = null);
@@ -327,6 +345,7 @@ public sealed class ChoresActivity(IChoresGame game) : IActivity
                     var tokens = await game.CollectExpiringTokensAsync(ctx.DryRun, ct);
                     Judge("inbox", tokens);
                     ctx.Day.Bump($"{AreaId}:inbox", tokens);
+                    if (!ctx.DryRun) NoteCappedRefills(ctx, game.TakeCappedRefills());
                     return tokens > 0 ? Report(ctx, "inbox", $"claimed {tokens} inbox item(s) in their last day (tokens, gifts)") : "";
                 case "masteries":
                     return Report(ctx, "masteries", await game.ApplyMasteriesAsync(ct));

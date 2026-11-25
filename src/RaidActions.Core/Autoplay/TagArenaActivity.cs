@@ -3,7 +3,7 @@ using RaidExtractor.Autoplay;
 namespace RaidActions.Autoplay;
 
 /// <summary>What Tag Team Arena asks of the game (the live game: Battle → Arena → Tag Team Arena, its battle tab).</summary>
-public interface ITagArenaGame
+public interface ITagArenaGame : IRefillGame
 {
     /// <summary>Tag Team Arena tokens now (Arena3x3Token).</summary>
     Task<double> ReadTagTokensAsync(CancellationToken ct);
@@ -80,7 +80,17 @@ public sealed class TagArenaActivity(ITagArenaGame game) : IActivity
 
     public bool Full(PlayContext ctx) => _tokens >= 10 - ctx.Settings.Rules.TokenMargin;
 
+    private readonly RefillTaker _refill = new("Arena3x3Token");
+
     public Decision Decide(PlayContext ctx)
+    {
+        var d = DecideCore(ctx);
+        // Bot round 22: an inbox refill in its last day waits for a token below the cap; the arena that would wait with the tokens full says why it cannot spend one.
+        if (!d.Act && _tokens is { } held && RefillGate.Wants(ctx.Day, "Arena3x3Token", held)) RefillGate.Cannot(ctx, "Arena3x3Token", d.Why);
+        return d;
+    }
+
+    private Decision DecideCore(PlayContext ctx)
     {
         if (_dryShown) return Decision.Off("shown in this dry run");
         var s = ctx.Settings.TagArena;
@@ -156,6 +166,8 @@ public sealed class TagArenaActivity(ITagArenaGame game) : IActivity
                 if (ctx.QuestLeft(QuestNeedKind.TagArena) == 0) ctx.QuestsStale = true;
             }
             _checkedAt = DateTime.MinValue; // the board again next turn
+            // A refill that waited at the cap (bot round 22): a token is spent now, so the game takes it.
+            await _refill.TryAsync(ctx, game, game.ReadTagTokensAsync, ct);
             return $"{outcome.Result} vs {o.Name}";
         }
         if (pick.Count == 0 && s.UseFreeRefresh && _board.FreeRefreshAvailable)

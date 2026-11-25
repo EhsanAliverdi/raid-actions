@@ -66,7 +66,17 @@ public sealed class ClassicArenaActivity : IActivity
         ctx.Settings.ClassicArena.UseFreeRefresh && _board is { } b && Eligible(ctx.Settings.ClassicArena).Count == 0
         && (b.FreeRefreshAvailable || _freeRefreshAt is { } due && due <= ctx.Utc);
 
+    private readonly RefillTaker _refill = new("Token");
+
     public Decision Decide(PlayContext ctx)
+    {
+        var d = DecideCore(ctx);
+        // Bot round 22: an inbox refill in its last day waits for a token below the cap; the arena that would wait with the tokens full says why it cannot spend one.
+        if (!d.Act && ctx.Expected("Token") is { } held && RefillGate.Wants(ctx.Day, "Token", held)) RefillGate.Cannot(ctx, "Token", d.Why);
+        return d;
+    }
+
+    private Decision DecideCore(PlayContext ctx)
     {
         NewDay(ctx);
         var s = ctx.Settings.ClassicArena;
@@ -195,6 +205,8 @@ public sealed class ClassicArenaActivity : IActivity
             }
             else ctx.Event(AreaId, "warning", $"the {variant} team could not be built (vaults included): the normal team fought; the quest stays open");
         }
+        // A refill that waited at the cap (bot round 22): a token is spent now, so the game takes it.
+        await _refill.TryAsync(ctx, ctx.Game, async c => (await ctx.ReadResourcesAsync(c)).Tokens, ct);
         return $"{outcome.Result} vs {who}";
     }
 

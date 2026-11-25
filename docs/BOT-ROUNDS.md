@@ -621,3 +621,17 @@ Not changed: the Fast Rank Up and Tavern level-up message boxes still close and 
 
 Tests: `BotRound23Tests` (known boxes, declines, session rules win, yes rules, holds, tag stripping, table sanity), `AutoplayEngineTests` (a closed box rests the area, no error).
 Needs a live look: an `autoplay: ... answered no (closed ...)` line for the next unknown box, with its full text, then a `hold` event; add the text to the table if it repeats.
+
+## Bot round 24 (2026-11-26, branch bot24): resources and quests per account
+
+**Method.** Account snapshots (`history\*.json.gz`, the resource time series), `events-20261125/26.jsonl`, `bot.log`, the day record, `status.json`, `quests.json` of the four accounts for 25 Nov and the first hour of 26 Nov.
+Full tables and ranking: [resource-check-2026-11-26.md](resource-check-2026-11-26.md).
+
+**Ranked losses (a day).** 1. Energy over the cap, about 1,150 in all (165181897 alone 370: every row done at 216 to 422 Energy; the others 140 to 340, the 45-minute slice spends 60 to 90 while 3.4 hours away regenerate 70 to 85).
+2. Doom Tower Gold keys idle on all four accounts (BlackLord65: floor 60 not found on the map) and Silver keys on three. 3. Faction Wars keys left (30 on 165078741 after a gear move ate the slice). 4. Cursed City keys on BlackLord65 (15 plans, 2 battles).
+5. Tag tokens at the reset (4 + 6). 6. Classic tokens at the cap, about 31 (by rule: the power limit is absolute). Nothing piled up on BlackLord65 except Doom Tower Gold (10), Cursed City (8) and the Hydra keys that wait for a Clash.
+
+**Fix.** `EnergyActivity.SurplusFarmRow`: an account with no Campaign farm row (not a climb, no runs limit) whose Energy is at its cap, or a quest asks for Campaign wins, plays its first Campaign row as a farm after every other row
+(165181897: the quest "Win Campaign Battles 7 times" stayed 0 of 7 all day). Logged once as a `farm` event "surplus: ...". Tests: `BotRound24Tests` (6).
+Not changed: settings.json, spending rules, Super Raid on the referral farm rows (owner's choice: it doubles the energy rate), slice lengths.
+Needs a live look: on 165181897 a `farm` event "surplus: brutal-push-surplus farms Brutal Region12 stage 3" and Energy falling below the cap over the next turns; the "Win Campaign Battles" quest done.

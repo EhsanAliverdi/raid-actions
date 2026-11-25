@@ -383,12 +383,51 @@ public sealed class EnergyActivity(IEnergyGame game) : IActivity
                 : [.. QuestRows(ctx).Where(t => !_dryShown.Contains(t.Id)).Select(t => Smart(ctx, t, w)),
                     .. EnergyOrder.KeepRowsLast([.. EnergyGroups.Playable(s).Where(t => !_dryShown.Contains(t.Id) && ctx.Held(PushKey(t)) is null)],
                             game.LoadBotOptions().KeepRowsLast, EnergyOrder.QuestNeedsKeep(ctx.Settings.Quests.Enabled ? ctx.QuestNeeds : []))
-                        .Select(t => Smart(ctx, BestFarm(ctx, StepDown(ctx, t), w), w))],
+                        .Select(t => Smart(ctx, BestFarm(ctx, StepDown(ctx, t), w), w)),
+                    .. SurplusRows(ctx, s.Targets, w)],
             Food = s.Food with
             {
                 RankUp = s.Food.RankUp && ctx.Utc >= _rankUpBlockedUntil,
                 SummonMystery = s.Food.SummonMystery && ctx.Utc >= _summonBlockedUntil,
             },
+        };
+    }
+
+    /// <summary>
+    /// The row that takes energy nothing else wants (bot round 24): <see cref="SurplusFarmRow"/> for the account's settings and what it has now, as a list of 0 or 1,
+    /// and told once. Last in the list, so every row of the player comes first.
+    /// </summary>
+    private List<EnergyTarget> SurplusRows(PlayContext ctx, IReadOnlyList<EnergyTarget> targets, EnergyWorld w)
+    {
+        var cap = ctx.LastResources?.EnergyCap ?? 124;
+        var wins = ctx.QuestLeft(QuestNeedKind.Campaign) > 0;
+        if (SurplusFarmRow(targets, w.Resources.GetValueOrDefault("Energy"), cap, wins) is not { } row || ctx.Held(PushKey(row)) is not null) return [];
+        if (_surplusTold != row.Id)
+        {
+            _surplusTold = row.Id;
+            ctx.Event(AreaId, "farm", $"surplus: {row.Id} farms {row.Difficulty} {row.Region} stage {row.Stage} for the energy no row wants ({(wins ? "Campaign wins are asked by a quest; " : "")}energy {w.Resources.GetValueOrDefault("Energy"):0} of {cap:0})");
+        }
+        return [row];
+    }
+
+    private string? _surplusTold;
+
+    /// <summary>
+    /// A farm for an account that has none (2026-11-25, killer8465: every row done, Energy 216 to 422 and over its cap of 130 all day, about 400 Energy a day lost,
+    /// and the daily quest "Win Campaign Battles 7 times" 0/7: the only Campaign row was a climb of stages all beaten). With no Campaign row that farms (not a climb)
+    /// without a runs limit, the account's first Campaign row is played again as a farm: when the Energy is at its cap (it would be lost) or a quest asks for
+    /// Campaign wins. A copy of the row's place, stage, team and food setting; no climb, no limit, no 3 stars, no loss wait. Null: nothing to add.
+    /// </summary>
+    public static EnergyTarget? SurplusFarmRow(IReadOnlyList<EnergyTarget> targets, double energy, double cap, bool campaignWinsAsked)
+    {
+        if (!campaignWinsAsked && energy < cap) return null;
+        var story = targets.Where(t => t.Enabled && t.Area == "Story" && t.Region.StartsWith("Region", StringComparison.Ordinal) && t.Stage is not null).ToList();
+        if (story.Count == 0 || story.Any(t => !t.Progress && t.RunsPerDay is null && !t.ThreeStars)) return null;
+        var basis = story.FirstOrDefault(t => t.Progress) ?? story[0];
+        return basis with
+        {
+            Id = basis.Id + "-surplus", Progress = false, RunsPerDay = null, ThreeStars = false, ThreeStarsSince = null, StopAfterMisses = 0, StopOnDefeat = false,
+            LossWaitHours = null, RetryPowerPercent = null, BestFarm = false, StepDown = null, GearUp = false, PutBack = false, GearEveryHours = null,
         };
     }
 

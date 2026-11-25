@@ -67,8 +67,15 @@ public sealed record OpenView(int Key, string Name, string State, bool Visible)
 /// The champion screen (HeroesInfoOverlay): the champion it shows, the champion of the details (gear) panel, the artifact
 /// selected in the inventory picker, and the details tab.
 /// </summary>
-public sealed record ChampionScreenState(int? HeroId, int? SelectedHeroId, int? DetailsHeroId, int? InventoryArtifactId, int? DetailsTab, int? ViewState)
+public sealed record ChampionScreenState(int? HeroId, int? SelectedHeroId, int? DetailsHeroId, int? InventoryArtifactId, int? DetailsTab, int? ViewState,
+    IReadOnlyDictionary<string, int>? Slots = null)
 {
+    /// <summary>
+    /// Bot round 10: the champion screen's own gear slots (HeroEquippedItemsContext; slot name as in the plan: Weapon, Helmet, Shield, Gloves, Chest, Boots, Ring,
+    /// Cloak, Banner) to the artifact id the slot shows, 0 for an empty slot. A slot whose state could not be read is left out; null when none could be read.
+    /// </summary>
+    public int? SlotPiece(string slot) => Slots is not null && Slots.TryGetValue(slot, out var id) ? id : null;
+
     /// <summary>The champion the screen shows, only when every part of it agrees.</summary>
     public int? Champion => HeroId is { } h && (SelectedHeroId is null || SelectedHeroId == h) && (DetailsHeroId is null || DetailsHeroId == h) ? h : null;
 }

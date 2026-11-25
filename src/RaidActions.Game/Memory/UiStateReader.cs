@@ -25,6 +25,10 @@ public sealed class UiStateReader(IGameObjects g)
     private const string InventoryView = "Client.ViewModel.Contextes.HeroesInfoDialog.Inventory.InventoryViewContext";
     private const string SellArtifacts = "Client.ViewModel.Contextes.HeroesInfoDialog.Inventory.SellArtifactsContext";
     private const string InventoryArtifact = "Client.ViewModel.Contextes.HeroesInfoDialog.Inventory.Items.InventoryArtifactContext";
+    private const string HeroEquipment = "Client.ViewModel.Contextes.HeroesInfoDialog.HeroDetails.Equipment.HeroEquipmentContext";
+    private const string HeroEquippedItems = "Client.ViewModel.Contextes.HeroesInfoDialog.HeroDetails.HeroEquippedItemsContext";
+    private const string EquipmentSlot = "Client.ViewModel.Contextes.EquipmentArtifactSlotContext";
+    private const string BoolProperty = "Client.MVVM.Base.ViewModel.Properties.BoolProperty";
     private const string MessageBoxContext = "Client.ViewModel.Contextes.Generic.MessageBox.MessageBoxContext";
     public const string ViewKeyEnum = "Client.ViewModel.DTO.ViewKey";
     private const string ViewStateEnum = "Client.RaidApp.ViewState";
@@ -84,7 +88,42 @@ public sealed class UiStateReader(IGameObjects g)
             g.NullableInt(details, HeroDetails, "_heroId"),
             g.NullableInt(details, HeroDetails, "_inventoryArtifactId"),
             IntValue(g.Ref(details, HeroDetails, "_activeTabIndex")),
-            IntValue(g.Ref(ctx, HeroesInfo, "_viewState")));
+            IntValue(g.Ref(ctx, HeroesInfo, "_viewState")),
+            Optional(() => ReadSlots(details)));
+    }
+
+    /// <summary>The plan's slot names and the fields of HeroEquippedItemsContext that hold them.</summary>
+    public static readonly (string Slot, string Field)[] SlotFields =
+    [
+        ("Helmet", "_helmetSlot"), ("Chest", "_clothesSlot"), ("Gloves", "_glovesSlot"), ("Boots", "_bootsSlot"), ("Weapon", "_weaponSlot"),
+        ("Shield", "_shieldSlot"), ("Ring", "_ringSlot"), ("Cloak", "_cloakSlot"), ("Banner", "_bannerSlot"),
+    ];
+
+    /// <summary>
+    /// Bot round 10: what the champion screen's gear slots show (HeroDetailsContext.Equipment.Artifacts → each EquipmentArtifactSlotContext): _isEmpty, else the
+    /// avatar's artifact id. The game's own data of the screen, read in microseconds: the check after a piece is taken off or put on (no account read).
+    /// </summary>
+    private Dictionary<string, int>? ReadSlots(ulong details)
+    {
+        var equipment = g.Ref(details, HeroDetails, "Equipment");
+        if (equipment == 0) return null;
+        var items = g.Ref(Expect(equipment, HeroEquipment, "HeroDetailsContext.Equipment"), HeroEquipment, "_Artifacts_k__BackingField");
+        if (items == 0) return null;
+        Expect(items, HeroEquippedItems, "HeroEquipmentContext.Artifacts");
+        var slots = new Dictionary<string, int>();
+        foreach (var (name, field) in SlotFields)
+        {
+            var slot = g.Ref(items, HeroEquippedItems, field);
+            if (slot == 0) continue;
+            Expect(slot, EquipmentSlot, $"HeroEquippedItemsContext.{field}");
+            var empty = g.Ref(slot, EquipmentSlot, "_isEmpty");
+            if (empty == 0) continue;
+            if (g.Bool(Expect(empty, BoolProperty, "slot _isEmpty"), BoolProperty, "_value")) { slots[name] = 0; continue; }
+            var avatar = g.Ref(slot, EquipmentSlot, "_artifact");
+            if (avatar == 0) continue;
+            if (ArtifactId(avatar) is { } id) slots[name] = id;
+        }
+        return slots.Count == 0 ? null : slots;
     }
 
     /// <summary>

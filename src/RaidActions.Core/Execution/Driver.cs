@@ -39,6 +39,16 @@ public interface IStepPicker
     Task<int> PickAsync(IReadOnlyList<int> steps, CancellationToken ct);
 }
 
+/// <summary>
+/// Bot round 10: a driver that checks a step's result on the game's own screen (the champion screen's gear slots show the piece), so the runner's per-step
+/// account read can wait for the champion's last step (one read per champion). A step it did not verify that way is verified by the account as before.
+/// </summary>
+public interface IScreenVerifiedDriver
+{
+    /// <summary>The step's Equip (and its confirmation) was checked on the screen and agreed.</summary>
+    bool ScreenVerified(int step);
+}
+
 /// <summary>A fresh read of the account: RaidExtractor.Core against the game, or the fake game.</summary>
 public interface IAccountSource
 {

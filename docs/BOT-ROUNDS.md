@@ -323,3 +323,50 @@ quest boss stage; the page field), `EnergyActivityTests` (the quest row now play
 rounds 3 and 4 (`CliTests`, `RealStepTests`, `UnityUiTests`, `WindowFitTests`, `VisionTests`, `ReferenceScreenshotTests`, `OffsetMergeTests` need the repo root or a game window).
 Needs a live look: the unequip, picker-filter and vault timings (no tap lost with the shorter floors: "attempt 2 of 3" lines in the log), the quest tab chest and the
 challenge prize (the element names; the dump line when none matches), a quest boss at stage 12 or more with its Super Raid cost, an arena result with a long reward page.
+
+## Bot round 10 (2026-11-25, branch bot-ui10): gear changes judged on the champion screen, one account read per champion
+
+Ehsan 2026-11-25: "gear removing takes a lot of time; can't the bot act faster between clicks?" Round 9 measured a piece taken off at about 10 s (slot tap 1.9 s, Manage 2.0 s,
+Remove 2.9 s, account check 2.3 s); after round 9 about 9.1 s.
+
+**What the UI code shows (dump 11.95, `ghidra-c-all` and `redux/cs/il2cpp.cs`).**
+- There is no "remove all" / "unequip all" on the champion screen. `HeroEquippedItemsContext` has only the nine slots (`_helmetSlot` .. `_bannerSlot`) and `ClearAllSlots`
+  (a view reset, not a command); `HeroDetailsContext` / `HeroEquipmentContext` have no such button. The game's bulk commands (`DeactivateArtifactsCmd(heroId, ids)`,
+  `RemoveAllInActiveArtifactsCmd`) are used by the sacrifice guard (`SacrificingHeroWithArtifactsGuard`) and the vault, not by a button on this screen. The one bulk path
+  the bot can press is the Reserve Vault deposit (the game's "Manage Gear" prompt, `remove-gear` command), which already exists and is unchanged.
+- Slot popup (`EquipedItemWindow`: Upgrade, Manage) -> Manage opens `RemoveArtifactOverlay` (`RemoveArtifactOverlayContext`: Remove/Unequip, Sell, Cancel). `Manage` is the
+  only door to Remove: the slot's `Clicked` event opens the popup, the popup's button opens the overlay; no path skips Manage. Not shortened.
+- The slot's own data is readable: `HeroDetailsContext.Equipment (0x80)` -> `HeroEquipmentContext._Artifacts_k__BackingField (0x50)` -> `HeroEquippedItemsContext._xxxSlot
+  (0x58..0x98)` -> `EquipmentArtifactSlotContext._isEmpty (BoolProperty, 0x78)` and `_artifact (ArtifactAvatarContext, 0x68)` -> `Artifact.Id`. `Clear` sets `_isEmpty` true (and does
+  not clear the avatar: a stale avatar after a removal is possible), so an empty slot is judged by `_isEmpty` first.
+
+**1. Verify on the screen.** New offsets (`config/ui-names.json`, regenerated `config/ui-offsets.json`, additions only). `ChampionScreenState.Slots` (plan slot name -> artifact id,
+0 = empty; optional, null when the offsets or objects are missing) and `GearScreenCheck.Compare` (Match / Pending = the changed slot still shows the old piece / Mismatch / Unknown).
+- Unequip: before a piece the screen's slots must be as the account said (this slot shows the piece, the others as before); after Remove the slot must show empty and every other slot
+  as it was, looked at again for up to 4 s while Pending. Mismatch (another slot changed, a different piece, another champion, a popup): stop at once. Unknown, or still Pending after
+  4 s: that piece is judged by the account as before. One account read per champion at the end: every piece taken off is in the inventory (not sold), the champion wears nothing.
+- Equip / swap / undress confirmation (prepare, FW and every plan run): after the Equip click (or its Continue) the slot of the step must show the step's piece and the others
+  as before (the displaced piece leaves from the same slot); Mismatch stops. `ConfirmRemoveFromDonor` no longer reads the account when the screen verified the step. The runner
+  (`IScreenVerifiedDriver`) skips a step's `VerifyStep` account read when the driver verified the step on the screen and the same champion has more steps to come; the champion's
+  last step reads the account as before (a full plan verification of every piece), and `VerifyEnd` always reads. An unverified step is read as before.
+
+**2. Remove all.** Not available (see above); the vault deposit path is the existing bulk remover.
+
+**3. Shorter path per piece.** Skipping Manage is not possible; what was cut is the work between taps: the tree walk (`Read`, about 0.6 s on the champion screen) was done
+five times a piece for the same screen with no input in between (loop head twice, the slot tap's own read, the popup read, the dialog read, the Remove tap's own read). Now one
+walk per screen: the slot tap uses the read of the loop head, the Manage tap uses the targets the slot tap's check saw, the Remove tap uses the targets the Manage tap's check
+saw (the check waits for the dialog's Remove to resolve, so a dialog still opening is waited for by the 100 ms poll instead of a fresh walk).
+
+**Seconds per piece (expected, no live run here).** Taking off, before (round 9): about 9.1 s = slot tap 1.9 + Manage 2.0 + Remove 2.9 - 0.9 (round 9) + account check 2.3 + loop reads. After: the
+account check (2.3 s) goes, about 5 walks (about 0.6 s each, 2 to 3 s) go, a slot look costs about 0.1 to 0.3 s: about 4.5 to 5.5 s a piece, plus one account read (about 2.3 s) a champion.
+A six-piece champion: about 55 s before, about 32 s after. Equip steps in prepare / FW: before 2.3 s (Equip's account read) + 2.3 s (donor steps) + 2.3 s (`VerifyStep`)
+= 4.6 to 6.9 s of account reads a piece; after about 0.3 s a piece plus one read per champion.
+
+**Safety kept.** Only the plan's pieces and slots are ever targeted (unchanged click kinds, `_once` for Manage and Remove, the Sell button is never a target); a mismatch on the screen
+stops at once; the screen cannot tell "taken off" from "sold" (both empty the slot), which the champion's final account read catches (the piece must still exist and be unowned);
+an equip puts a piece in the slot, so the one-read-per-champion verification still checks every plan piece against the account. Locks are decided before the plan is made and are unchanged.
+
+Tests: `BotRound10Tests` (slot check: match, pending, other slot changed, wrong piece, another champion, unreadable; equip; the reader on a fake graph incl. a stale avatar and missing
+offsets; the runner reads the account once per champion with a screen-verifying driver, as before with an unverified step, and still catches a wrong piece at the champion's last read).
+Needs a live look: that the slot contexts update within the 4 s after a Remove / Equip (log lines "the champion screen's slot is empty" versus "the slots do not settle ... asking the
+account"), the offsets on the live game (a read of `ChampionScreen.Slots` on a real champion with gear), and a swap confirmation (slots read under the dialog).

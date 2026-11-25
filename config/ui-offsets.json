@@ -321,6 +321,115 @@
           "field": "_activeTabIndex",
           "source": "field",
           "status": "direct"
+        },
+        "Equipment": {
+          "offset": "0x80",
+          "type": "HeroEquipmentContext",
+          "field": "Equipment",
+          "source": "field",
+          "status": "direct"
+        }
+      }
+    },
+    "Client.ViewModel.Contextes.HeroesInfoDialog.HeroDetails.Equipment.HeroEquipmentContext": {
+      "kind": "class",
+      "offsetsRelativeTo": "object",
+      "fields": {
+        "_Artifacts_k__BackingField": {
+          "offset": "0x50",
+          "type": "HeroEquippedItemsContext",
+          "field": "_Artifacts_k__BackingField",
+          "source": "field",
+          "status": "direct"
+        }
+      }
+    },
+    "Client.ViewModel.Contextes.HeroesInfoDialog.HeroDetails.HeroEquippedItemsContext": {
+      "kind": "class",
+      "offsetsRelativeTo": "object",
+      "fields": {
+        "_helmetSlot": {
+          "offset": "0x58",
+          "type": "EquipmentArtifactSlotContext",
+          "field": "_helmetSlot",
+          "source": "field",
+          "status": "direct"
+        },
+        "_clothesSlot": {
+          "offset": "0x60",
+          "type": "EquipmentArtifactSlotContext",
+          "field": "_clothesSlot",
+          "source": "field",
+          "status": "direct"
+        },
+        "_glovesSlot": {
+          "offset": "0x68",
+          "type": "EquipmentArtifactSlotContext",
+          "field": "_glovesSlot",
+          "source": "field",
+          "status": "direct"
+        },
+        "_bootsSlot": {
+          "offset": "0x70",
+          "type": "EquipmentArtifactSlotContext",
+          "field": "_bootsSlot",
+          "source": "field",
+          "status": "direct"
+        },
+        "_weaponSlot": {
+          "offset": "0x78",
+          "type": "EquipmentArtifactSlotContext",
+          "field": "_weaponSlot",
+          "source": "field",
+          "status": "direct"
+        },
+        "_shieldSlot": {
+          "offset": "0x80",
+          "type": "EquipmentArtifactSlotContext",
+          "field": "_shieldSlot",
+          "source": "field",
+          "status": "direct"
+        },
+        "_ringSlot": {
+          "offset": "0x88",
+          "type": "EquipmentArtifactSlotContext",
+          "field": "_ringSlot",
+          "source": "field",
+          "status": "direct"
+        },
+        "_cloakSlot": {
+          "offset": "0x90",
+          "type": "EquipmentArtifactSlotContext",
+          "field": "_cloakSlot",
+          "source": "field",
+          "status": "direct"
+        },
+        "_bannerSlot": {
+          "offset": "0x98",
+          "type": "EquipmentArtifactSlotContext",
+          "field": "_bannerSlot",
+          "source": "field",
+          "status": "direct"
+        }
+      }
+    },
+    "Client.ViewModel.Contextes.EquipmentArtifactSlotContext": {
+      "kind": "class",
+      "offsetsRelativeTo": "object",
+      "fields": {
+        "_artifact": {
+          "offset": "0x68",
+          "type": "ArtifactAvatarContext",
+          "field": "_artifact",
+          "source": "field",
+          "status": "direct"
+        },
+        "_isEmpty": {
+          "offset": "0x78",
+          "type": "BoolProperty",
+          "field": "_isEmpty",
+          "source": "field",
+          "status": "direct"
         }
       }
     },

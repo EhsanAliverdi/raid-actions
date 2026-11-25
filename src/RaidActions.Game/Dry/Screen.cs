@@ -26,12 +26,21 @@ public static class Screen
     public static string? Covering(UiState s) => s.ChampionScreenOpen && s.Top?.Name != UiState.ChampionScreenView ? s.Top?.Name : null;
 
     /// <summary>A capture with <paramref name="r"/> marked and a caption; saved as &lt;folder&gt;/&lt;file&gt;. Null when no capture.</summary>
-    public static string? Overlay(string folder, string file, string caption, ClientRect r, Func<GameWindowInfo, string?> sizeCheck)
+    /// <summary>A capture with <paramref name="r"/> marked and a caption; saved as &lt;folder&gt;/&lt;file&gt;. Null when no capture.</summary>
+    /// <param name="deferred">Bot round 21: only the capture is made now (it must show the screen at the click); the marks and the PNG file are made on another thread (the file shows a moment later).</param>
+    public static string? Overlay(string folder, string file, string caption, ClientRect r, Func<GameWindowInfo, string?> sizeCheck, bool deferred = false)
     {
         var (w, _) = GameWindow.Find();
         if (w is null || sizeCheck(w) is not null) return null;
         var (cap, _) = WindowCapture.Take(w);
         if (cap is null) return null;
+        if (!deferred) return Draw(cap, folder, file, caption, r);
+        _ = Task.Run(() => { try { Draw(cap, folder, file, caption, r); } catch (Exception e) when (e is IOException or UnauthorizedAccessException or OpenCVException) { } });
+        return Path.Combine(folder, file);
+    }
+
+    private static string Draw(Capture cap, string folder, string file, string caption, ClientRect r)
+    {
         using (cap)
         {
             var img = cap.Image;

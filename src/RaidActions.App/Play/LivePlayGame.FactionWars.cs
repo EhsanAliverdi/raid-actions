@@ -559,13 +559,14 @@ public sealed partial class LivePlayGame : IFactionWarsGame
 
     private static int? StageNumber(string? name) => name is not null && Regex.Match(name, @"\d+") is { Success: true } m ? int.Parse(m.Value, System.Globalization.CultureInfo.InvariantCulture) : null;
 
-    private async Task<(SavedExport Data, GameDataLookup Gd, ChampionRatings Ratings, Locks Locks)> Account(CancellationToken ct)
+    /// <param name="stable">Bot round 21: the champions and gear as read up to 20 s ago are enough (a team pick right after a navigation click; no gear flow ran since).</param>
+    private async Task<(SavedExport Data, GameDataLookup Gd, ChampionRatings Ratings, Locks Locks)> Account(CancellationToken ct, bool stable = false)
     {
         if (extractorRoot.Length == 0) throw new PlayStopException("raid-extractor is not known (Auto Play needs its folder for the teams and gear).");
-        var data = await game.Account.ReadAsync(ct);
+        var data = stable ? await game.Account.ReadStableAsync(ct, StableRead.MaxAge) : await game.Account.ReadAsync(ct);
         foreach (var c in data.Champions) _names[c.Id] = c.Name ?? $"#{c.Id}";
-        var gd = GameDataLookup.Load(ExtractorOutput);
-        return (data, gd, ChampionRatings.Load(extractorRoot), WithPrepared(Prepare.LocksFor(data, LockStore.Load(ExtractorOutput)), data));
+        var gd = StaticData.GameData(ExtractorOutput);
+        return (data, gd, StaticData.Ratings(extractorRoot), WithPrepared(Prepare.LocksFor(data, LockStore.Load(ExtractorOutput)), data));
     }
 
     private readonly System.Collections.Concurrent.ConcurrentDictionary<int, string> _names = [];
@@ -579,7 +580,11 @@ public sealed partial class LivePlayGame : IFactionWarsGame
         log("autoplay: " + string.Join(" ", args));
         using var writer = new LogWriter(line => log("  " + line));
         Cli.InsideAutoplay = true;
-        var exit = await Cli.RunAsync([.. args, "--output", outDir], writer, TextReader.Null, interactive: false);
+        using var _gear = ClickTiming.Time("gear command (outer)");
+        int exit;
+        // Bot round 21: the champions and gear change here, a "stable" account read made before is stale (also when the command fails half way).
+        try { exit = await Cli.RunAsync([.. args, "--output", outDir], writer, TextReader.Null, interactive: false); }
+        finally { LiveGame.InvalidateStable(); }
         ct.ThrowIfCancellationRequested();
         if (exit != Cli.Ok) throw new PlayStopException($"{args[0]} stopped (exit {exit}); see the log above.");
     }

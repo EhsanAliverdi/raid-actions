@@ -53,6 +53,12 @@ public interface IScreenVerifiedDriver
 public interface IAccountSource
 {
     Task<SavedExport> ReadAsync(CancellationToken ct);
+
+    /// <summary>
+    /// Bot round 21: the champions, gear and defence as they were a moment ago are enough (a team pick right after a navigation click): the last read when it is
+    /// younger than <paramref name="maxAge"/> and nothing changed the account since (LiveGame.InvalidateStable), else a normal read. Default: a normal read.
+    /// </summary>
+    Task<SavedExport> ReadStableAsync(CancellationToken ct, TimeSpan maxAge) => ReadAsync(ct);
 }
 
 /// <summary>Human-like pacing between inputs.</summary>

@@ -1,4 +1,5 @@
 using RaidActions.Autoplay;
+using RaidActions.Game.Memory;
 using RaidExtractor.Autoplay;
 
 namespace RaidActions.App.Play;
@@ -14,7 +15,8 @@ public sealed partial class LivePlayGame
     /// </summary>
     public async Task<ArenaForecast> ForecastArenaAsync(ArenaEnemyTeam enemy, int runs, CancellationToken ct)
     {
-        var (data, gd, _, _) = await Account(ct);
+        using var _t = ClickTiming.Time("forecast (outer)");
+        var (data, gd, _, _) = await Account(ct, stable: true);
         var seen = TeamsSeen.Load(ExtractorOutput).GetValueOrDefault(ClassicArenaAreaId) ?? [];
         var pick = TeamRules.Resolve(TeamsOf(ClassicArenaAreaId), TeamVariant.Default, seen, data.Champions, fillEmpty: true);
         var team = pick.Team is { Count: > 0 } t ? t : seen;

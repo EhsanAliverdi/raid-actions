@@ -4,6 +4,7 @@ using RaidActions.Game.Memory;
 namespace RaidActions.Tests;
 
 /// <summary>Bot round 20 (2026-11-25, docs/BOT-ROUNDS.md): shorter holds on the way home and a per-turn click timing summary.</summary>
+[Collection("ClickTiming")]
 public class BotRound20Tests
 {
     [Fact]

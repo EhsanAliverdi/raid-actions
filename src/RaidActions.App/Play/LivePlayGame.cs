@@ -273,7 +273,7 @@ public sealed partial class LivePlayGame(LiveGame game, UnityUi ui, string folde
     /// <summary>The team a stage with tries will field next (the same choice <see cref="ApplyDefaultTeam"/> makes), or null: none left, or no tries there.</summary>
     private async Task<List<int>?> NextTry(string area, string stage, string? contentArea, int size, CancellationToken ct)
     {
-        var (d0, gd0, _, _) = await Account(ct);
+        var (d0, gd0, _, _) = await Account(ct, stable: true);
         var tried = LoadTries().GetValueOrDefault($"{area}|{stage}") ?? [];
         return TeamTries.Pick(BotTeams.Tries(d0, gd0, extractorRoot, contentArea ?? BotTeams.ContentArea(area), size), tried);
     }
@@ -317,7 +317,7 @@ public sealed partial class LivePlayGame(LiveGame game, UnityUi ui, string folde
         if (stage is not null && teams?.Default is { Mode: TeamMode.BotChooses })
         {
             var (_, _, p0) = await Read(ct);
-            var (d0, gd0, _, _) = await Account(ct);
+            var (d0, gd0, _, _) = await Account(ct, stable: true);
             var tryKey = $"{area}|{stage}";
             var tried = LoadTries().GetValueOrDefault(tryKey) ?? [];
             var size = p0.TeamSlots is > 0 and var n ? n : 5;
@@ -386,7 +386,7 @@ public sealed partial class LivePlayGame(LiveGame game, UnityUi ui, string folde
         var shown = play.TeamIds ?? [];
         NoteTeam(area, shown);
         if (key is not null) NoteTeam(key, shown);
-        var (data, gd, _, _) = await Account(ct);
+        var (data, gd, _, _) = await Account(ct, stable: true);
         // The bot's pick (Content teams, vaults included) for a team set to "the bot picks the best".
         var pickSize = play.TeamSlots is > 0 and var slots ? slots : Math.Max(4, shown.Count);
         // Tag Team Arena: three teams of four.
@@ -464,7 +464,12 @@ public sealed partial class LivePlayGame(LiveGame game, UnityUi ui, string folde
         // Battle does nothing until one is set. Read fresh (not the 30-minute cache): it is set once and then stays.
         // The defence's own power here (the limit uses the attack team's).
         int? defence = null;
-        try { defence = (await game.Account.ReadAsync(ct)).Progress?.ClassicArena?.DefensePower; }
+        // Bot round 21: a defence power already read (up to 20 s ago, no gear flow since) stands; a 0 is always read again (the defence may have just been set).
+        try
+        {
+            defence = (await game.Account.ReadStableAsync(ct, StableRead.MaxAge)).Progress?.ClassicArena?.DefensePower;
+            if (defence is 0) defence = (await game.Account.ReadAsync(ct)).Progress?.ClassicArena?.DefensePower;
+        }
         catch (Exception e) when (e is not OperationCanceledException) { log($"autoplay: the arena defence's power not read ({e.Message})"); }
         if (defence is 0)
             throw new PlayStopException("No Classic Arena defence team is set on this account: Battle does nothing until one is (the arena's Defence tab).");
@@ -500,7 +505,7 @@ public sealed partial class LivePlayGame(LiveGame game, UnityUi ui, string folde
         List<int>? questTeam = null;
         if (quest)
         {
-            var (data0, _, _, _) = await Account(ct);
+            var (data0, _, _, _) = await Account(ct, stable: true);
             data0 = data0 with { Champions = [.. data0.Champions.Where(c => !_unpickable.Contains(c.Id))] };
             questTeam = TeamRules.Resolve(TeamsOf(ClassicArenaAreaId), variant, shownTeam, data0.Champions, fillEmpty: true).Team;
             // No team of four affinities on this account (2026-11-11: KaelStormVex's only Void champions are in the Bathhouse): the fight is played with
@@ -560,7 +565,7 @@ public sealed partial class LivePlayGame(LiveGame game, UnityUi ui, string folde
         }
         else
         {
-            var pick = TeamRules.Resolve(TeamsOf(ClassicArenaAreaId), TeamVariant.Default, shownTeam, (await Account(ct)).Data.Champions, fillEmpty: true);
+            var pick = TeamRules.Resolve(TeamsOf(ClassicArenaAreaId), TeamVariant.Default, shownTeam, (await Account(ct, stable: true)).Data.Champions, fillEmpty: true);
             if (pick.DontPlay)
             {
                 await Back(PlayTargets.TeamView, ct);
@@ -827,6 +832,12 @@ public sealed partial class LivePlayGame(LiveGame game, UnityUi ui, string folde
 
     /// <summary>Waits for the battle to end (no input but the Auto button, once, when auto is off); the result screen's read, if any.</summary>
     private async Task<PlayScan?> WaitBattle(CancellationToken ct, string resultView = PlayTargets.ArenaResultView)
+    {
+        using var _ = ClickTiming.Time("battle wait (outer)");
+        return await WaitBattleCore(ct, resultView);
+    }
+
+    private async Task<PlayScan?> WaitBattleCore(CancellationToken ct, string resultView)
     {
         var until = DateTime.UtcNow + TimeSpan.FromMinutes(20); // dungeon runs took 9-10 minutes at x1 (2026-10-30)
         // An arena round that stalls (healers on both sides, 2026-11-01: 20 minutes in round 1 of 3) is skipped: a defeat, the rest of the game goes on.
@@ -1226,7 +1237,7 @@ public sealed partial class LivePlayGame(LiveGame game, UnityUi ui, string folde
         var r = target.Rect!.Value;
         var x = r.X + r.Width * (0.3f + 0.4f * (float)_random.NextDouble());
         var y = r.Y + r.Height * (0.3f + 0.4f * (float)_random.NextDouble());
-        if (shot) Shot($"autoplay: CLICK {target.Name} at {r}", r, always: true);
+        if (shot) Shot($"autoplay: CLICK {target.Name} at {r}", r, always: true, deferred: true);
         await Task.Delay(_random.Next(20, 60), ct); // bot round 20: was 40-110 ms (Prepare waits 40 ms more)
         _beforeClick = Signature(s, targets);
         // A small window floating over the point (a screen recorder's; seen 2026-10-31): another point of the same target.
@@ -1239,6 +1250,7 @@ public sealed partial class LivePlayGame(LiveGame game, UnityUi ui, string folde
         }
         if (sent is { } notSent) throw new PlayStopException($"Not clicked ({target.Name}): {notSent}");
         _clickedUtc = MouseInput.LastSentUtc;
+        if (StableReadKinds.Changes(kind)) LiveGame.InvalidateStable();
         var sentAt = clock.ElapsedMilliseconds;
         var gapMs = _lastClickDone == default ? -1 : (long)((DateTime.UtcNow - _lastClickDone).TotalMilliseconds - sentAt);
         var since = gapMs < 0 ? "" : $"{gapMs} ms before, ";
@@ -1375,6 +1387,12 @@ public sealed partial class LivePlayGame(LiveGame game, UnityUi ui, string folde
     /// <summary>Every visible view's tree, once: the gear targets (for the ways back) and the play targets with their facts.</summary>
     private (UiState? State, List<UiTarget> Targets, PlayScan Play) ReadSync()
     {
+        using var _ = ClickTiming.Time("ui walk");
+        return ReadSyncCore();
+    }
+
+    private (UiState? State, List<UiTarget> Targets, PlayScan Play) ReadSyncCore()
+    {
         var (s, _) = game.ReadUi();
         if (s is null) return (null, [], PlayScan.Empty);
         var (w, _) = GameWindow.Find();
@@ -1402,7 +1420,9 @@ public sealed partial class LivePlayGame(LiveGame game, UnityUi ui, string folde
         for (var i = 0; i < 15; i++)
         {
             ct.ThrowIfCancellationRequested();
+            var clockUi = System.Diagnostics.Stopwatch.StartNew();
             var (s, _) = game.ReadUi();
+            ClickTiming.Work("ui state", clockUi.ElapsedMilliseconds);
             if (s is not null) return s;
             await Task.Delay(300, ct);
         }
@@ -1411,6 +1431,12 @@ public sealed partial class LivePlayGame(LiveGame game, UnityUi ui, string folde
 
     /// <summary>Reads until the top view has stayed the same for 0.8 s (popups that queue up have appeared), at most 8 s.</summary>
     private async Task<UiState> Settled(CancellationToken ct)
+    {
+        using var _ = ClickTiming.Time("settle (outer)");
+        return await SettledCore(ct);
+    }
+
+    private async Task<UiState> SettledCore(CancellationToken ct)
     {
         var s = await ReadState(ct);
         var since = DateTime.UtcNow;
@@ -1437,6 +1463,12 @@ public sealed partial class LivePlayGame(LiveGame game, UnityUi ui, string folde
     /// (a drag, a wheel, a raw tap), no click to compare with, or a screen that never changes: the whole wait, as before.
     /// </summary>
     private async Task Pause(int ms, CancellationToken ct)
+    {
+        using var _ = ClickTiming.Time("pause");
+        await PauseCore(ms, ct);
+    }
+
+    private async Task PauseCore(int ms, CancellationToken ct)
     {
         var until = DateTime.UtcNow + TimeSpan.FromMilliseconds(ms);
         if (_beforeClick is not { } before || MouseInput.LastSentUtc > _clickedUtc || ms <= 300)
@@ -1506,8 +1538,14 @@ public sealed partial class LivePlayGame(LiveGame game, UnityUi ui, string folde
     /// <summary>The view on top, a HUD counted as the screen under it (ArenaHUD over ArenaMap, BattleHUD over the battle).</summary>
     private static string? Top(UiState s) => s.Top?.Name;
 
-    private string? Shot(string caption, ClientRect r, bool always = false) =>
-        always ? Screen.Overlay(folder, $"{++_shot:000}-autoplay.png", caption, r, WindowPolicy.CaptureProblem) : null;
+    private string? Shot(string caption, ClientRect r, bool always = false, bool deferred = false) =>
+        always ? TimedShot(caption, r, deferred) : null;
+
+    private string? TimedShot(string caption, ClientRect r, bool deferred)
+    {
+        using var _ = ClickTiming.Time(deferred ? "screenshot (capture)" : "screenshot");
+        return Screen.Overlay(folder, $"{++_shot:000}-autoplay.png", caption, r, WindowPolicy.CaptureProblem, deferred);
+    }
 
     /// <summary>
     /// The way home for every area: the account's level-up screen and a battle's result screen closed first (2026-11-03: the gear driver waits for a result

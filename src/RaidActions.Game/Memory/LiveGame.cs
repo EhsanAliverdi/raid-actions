@@ -195,27 +195,49 @@ public sealed class LiveGame : IDisposable
     /// </summary>
     private (SavedExport Data, DateTime StartedUtc, DateTime DoneUtc)? _lastRead;
 
+    /// <summary>When a gear flow (or anything else that changes champions and gear) last ran: a "stable" read older than this is not reused (bot round 21).</summary>
+    private static DateTime _invalidatedUtc = DateTime.MinValue;
+
+    /// <summary>Called when the account's champions or gear were changed by the bot: a stable read made before is read again.</summary>
+    public static void InvalidateStable() => _invalidatedUtc = DateTime.UtcNow;
+
     private sealed class LiveAccount(LiveGame game) : IAccountSource
     {
-        public Task<SavedExport> ReadAsync(CancellationToken ct) => Task.Run(() =>
+        public Task<SavedExport> ReadAsync(CancellationToken ct) => Task.Run(() => ReadCore(ct, null), ct);
+
+        public Task<SavedExport> ReadStableAsync(CancellationToken ct, TimeSpan maxAge) => Task.Run(() => ReadCore(ct, maxAge), ct);
+
+        private SavedExport ReadCore(CancellationToken ct, TimeSpan? stableAge)
         {
             ct.ThrowIfCancellationRequested();
+            var waited = System.Diagnostics.Stopwatch.StartNew();
             lock (game._lock)
             {
                 var now = DateTime.UtcNow;
                 // Its age from when it was done (a read takes about 2 s: counted from its start, the next one never found it fresh); any input since it began: read again.
                 if (game._lastRead is { } last && AccountReadReuse.Fresh(now, last.StartedUtc, last.DoneUtc, LastInputUtc?.Invoke()))
+                {
+                    ClickTiming.Work("account read (reused)", waited.ElapsedMilliseconds);
                     return last.Data;
+                }
+                // Bot round 21: a caller that only needs the champions (a team pick right after a navigation click) takes a read up to maxAge old, input or not,
+                // unless a gear flow changed the account since (InvalidateStable).
+                if (stableAge is { } age && game._lastRead is { } kept && StableRead.Usable(now, kept.DoneUtc, age, _invalidatedUtc))
+                {
+                    ClickTiming.Work("account read (stable)", waited.ElapsedMilliseconds);
+                    return kept.Data;
+                }
                 var clock = System.Diagnostics.Stopwatch.StartNew();
                 var dir = Path.Combine(game._paths.Output, "live");
                 var names = Path.Combine(game._paths.RaidExtractorRoot, "config", "display-names.json");
                 var r = Exporter.Export(new Account(game._session, game._offsets), dir, names, historyMinInterval: TimeSpan.FromHours(1), accountFolders: false);
                 if (!r.Ok || r.Data is null) throw new InvalidOperationException("Live account read failed: " + r.Message);
                 if (clock.ElapsedMilliseconds > 1500) SlowReadLog?.Invoke($"the account read took {clock.ElapsedMilliseconds} ms");
+                ClickTiming.Work("account read", clock.ElapsedMilliseconds);
                 game._lastRead = (r.Data, now, DateTime.UtcNow);
                 return r.Data;
             }
-        }, ct);
+        }
     }
 
     public void Dispose()

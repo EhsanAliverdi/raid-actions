@@ -538,3 +538,32 @@ Expected: about 0.9 s a one-screen trip (about 490 trips in 20 h: 440 s) plus ab
 of the 3,565 s travel measured. Not done: a cheaper top-view poll in `Pause` (it walks the whole tree every look, 160 ms) and dropping the village hold by the game's own popup-queue state (not found in the decompiled UI yet).
 Tests: `BotRound20Tests` (holds and poll, median/p90, summary text, drain, interface default); `BotRound2Tests` values updated.
 Needs a live look: the first `timing:` lines (compare "answer" and "ms per screen" with the figures above), no new "expected X on top; the screen shows <popup>" after arriving home.
+
+## Bot round 21 (2026-11-25, branch bot21): what the bot does before a click, and less of it
+
+Method. The round-20 timing lines (165001576 from 21:04, 165181897 from 20:17; the other two accounts ran older builds) lined up with the log lines before each "clicked ... [N ms before" line
+(gap put on the line that ended it; the last gap to the click is unlogged work). "Before" is the time since the previous click's answer, so it also holds the battle itself
+(a `Return to Arena` click is 14 to 65 s "before": the fight) and the way home; those are not the bot's own work. What is the bot's own work, from the logs and the code:
+- **Account reads**, 1.8 to 1.9 s each (a full export written to disk), 2 per Classic Arena fight (one after the result for the rewards, one just before Start for the team pick) and 1 before Tag Start. The 8 s reuse
+  cannot help the pick read: the Battle click in between is input.
+- **Game data parsed on every `Account()` call**: `GameDataLookup.Load` (champions.json 13.7 MB + skills.json 10.5 MB, 24 MB in all) and the ratings, measured here at 0.4 to 0.6 s per call under load. `Account()` is called
+  6 to 13 times per area turn and once per opponent by the Classic Arena forecast (3 opponents: about 1.5 s of the 3 s "forecast" gap; the 30 simulation runs themselves took about 0.4 s each).
+- **Screenshots** with every `Start`: a capture, the marks and a PNG written, on the click's path (team-start, Clan Boss, Doom Tower, Cursed City, energy, Faction Wars, Tag).
+- Unlogged UI walks and pauses (`ReadSync` 100 to 300 ms each; 40 to 60 of them in a Faction Wars turn).
+Ranked by estimated seconds a day (4 accounts, about 100 Classic and 65 Tag fights, 100 energy runs, 44 Faction Wars runs, forecasts for every board): game data parsed again about 700 to 900 s;
+the redundant pick/defence read about 400 to 500 s; screenshots about 40 to 90 s (not measured, a guess from the capture and PNG sizes). The estimate cannot be better than that without the new timing line.
+
+Changed (no check removed; every click still needs the expected view on top and one clickable target):
+- `StaticData` (`RaidActions.Game/Memory/BotRound21.cs`): the game data and the ratings are kept until a file of `gamedata\` (or champion-ratings.json) changes its name, length or write time (`StampCache`).
+  `LivePlayGame.Account()` uses them.
+- **Stable account reads** (`IAccountSource.ReadStableAsync`, `StableRead`): a team pick right after a navigation click takes the last read when it is under 20 s old and no gear flow ran since (`RunCommand`, and clicks that change
+  champions: `StableReadKinds`) instead of a new 1.9 s read. Used by `ApplyDefaultTeam`, `NextTry`, the Classic Arena team pick and quest team, and the forecast. Resources, tokens and rewards are never read this way. The Classic
+  Arena defence check uses it too, and a power of 0 is always read again.
+- Screenshots at a click (`shot: true`) take the capture on the click's path (the pixels must show that screen) and mark and write the PNG on another thread (`Screen.Overlay(deferred)`); dry-run shots are as before.
+- The turn's timing line gets the parts: `own work, count x total ms: ui walk 40x6400, account read 3x5700, ...` (account read / reused / stable, game data parsed / kept, ratings, forecast, ui walk, ui state, pause,
+  screenshot, and the outer blocks battle wait, settle, gear command, forecast, which contain the others).
+
+Expected: about 1,100 to 1,500 s a day (estimates). Not done: the 1.9 s read itself (the exporter is Core, writes every champion and piece of gear to disk); the 24 MB game-data files read by other commands.
+Tests: `BotRound21Tests` (kept values and stamps, stable-read rule, kinds, default interface method, own-work summary and drain); `BotRound20Tests` and the new class share one xunit collection (static counters).
+Full suite on a scratch build: 807 tests, 32 failures: the 31 environmental ones of earlier rounds plus two timing-sensitive tests (`BotRound5` Cursed City search, `BotRound3` background search) that pass alone.
+Needs a live look: the first `own work` parts in the timing line (is "game data (parsed)" 1x per day and "(kept)" the rest?), "account read (stable)" before Start, a PNG for every Start, no "expected X on top" after a stable pick.

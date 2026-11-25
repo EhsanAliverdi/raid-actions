@@ -134,6 +134,17 @@ public class BotRound4Tests
     }
 
     [Fact]
+    public void A_team_found_on_a_first_visit_is_fielded_but_is_not_a_winner()
+    {
+        var d = Decide(null, Won);
+        Assert.Equal(Won, d.Team);
+        Assert.Null(d.Entry!.LastWon);
+        var lost = StageTeamMemory.Record(d.Entry, Won, won: false, Start);  // it loses: nothing to go back to as a winner
+        Assert.Null(lost.LastWon);
+        Assert.Equal(1, lost.Losses);
+    }
+
+    [Fact]
     public void A_team_set_by_hand_stands_and_becomes_the_stages_team()
     {
         var e = StageTeamMemory.Record(null, Bot, won: false, Start);        // the bot lost with its pick once

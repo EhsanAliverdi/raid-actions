@@ -50,7 +50,9 @@ public static class StageTeamMemory
         {
             var mine = shown.ToList();
             return new StageTeamDecision(mine, e is null ? "the team on the screen stands (the bot has not played here)" : "the team on the screen was set by hand: it stands and is this stage's team",
-                new StageTeamEntry(mine, mine, e?.Fielded, 0, false, true, [], utc));
+                // On a first visit not a winner: nothing is known of it (2026-11-25 live: the game's own swap at Dragon Hard 6, 1 win in 3, was stored as the stage's
+                // winner on the bot's first visit and fielded again after it lost).
+                new StageTeamEntry(mine, e is null ? null : mine, e?.Fielded, 0, false, true, [], utc));
         }
         var current = e?.Current ?? e?.Fielded;
         if (e is null || current is null) return new StageTeamDecision(null, "no team remembered for this stage: the default pick", e);

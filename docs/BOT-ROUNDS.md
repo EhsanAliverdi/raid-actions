@@ -487,3 +487,9 @@ cleared when the board changes) and logs a `warning`; the next turn takes the ne
 Tests: `BotRound17Tests` (`IsRefusal`, `Describe`, a refused opponent is skipped without an error and the next fights).
 
 Deploy: build raid-actions bot17 (`-p:AcceptCoreChanges=true`); the new offsets are additions to `config/ui-offsets.json`.
+
+## Bot round 18 (2026-11-25, branch bot18): live check of rounds 9 to 17
+
+Full check: [live-check-2026-11-25.md](live-check-2026-11-25.md). Fixed: the login programs' day item no longer counts as a claim every pass run (`LoyaltyVisits`: pressed once a UTC day, empty for 3 h), which made the pass
+job repeat itself twice per account turn (about 4 minutes); the "hands off" line is said once per input (jittering input time); the inbox "left this time" key leaves out the time left; errors from our own code name their first stack frame.
+Tests: `BotRound18Tests`.

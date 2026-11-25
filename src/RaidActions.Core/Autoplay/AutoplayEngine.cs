@@ -160,6 +160,30 @@ public sealed class AutoplayEngine(IReadOnlyList<IActivity> activities, IPlayGam
 
     private DateTime? _yieldSaidFor;
 
+    /// <summary>
+    /// The same last input of the person: the host works it out as now minus the milliseconds since it (GetLastInputInfo against the tick count), so each call
+    /// differs by a few milliseconds (2026-11-25 17:08: the "hands off" line came every 5 s for two minutes, 17 times, for one input). Within two seconds is the same one.
+    /// </summary>
+    /// <summary>
+    /// Where a bug in our own code threw (2026-11-25 13:44: "Index was out of range" three times in a row stopped the bot and nothing in the logs said where): the first
+    /// frame of the stack inside the bot's namespaces, for the exception types that are never the game's doing. Empty for everything else.
+    /// </summary>
+    public static string CodeSite(Exception e)
+    {
+        if (e is not (ArgumentException or IndexOutOfRangeException or NullReferenceException or InvalidOperationException or KeyNotFoundException or InvalidCastException or FormatException)) return "";
+        foreach (var line in (e.StackTrace ?? "").Split((char)10))
+        {
+            var t = line.Trim();
+            if (!t.StartsWith("at Raid", StringComparison.Ordinal)) continue;
+            var cut = t.IndexOf(" in ", StringComparison.Ordinal);
+            if (cut > 0) t = t[..cut];
+            return " [" + t + "]";
+        }
+        return "";
+    }
+
+    public static bool SameInput(DateTime? said, DateTime now) => said is { } d && (now - d).Duration() < TimeSpan.FromSeconds(2);
+
     public async Task<string> RunAsync(bool once, CancellationToken ct)
     {
         var settings = host.LoadSettings();
@@ -241,7 +265,7 @@ public sealed class AutoplayEngine(IReadOnlyList<IActivity> activities, IPlayGam
                         continue;
                     }
                     // Said once per input (round 16: the bot's first read waited 75 to 128 s after a switch and nothing in the logs said why).
-                    if (_yieldSaidFor != person)
+                    if (!SameInput(_yieldSaidFor, person))
                     {
                         _yieldSaidFor = person;
                         Remember(new AutoplayEvent(now, "engine", "yield", $"hands off: the last input on the PC was {(now - person).TotalSeconds:0} s ago; waiting until {person.AddMinutes(p.YieldToPersonMinutes).ToLocalTime():HH:mm:ss}"));
@@ -417,7 +441,7 @@ public sealed class AutoplayEngine(IReadOnlyList<IActivity> activities, IPlayGam
                         continue;
                     }
                     errors++;
-                    Remember(new AutoplayEvent(host.UtcNow, act.Id, "error", e.Message));
+                    Remember(new AutoplayEvent(host.UtcNow, act.Id, "error", e.Message + CodeSite(e)));
                     // The game dropped its data mid-turn (its AppModel gone): it was logged out and came back by itself, with no "another device" box
                     // (2026-11-10 15:38: Ehsan logged in on another device, the game here reloaded and the bot played on and took the account back). With
                     // other accounts to play, this one's turn ends and the next account is played (Ehsan: "if I logged in from another device you should
@@ -435,7 +459,7 @@ public sealed class AutoplayEngine(IReadOnlyList<IActivity> activities, IPlayGam
                     try { await game.GoHomeAsync(ct); }
                     catch (Exception home) when (home is not OperationCanceledException || !ct.IsCancellationRequested)
                     {
-                        Remember(new AutoplayEvent(host.UtcNow, "engine", "error", "going home failed: " + home.Message));
+                        Remember(new AutoplayEvent(host.UtcNow, "engine", "error", "going home failed: " + home.Message + CodeSite(home)));
                     }
                     var backoff = TimeSpan.FromSeconds(30 * Math.Pow(2, errors - 1));
                     await Idle("waiting", $"after an error ({errors} in a row), trying again at {(host.UtcNow + backoff).ToLocalTime():HH:mm:ss}", host.UtcNow + backoff, ct, untilOnly: true);

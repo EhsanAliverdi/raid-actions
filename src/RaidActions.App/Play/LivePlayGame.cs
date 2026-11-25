@@ -621,6 +621,12 @@ public sealed partial class LivePlayGame(LiveGame game, UnityUi ui, string folde
         return (int)await CollectInbox(PlayTargets.IsArenaTokens, "Token", "arena tokens", dryRun, ct);
     }
 
+    /// <summary>
+    /// An inbox entry for the "left this time" set. Without its time left: that text ticks (2026-11-25 16:32 and 16:33, "Challenge Reward Silver": Collect did not take
+    /// it, the entry came back as "29m" instead of "30m", was not recognised and was pressed a second time).
+    /// </summary>
+    public static string InboxEntryKey(InboxEntry e) => $"{e.Title}|{e.Message}|{e.Icon}";
+
     /// <summary>The entries the last <see cref="CollectInbox"/> really took (one left at the game's over-the-cap warning is not counted).</summary>
     private int _inboxTaken;
 
@@ -644,7 +650,7 @@ public sealed partial class LivePlayGame(LiveGame game, UnityUi ui, string folde
         // Entries left this time (over a cap, or Collect did not take them): skipped, the next ones collected (2026-11-16, Smasher8465: one capped Quest
         // Reward stopped the whole inbox and eleven free gifts stayed).
         var left = new HashSet<string>();
-        static string KeyOf(InboxEntry e) => $"{e.Title}|{e.Message}|{e.Icon}|{e.Expires}";
+        static string KeyOf(InboxEntry e) => InboxEntryKey(e);
         for (var n = 0; n < 20; n++)
         {
             var (_, _, play) = await Read(ct);

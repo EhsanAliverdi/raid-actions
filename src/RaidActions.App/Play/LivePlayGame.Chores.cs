@@ -454,6 +454,10 @@ public sealed partial class LivePlayGame : IChoresGame
         return put;
     }
 
+    private LoyaltyVisits? _loyaltyVisits;
+    private string LoyaltyVisitsFile => Path.Combine(Path.GetDirectoryName(LockedFile)!, "loyalty-visits.json");
+    private LoyaltyVisits LoyaltyVisitsNow => _loyaltyVisits ??= LoyaltyVisits.Load(LoyaltyVisitsFile);
+
     public async Task<int> ClaimPassRewardsAsync(bool dryRun, CancellationToken ct)
     {
         _nav.FitWindow();
@@ -515,6 +519,8 @@ public sealed partial class LivePlayGame : IChoresGame
         foreach (var item in new[] { "MilestoneReward", "PlariumProgram_h", "Loyalty7DayProgram_h", "Loyalty14DayProgram_h", "MonthlyGifts_h", "LoyaltyProgramsAggregator_h", "AdventCalendar_h" })
         {
             var loyalty = item != "MilestoneReward" && item != "PlariumProgram_h";
+            // Bot round 18: a program already pressed today (or found empty a moment ago) is not opened again.
+            if (loyalty && !dryRun && LoyaltyVisitsNow.Skip(item, DateTime.UtcNow)) continue;
             var (s, _, _) = await Read(ct);
             if (Top(s) != PlayTargets.VillageHudView) await ToVillage(ct);
             bool MenuShows(IReadOnlyList<UiTarget> ts) => ts.Any(t => t.Kind == "menu-item" && t.Note == item && t.Rect is { X: >= 0 });
@@ -539,7 +545,9 @@ public sealed partial class LivePlayGame : IChoresGame
             var view = Top(await ReadState(ct))!;
             if (loyalty)
             {
-                claimed += await ClaimLoyaltyAsync(item, view, dryRun, ct);
+                var got = await ClaimLoyaltyAsync(item, view, dryRun, ct);
+                claimed += got;
+                if (!dryRun) { LoyaltyVisitsNow.Mark(item, DateTime.UtcNow, got > 0); LoyaltyVisitsNow.Save(LoyaltyVisitsFile); }
                 await Back(view, ct);
                 await Pause(1200, ct);
                 continue;

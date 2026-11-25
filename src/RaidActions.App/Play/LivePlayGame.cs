@@ -470,8 +470,22 @@ public sealed partial class LivePlayGame(LiveGame game, UnityUi ui, string folde
         var who = $"{row.Name} ({row.Power:N0})";
 
         // The row's Battle: the team selection opens (or the game says something: out of tokens, set a defence team, ...).
-        await Click("arena-opponent", t => t.Key == userId, (s2, _) => Top(s2) is PlayTargets.TeamView or PlayTargets.RefillView or UiState.MessageBoxView,
-            $"the team selection for {who} opens", ct);
+        try
+        {
+            await Click("arena-opponent", t => t.Key == userId, (s2, _) => Top(s2) is PlayTargets.TeamView or PlayTargets.RefillView or UiState.MessageBoxView,
+                $"the team selection for {who} opens", ct);
+        }
+        catch (PlayStopException e) when (ArenaBattleRefusal.IsRefusal(e.Message, _clickTopAfter))
+        {
+            // Bot round 17 (2026-11-25 17:20, 165001576, "zR BanE115 (7,550)"; also 14:04 BIGTHOLIN57): the game answered with no screen at all.
+            // CurrentOpponentContext.OnStartClick only pushes a toast (this opponent is on cooldown, a champion is in quarantine, no defence team) or opens
+            // a view; it never checks tokens (an empty token box opens the refill offer, handled below). The opponent is left for this board.
+            var tokens = 0.0;
+            try { tokens = (await ReadResourcesAsync(ct)).Tokens; } catch (Exception ex) when (ex is not OperationCanceledException) { tokens = -1; }
+            var why = ArenaBattleRefusal.Describe(who, row.Status, row.Playable, row.Quarantined, tokens);
+            log($"autoplay: {why}");
+            return new BattleOutcome(BattleResult.Refused, why);
+        }
         var after = await Settled(ct);
         if (Top(after) != PlayTargets.TeamView) await Refuse(after, $"Battle {who}", ct);
 

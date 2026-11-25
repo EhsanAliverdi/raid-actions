@@ -85,7 +85,7 @@ public sealed record ArenaBoard(DateTime Utc, List<ArenaOpponentInfo> Opponents,
     Dictionary<long, ArenaEnemyTeam>? Teams = null);
 
 /// <summary>Retry: nothing was fought, but the game showed something the plan must take in first (Cursed City: champions locked in the city).</summary>
-public enum BattleResult { Victory, Defeat, Draw, Unknown, NotStarted, Retry }
+public enum BattleResult { Victory, Defeat, Draw, Unknown, NotStarted, Retry, Refused }
 
 /// <param name="Text">What happened, for the event log (opponent, power, result, how long).</param>
 /// <param name="Team">The champions fielded (read from the team screen when Start was pressed), when known.</param>

@@ -1606,6 +1606,73 @@
         }
       }
     },
+    "Client.ViewModel.Contextes.CooperationEventDialog.RewardsTab.CooperationEventPersonalRewardContext": {
+      "kind": "class",
+      "offsetsRelativeTo": "object",
+      "fields": {
+        "_collected": {
+          "offset": "0x58",
+          "type": "BoolProperty",
+          "field": "_collected",
+          "source": "field",
+          "status": "direct"
+        },
+        "_available": {
+          "offset": "0x60",
+          "type": "BoolProperty",
+          "field": "_available",
+          "source": "field",
+          "status": "direct"
+        }
+      }
+    },
+    "Client.ViewModel.Contextes.CooperationEventDialog.RewardsTab.CooperationEventGlobalRewardContext": {
+      "kind": "class",
+      "offsetsRelativeTo": "object",
+      "fields": {
+        "_collected": {
+          "offset": "0x60",
+          "type": "BoolProperty",
+          "field": "_collected",
+          "source": "field",
+          "status": "direct"
+        },
+        "_available": {
+          "offset": "0x68",
+          "type": "BoolProperty",
+          "field": "_available",
+          "source": "field",
+          "status": "direct"
+        }
+      }
+    },
+    "Client.ViewModel.Contextes.ConquestEvent.BottomMenu.ConquestEventQuestRewardItemContext": {
+      "kind": "class",
+      "offsetsRelativeTo": "object",
+      "fields": {
+        "_isClaimed": {
+          "offset": "0x68",
+          "type": "BoolProperty",
+          "field": "_isClaimed",
+          "source": "field",
+          "status": "direct"
+        },
+        "_isAvailableToClaim": {
+          "offset": "0x70",
+          "type": "BoolProperty",
+          "field": "_isAvailableToClaim",
+          "source": "field",
+          "status": "direct"
+        },
+        "_isPremium": {
+          "offset": "0x58",
+          "type": "BoolProperty",
+          "field": "_isPremium",
+          "source": "field",
+          "status": "direct"
+        }
+      }
+    },
     "Client.ViewModel.Contextes.Arena3x3Dialog.Tabs.Battle.Arena3x3BattleOpponentItemContext": {
       "kind": "class",
       "offsetsRelativeTo": "object",

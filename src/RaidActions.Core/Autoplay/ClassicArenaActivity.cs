@@ -157,6 +157,13 @@ public sealed class ClassicArenaActivity : IActivity
             ctx.Event(AreaId, "quest", outcome.Text);
             return "";
         }
+        if (outcome.Result == BattleResult.Refused)
+        {
+            // The game took no notice of the Battle tap (bot round 17): this opponent is left for the board, the others are tried next turn.
+            _skip.Add(target.UserId);
+            ctx.Event(AreaId, "warning", $"Battle vs {who}: {outcome.Text}");
+            return "";
+        }
         if (outcome.Result == BattleResult.NotStarted)
         {
             _skip.Add(target.UserId);

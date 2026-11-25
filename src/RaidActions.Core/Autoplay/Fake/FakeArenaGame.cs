@@ -27,6 +27,8 @@ public sealed class FakeArenaGame(Func<DateTime> now, int seed = 7) : IPlayGame
         if (!dryRun) AffinityFights++;
         return FightArenaOpponentAsync(userId, dryRun, ct);
     }
+    /// <summary>The next this many Battle taps are ignored by the game (a toast, no screen): the answer is <see cref="BattleResult.Refused"/>.</summary>
+    public int RefuseNext { get; set; }
     public double Gems { get; set; } = 500;
     public double Energy { get; set; } = 100;
 
@@ -128,6 +130,12 @@ public sealed class FakeArenaGame(Func<DateTime> now, int seed = 7) : IPlayGame
         if (!AtArena) throw new PlayStopException("not on the arena board");
         var o = _board.FirstOrDefault(x => x.UserId == userId) ?? throw new PlayStopException($"opponent {userId} not on the board");
         if (o.Status != OpponentStatus.None) throw new PlayStopException($"opponent {userId} was fought already");
+        if (RefuseNext > 0 && !dryRun)
+        {
+            RefuseNext--;
+            Calls.Add($"refused {userId}");
+            return new BattleOutcome(BattleResult.Refused, "the game did not open the team selection (a fake refusal)");
+        }
         Regen();
         if (Tokens < 1) throw new PlayStopException("no token (the game would offer to buy one: refused)");
         if (dryRun)

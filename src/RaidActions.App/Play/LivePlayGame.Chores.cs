@@ -668,9 +668,9 @@ public sealed partial class LivePlayGame : IChoresGame
         var opened = Top(await ReadState(ct));
         if (EventViews.IsCooperation(opened))
         {
-            log($"autoplay: events: {opened}: the co-op events are not built yet: left");
-            await Back(opened!, ct);
-            return 0;
+            var coop = await ClaimEventScreenAsync(opened!, dryRun, ct);
+            if (Top(await ReadState(ct)) == opened) await Back(opened!, ct);
+            return coop;
         }
         if (EventViews.IsNative(opened))
         {
@@ -697,8 +697,8 @@ public sealed partial class LivePlayGame : IChoresGame
             // Any co-op event (the Demon Coalition and its kin), its own screen: left like that.
             if (Top(await ReadState(ct)) is { } coop && EventViews.IsCooperation(coop))
             {
-                log($"autoplay: events: {coop} (a co-op event) is not built yet: left");
-                await Back(coop, ct);
+                tapped += await ClaimEventScreenAsync(coop, dryRun, ct);
+                if (Top(await ReadState(ct)) == coop) await Back(coop, ct);
                 await Pause(1000, ct);
                 continue;
             }
@@ -722,6 +722,62 @@ public sealed partial class LivePlayGame : IChoresGame
         return tapped;
     }
 
+    /// <summary>
+    /// A co-op or Conquest event's own screen (bot round 17; Ehsan 2026-11-25: every reward behind a red dot, events included): the reward items the game's own flags
+    /// call ready are pressed one by one, then each tab with a red dot is opened and its items looked at. Only claims (EventRewards): never an offer, a pass or a
+    /// purchase. The names of the tab buttons have not been seen live: the log says what was found so the next look can name them. Returns the rewards claimed.
+    /// </summary>
+    private async Task<int> ClaimEventScreenAsync(string view, bool dryRun, CancellationToken ct)
+    {
+        var claimed = await ClaimReadyEventRewardsAsync(view, dryRun, ct);
+        var tried = new HashSet<string>();
+        for (var tab = 0; tab < EventRewards.MaxTabs; tab++)
+        {
+            if (Top(await ReadState(ct)) != view) break;
+            var next = (await Read(ct)).Targets.FirstOrDefault(t => t.Kind == "event-tab" && t.View == view && t.NotClickable is null && !tried.Contains(t.Path));
+            if (next is null) break;
+            tried.Add(next.Path);
+            if (dryRun) { log($"autoplay: WOULD OPEN {next.Name} on {view} (a red dot is on it; dry run)"); continue; }
+            try { await Click("event-tab", t => t.Path == next.Path, (_, _) => true, next.Name, ct, view: view); }
+            catch (PlayStopException e) { log($"autoplay: events: {next.Name} on {view}: {e.Message}"); continue; }
+            await ReadyAsync(ct, floorMs: 500);
+            claimed += await ClaimReadyEventRewardsAsync(view, dryRun, ct);
+        }
+        var (_, left, _) = await Read(ct);
+        var unknown = left.Count(t => t.Kind == "event-reward" && t.Note == "unknown");
+        var waiting = left.Count(t => t.Kind == "event-reward" && t.Note == "ready");
+        log($"autoplay: events: {view}: {claimed} reward(s) claimed{(waiting > 0 ? $", {waiting} still ready (not pressed)" : "")}{(unknown > 0 ? $", {unknown} item(s) whose flags could not be read (left)" : "")}");
+        return claimed;
+    }
+
+    /// <summary>The ready reward items on the open event screen, one press each (a reward box that follows is closed). At most <see cref="EventRewards.MaxPresses"/>.</summary>
+    private async Task<int> ClaimReadyEventRewardsAsync(string view, bool dryRun, CancellationToken ct)
+    {
+        var claimed = 0;
+        var pressed = new HashSet<(string, int?)>();
+        for (var k = 0; k < EventRewards.MaxPresses; k++)
+        {
+            var (s, now, _) = await Read(ct);
+            if (Top(s) != view) break;
+            var reward = now.FirstOrDefault(t => t.Kind == "event-reward" && t.View == view && t.Note == "ready" && t.NotClickable is null && !pressed.Contains((t.Path, t.Id)));
+            if (reward is null) break;
+            pressed.Add((reward.Path, reward.Id));
+            if (dryRun) { log($"autoplay: WOULD CLAIM {reward.Name} on {view} (dry run)"); continue; }
+            try
+            {
+                await Click("event-reward", t => t.Path == reward.Path && t.Id == reward.Id, (s3, scan) => Top(s3) != view || !scan().Targets.Any(t => t.Kind == "event-reward" && t.Path == reward.Path && t.Id == reward.Id && t.Note == "ready"),
+                    $"{reward.Name} claimed", ct, view: view, within: TimeSpan.FromSeconds(6));
+            }
+            catch (PlayStopException e) when (e.Message.StartsWith("After clicking", StringComparison.Ordinal)) { log($"autoplay: events: {reward.Name}: the game did not take it ({e.Message})"); continue; }
+            claimed++;
+            log($"autoplay: claimed {reward.Name} on {view}");
+            await DismissLevelUp(ct);
+            var after = await ReadyAsync(ct, floorMs: 400);
+            if (Top(after) is { } over && over != view && !over.EndsWith("NotificationView", StringComparison.Ordinal)) { await Back(over, ct); await Pause(600, ct); }
+        }
+        return claimed;
+    }
+
     /// <summary>Accounts whose Events button opened nothing (no event started), and until when it is not tried again.</summary>
     private readonly Dictionary<string, DateTime> _eventsOpenedNothing = [];
 
@@ -733,6 +789,8 @@ public sealed partial class LivePlayGame : IChoresGame
     private async Task<bool> ClaimNativeEventAsync(string view, bool dryRun, CancellationToken ct)
     {
         await Pause(1500, ct);
+        // Reward items the game lists on the screen (Conquest milestones) and the tabs with a red dot (bot round 17), before the screen's Claim All.
+        var items = await ClaimEventScreenAsync(view, dryRun, ct);
         var (_, targets, _) = await Read(ct);
         var claim = targets.Where(t => t.Kind == "event-claimall" && t.View == view && t.NotClickable is null).ToList();
         var tapped = false;
@@ -755,7 +813,7 @@ public sealed partial class LivePlayGame : IChoresGame
             catch (PlayStopException e) { log($"autoplay: events: {view}: {e.Message}"); }
         }
         if (Top(await ReadState(ct)) == view) await Back(view, ct);
-        return tapped;
+        return tapped || items > 0;
     }
 
     /// <summary>Every claim of an open pass or challenges screen, tab by tab.</summary>

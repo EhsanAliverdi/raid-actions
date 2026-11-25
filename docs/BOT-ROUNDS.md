@@ -456,3 +456,34 @@ Changes:
 Not changed: Raid close wait (8 s fixed sleep for Plarium Play to notice), the 5 s sleep after the avatar press, the 77 s of the switch itself (mostly the game's load); owner's rules kept (the switch goes to another id, start-up popups, no pause on stuck).
 Tests: `BotRound16Tests` (mark rules, own clicks, file round trip and broken file, poll times, the engine's single yield line).
 Needs a live look: the first `start-up:` line after a rotation and that "Auto Play started" to the first read is 3 to 5 s in a bot started without `--no-yield`; the 09:44 manual start (300 s) is not explained by this and may be the person.
+
+## Bot round 17 (2026-11-25, branch bot17): event rewards behind red dots, and a Classic Arena Battle tap the game ignores
+
+**1. Event and tournament rewards.** What was already there: the chores "pass" job opens the Events button when it has a red dot, then each card with a dot; a web-page event gets its Claim All at a fixed spot, an own-screen
+event (Universal, Threeline, Bingo, Conquest) its Claim All by name; the overall prize of a Universal event is inside that Claim All (`UniversalEventRewardModule.OnClaimAllClick` takes `UncollectedRewardsInOnePrize`, all slots
+and the final prize in one command). What was missing and is built now:
+- **Co-op events** (Demon Coalition and kin: `CooperationEventDialog`, `CooperationEventWorldBossDialog`) were left at once ("not built yet"). Their Rewards tab lists items whose click claims
+  (`CooperationEventPersonalRewardContext.OnClick` -> `TakeCooperationEventPersonalRewardCmd`, `CooperationEventGlobalRewardContext.OnClick`) only when `_available` and not `_collected`; otherwise the click does nothing or only
+  pushes a toast. New offsets (`config/ui-names.json`, `ui-offsets.json` regenerated, additions only): `_collected 0x58/0x60`, `_available 0x60/0x68` (personal/global), `ConquestEventQuestRewardItemContext._isPremium 0x58,
+  _isClaimed 0x68, _isAvailableToClaim 0x70`. New target `event-reward` (note ready / collected / not ready / unknown; `EventRewards.Note`: ready only when available true and collected false, an unreadable flag is never
+  pressed) and `event-tab` (a clickable tab-named element or an off switch with a red dot, never info / close / offer / pass / buy / claim: `EventRewards.IsDottedTab`).
+- `LivePlayGame.ClaimEventScreenAsync` (chores "pass" job, both the Events button's one-event screen and the card loop): presses every ready item (at most 40), opens each dotted tab (at most 6) and presses what is ready there, closes
+  a reward box that follows, logs `events: <view>: N reward(s) claimed, M still ready, K item(s) whose flags could not be read`. Dry run shows `WOULD CLAIM` / `WOULD OPEN`. Own-screen events (Conquest milestones) run it
+  before their Claim All. Only claims: an offer, a pass or a buy window is refused by the click gate as before; a Conquest premium tile is only pressed when the game says it is available to claim.
+- **Tournaments** are one web page (`TournamentsWebView`, `TournamentsContext` is a `RefreshableWebViewContext`; the page's own JS calls `OnTakeTournamentRewardAction`): no element, no flag the bot can read, and a blind tap at a
+  fixed spot would not be verifiable. NOT built: only the look at the dot (round 6) stays. The way forward is a template for the page's "Claim Reward" button captured once (TemplateLibrary exists); not done without the live page.
+- The Rating tab's top prizes (`CooperationEventRatingItemWithRewardsContext`, claimed by clicking the rating item when `CanClaimRewards`; generic base, offset not resolved by ConfigGen) are NOT built; the dotted Ratings tab is opened
+  and logged only.
+Tests: `BotRound17Tests` (note rules, dotted-tab names, click kinds, loop limits). Needs a live look: the names of the tab buttons and reward items on a co-op event (the dry run lists `WOULD OPEN` / `WOULD CLAIM`), the flags on a
+real Demon Coalition screen, that a press closes with a reward box.
+
+**2. Classic Arena "the screen shows ArenaDialog" after Battle (165001576, 17:20, "zR BanE115 (7,550)"; also 14:04 "BIGTHOLIN57").** The log was in the other account's folder (the since-fixed bug). From the decompiled
+`CurrentOpponentContext.OnStartClick` (ghidra-c-all, 11.95): the tap (1) with the arena team in quarantine pushes a toast, (2) with the opponent on cooldown throws `ArenaOpponentOnCooldownException` (a toast; Platinum league only, and only
+after `PlatinumLeagueSameOpponentCooldownBattles` = 10 battles with him, 900 s), (3) with no defence team pushes "set defence", (4) otherwise opens `HeroesSelectionDialogToArena` or, Platinum point stop, `ArenaPointStopConfirmOverlay`.
+It never looks at tokens (an empty token box shows the refill offer from the team screen, which the bot already refuses). `ArenaDialog` still on top is therefore a refusal of THAT opponent by a toast, not "no tokens": six minutes later
+the same account fought Persian Boss on the same board; the opponent had never been fought (no cooldown); the defence was full (4 of 4). The cause of the toast could not be proven from the logs (the toast text is not read).
+Handled: `FightArena` turns that answer into `BattleResult.Refused` (`ArenaBattleRefusal`): logs the board's flags and the tokens, does not go home, does not raise an error. `ClassicArenaActivity` leaves the opponent for the board (`_skip`,
+cleared when the board changes) and logs a `warning`; the next turn takes the next one, and with none left the free refresh rule applies as before. No tokens left is caught by the token read as before (turn waits for the next token).
+Tests: `BotRound17Tests` (`IsRefusal`, `Describe`, a refused opponent is skipped without an error and the next fights).
+
+Deploy: build raid-actions bot17 (`-p:AcceptCoreChanges=true`); the new offsets are additions to `config/ui-offsets.json`.

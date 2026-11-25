@@ -249,6 +249,12 @@ public static partial class PlayTargets
     private const string QuestTab = "Client.ViewModel.Contextes.Quests.QuestTabContext";
     private const string ChallengeCtx = "Client.ViewModel.Contextes.ChallengesDialog.ChallengeContext";
     private const string ChallengeQuestCtx = "Client.ViewModel.Contextes.ChallengesDialog.ChallengeQuestContext";
+    // Event rewards (bot round 17, 2026-11-25; Ehsan: claim every reward behind a red dot, events and tournaments included). The co-op events (Demon Coalition and kin)
+    // list their personal and global rewards as items: a click claims one only when _available and not _collected (CooperationEventPersonalRewardContext.OnClick /
+    // GlobalRewardContext.OnClick -> TakeCooperationEvent...RewardCmd, a no-op otherwise); a Conquest event milestone is _isAvailableToClaim and not _isClaimed.
+    private const string CoopPersonalReward = "Client.ViewModel.Contextes.CooperationEventDialog.RewardsTab.CooperationEventPersonalRewardContext";
+    private const string CoopGlobalReward = "Client.ViewModel.Contextes.CooperationEventDialog.RewardsTab.CooperationEventGlobalRewardContext";
+    private const string ConquestReward = "Client.ViewModel.Contextes.ConquestEvent.BottomMenu.ConquestEventQuestRewardItemContext";
     // Tag Team Arena (plan/tag-arena.md; from the dump 2026-10-31).
     private const string TagOpponent = "Client.ViewModel.Contextes.Arena3x3Dialog.Tabs.Battle.Arena3x3BattleOpponentItemContext";
     private const string TagTab = "Client.ViewModel.Contextes.Arena3x3Dialog.Tabs.Battle.Arena3x3BattleTabContext";
@@ -326,7 +332,7 @@ public static partial class PlayTargets
         "mode-clan", "clan-quickjoin", "clan-demonlord", "clan-hydra", "clan-chimera", "clan-difficulty", "clan-battle", "clan-collect", "clan-continue", "clan-chests", "clan-score", "clan-chest", "live-open", "live-find", "live-register", "live-reward", "resource-add", "refill-use", "live-state", "live-phase", "live-slot", "live-confirm",
         "mode-dt", "dt-stage", "dt-final-boss", "live-badge", "pass-card", "menu-open", "menu-item", "reward-claim", "reward-tab", "event-card", "event-claimall", "event-close", "challenge-confirm", "wizard-next", "wizard-arrow", "mastery-tab", "mastery-open", "mastery-node", "mastery-learn", "mastery-getmax", "mastery-buy", "mastery-unlock", "village-academy", "pit-slot", "pit-hero", "pit-confirm", "dt-difficulty", "dt-difficulty-item", "battle-pause", "battle-giveup", "battle-giveup-yes", "village-market", "village-gems", "village-shop", "shop-free", "shop-gift", "shop-claim", "shop-section", "shop-subtab", "village-pass", "village-challenges", "village-clan", "clan-tab", "clan-checkin", "pass-tab", "challenge-tab", "pass-claim", "market-item", "market-get", "tavern-level-tab", "tavern-hero", "tavern-deselect", "tavern-levelup",
         "village-referral", "referral-getlink", "village-cvc", "cvc-tab", "cvc-claim", "cvc-reward", "cvc-status", "loyalty-claim",
-        "village-gifts", "gifts-status", "battle-info", "gift-prize", "village-quests", "quest-tab", "quest-claim-all", "quest-claim", "quest-tab-reward", "challenge-prize", "village-missions", "mission-item",
+        "village-gifts", "gifts-status", "battle-info", "gift-prize", "village-quests", "quest-tab", "quest-claim-all", "quest-claim", "quest-tab-reward", "challenge-prize", "event-reward", "event-tab", "village-missions", "mission-item",
         "arena-tag", "tag-opponent", "tag-refresh", "arena-defence-slot", "defence-save", "noaura-confirm", "tag-tab", "pit-levelup", "brew-open", "brew-grade", "brew-item", "brew-hero", "brew-upgrade", "brew-close", "ascend-tab", "ascend-max", "ascend-go", "bg-result", "bg-running", "autoclimb-checkbox",
     };
 
@@ -763,6 +769,15 @@ public static partial class PlayTargets
                     // A quest tab's Claim all (available only when a quest's reward waits).
                     var available = Try(() => BoolValue(g, g.Ref(c.Address, QuestClaimAll, "_available")), null, notes, "QuestClaimAllButtonContext._available");
                     targets.Add(Make("quest-claim-all", "quests: Claim all", n, Own(i), available == true ? "available" : "not available"));
+                    break;
+                }
+                case CoopPersonalReward or CoopGlobalReward or ConquestReward:
+                {
+                    // An event's own reward item (bot round 17): ready only by the game's flags; pressed only then (EventRewards.Note).
+                    var conquest = c.Class == ConquestReward;
+                    var available = Try(() => BoolValue(g, g.Ref(c.Address, c.Class, conquest ? "_isAvailableToClaim" : "_available")), null, notes, $"{c.Class.Split('.')[^1]}.{(conquest ? "_isAvailableToClaim" : "_available")}");
+                    var collected = Try(() => BoolValue(g, g.Ref(c.Address, c.Class, conquest ? "_isClaimed" : "_collected")), null, notes, $"{c.Class.Split('.')[^1]}.{(conquest ? "_isClaimed" : "_collected")}");
+                    targets.Add(Make("event-reward", $"event: {c.Class.Split('.')[^1].Replace("Context", "", StringComparison.Ordinal)} {i}", n, Own(i), EventRewards.Note(available, collected), id: i));
                     break;
                 }
                 case QuestTab or ChallengeCtx:
@@ -1706,6 +1721,15 @@ public static partial class PlayTargets
         if (EventViews.IsNative(t.View))
             foreach (var x in nodes.Where(x => x.Interactable is not null && x.ActiveInHierarchy && x.Screen is not null && EventViews.IsClaimAll(x.Name, x.Path)))
                 targets.Add(Make("event-claimall", $"{t.View}: {x.Name}", x, x, x.Path));
+        // Tabs of an event's own screen with a red dot (bot round 17): opened to find the rewards behind them (the Rewards and Ratings tabs of a co-op event).
+        if (EventViews.IsNative(t.View) || EventViews.IsCooperation(t.View))
+            for (var i = 0; i < nodes.Count; i++)
+            {
+                var x = nodes[i];
+                if (x.Interactable is null || !x.ActiveInHierarchy || x.Screen is null) continue;
+                if (EventRewards.IsDottedTab(x.Name, x.IsOn, SelfAndBelow(i).Any(y => y.ActiveInHierarchy && RedDot(y.Name))))
+                    targets.Add(Make("event-tab", $"event: tab {x.Name}", x, x, "dot", id: i));
+            }
         // Any web page's X (events, tournaments): Ehsan's taps closed it at about 95.7% across, 3% down (recorded 2026-11-03).
         if (t.View.EndsWith("WebView", StringComparison.Ordinal))
             targets.Add(new UiTarget("event-close", "web page: X (its spot)", null, t.View,

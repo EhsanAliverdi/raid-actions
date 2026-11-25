@@ -20,7 +20,7 @@ public static class ClickGate
     {
         "village-battle", "village-inbox", "village-tavern", "village-heroes", "village-portal", "village-market", "village-gems", "village-shop",
         "village-pass", "village-challenges", "village-clan", "village-quests", "village-missions", "village-gifts", "village-academy",
-        "village-referral", "village-cvc", "menu-open", "event-card", "champion-tavern",
+        "village-referral", "village-cvc", "menu-open", "event-card", "champion-tavern", "brew-open", "pass-card",
         "mode-arena", "mode-fw", "mode-cc", "mode-dungeon", "mode-campaign", "mode-clan", "mode-dt",
         "clan-demonlord", "clan-hydra", "clan-chimera", "dt-difficulty", "arena-classic", "arena-tag",
     };

@@ -257,3 +257,17 @@ Tests: `BotRound7Tests` (Resume now ends the wait and is no pause), `BotRound7Da
 quests not reopened with a known board and no dot / reopened with a dot or a quest fight, a stuck pass dot not visited by the next bot); desktop `BannerTodayTests`.
 Needs a live look: the banner layout on a real screen (nothing could be run here), the day record's first files on each account, a restart with the quest dot dark (the log line "quests not opened:
 ... today's record knows the board"), and Resume now while "you are using the PC" shows.
+
+## Bot round 8 (2026-11-25, branch bot-ui8; raid-extractor branch pity8)
+
+**1. Opening taps that were missing from the repeat list.** Round 1's `ClickGate.OpeningKinds` sends a screen-opening tap once more when it changed nothing. The failures still in the four
+bot.logs (22-25 Nov, "After clicking X, expected Y; the screen shows Z" with Z the screen the tap was made on) were checked against the list:
+- `brew-open` (Tavern: Brew; 2026-11-25 10:34: "expected the Brew screen opens; the screen shows HeroesDevelopmentDialog"): added. Used by the Faction Wars push (the Brew screen).
+- `pass-card` (pass hub card; "pass 4 left: ... expected pass 4 opens; the screen shows BattlePassAggregatorDialog", 4 times): added.
+- Already in the list, still failing after the repeat: `village-events` is `event-card` (12 of 12, "the events open", the screen stays VillageHUD): the second tap does not open it either; needs a live look.
+- Not opening taps, so not repeated: inbox Collect, the Plarium program dialog's close button, the picker filter boxes and artifact pieces (the gear flow's `RepeatKinds` covers those), the dungeon
+  result's team button (a result-screen tap).
+Tests: `BotRound1Tests.An_opening_tap_is_repeated_only_when_nothing_changed` (new rows for `brew-open` and `pass-card`).
+
+**2. Pity (raid-extractor).** The Pity page now reads the game's own summon counters; see raid-extractor plan/pity.md. Nothing in the bot changes. The bot's own live reads
+(`Exporter.Export` with `accountFolders: false`) also write `inventory.summonResults`; the recorder runs from raid-extractor's bin, so a raid-extractor rebuild must restart it.

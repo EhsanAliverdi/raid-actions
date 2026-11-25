@@ -61,7 +61,8 @@ public sealed record PlayScan(List<UiTarget> Targets, ArenaBoardRead? Arena, boo
     List<InboxEntry> Inbox, List<string> Notes, List<CryptRead>? Crypts = null, List<StageRead>? Stages = null, List<int>? TeamIds = null,
     PveResultRead? Pve = null, List<CcMapRead>? CcLevels = null, List<TeamPickRead>? Picks = null, int? CcDifficulty = null,
     List<RankUpItemRead>? RankUps = null, int? SelectedShard = null, string? ClanDamage = null, List<RaidExtractor.Autoplay.QuestRead>? Quests = null,
-    ArenaBoardRead? Tag = null, int? TeamSlots = null, int? TowerStage = null, List<RedDotRead>? RedDots = null)
+    ArenaBoardRead? Tag = null, int? TeamSlots = null, int? TowerStage = null, List<RedDotRead>? RedDots = null,
+    RaidActions.Autoplay.GemMineState? GemMine = null)
 {
     public static PlayScan Empty => new([], null, null, null, [], [], []);
 
@@ -69,7 +70,7 @@ public sealed record PlayScan(List<UiTarget> Targets, ArenaBoardRead? Arena, boo
         [.. Inbox, .. o.Inbox], [.. Notes, .. o.Notes], [.. Crypts ?? [], .. o.Crypts ?? []], [.. Stages ?? [], .. o.Stages ?? []],
         [.. TeamIds ?? [], .. o.TeamIds ?? []], Pve ?? o.Pve, [.. CcLevels ?? [], .. o.CcLevels ?? []], [.. Picks ?? [], .. o.Picks ?? []], CcDifficulty ?? o.CcDifficulty,
         [.. RankUps ?? [], .. o.RankUps ?? []], SelectedShard ?? o.SelectedShard, ClanDamage ?? o.ClanDamage, [.. Quests ?? [], .. o.Quests ?? []], Tag ?? o.Tag,
-        TeamSlots is null && o.TeamSlots is null ? null : (TeamSlots ?? 0) + (o.TeamSlots ?? 0), TowerStage ?? o.TowerStage, [.. RedDots ?? [], .. o.RedDots ?? []]);
+        TeamSlots is null && o.TeamSlots is null ? null : (TeamSlots ?? 0) + (o.TeamSlots ?? 0), TowerStage ?? o.TowerStage, [.. RedDots ?? [], .. o.RedDots ?? []], GemMine ?? o.GemMine);
 }
 
 /// <summary>
@@ -319,6 +320,7 @@ public static partial class PlayTargets
     private const string IntProperty = "Client.MVVM.Base.ViewModel.Properties.IntProperty";
     private const string BoolProperty = "Client.MVVM.Base.ViewModel.Properties.BoolProperty";
     private const string StringProperty = "Client.MVVM.Base.ViewModel.Properties.StringProperty";
+    private const string GemMineBuilding = "Client.ViewModel.Contextes.Village.GemMineBuildingContext";
 
     /// <summary>The kinds Auto Play may click (each flow narrows it further; the spending ones only in a real run).</summary>
     public static readonly IReadOnlySet<string> Kinds = new HashSet<string>
@@ -1881,8 +1883,9 @@ public static partial class PlayTargets
         if (t.View == VillageHudView)
         {
             var (mw, mh) = (t.ClientWidth, t.ClientHeight);
-            // The Mine's gem bubble (seen 2026-11-01, a tap collects) and the Shop button (only ever to reach its free offers).
-            targets.Add(new UiTarget("village-gems", "village: the Mine's gems (their spot)", null, t.View, new ClientRect(mw * 0.08f, mh * 0.52f, mw * 0.03f, mh * 0.05f),
+            // The Mine's gem bubble (seen 2026-11-01, a tap collects) at its old fixed spot (bot round 29: only a fallback when the Mine's own context is not read:
+            // "village-gems" is the bubble the game's GemMineBuildingContext sits on) and the Shop button (only ever to reach its free offers).
+            targets.Add(new UiTarget("village-gems-spot", "village: the Mine's gems (their spot)", null, t.View, new ClientRect(mw * 0.08f, mh * 0.52f, mw * 0.03f, mh * 0.05f),
                 true, true, true, false, "VillageHUD/(gem bubble)", "a fixed spot on the default village view", ClientWidth: mw, ClientHeight: mh));
             foreach (var x in nodes.Where(x => x.Name == "ShopButton" && x.Interactable is not null && x.ActiveInHierarchy && x.Screen is not null).Take(1))
                 targets.Add(Make("village-shop", "village: Shop", x, x, null));
@@ -1970,12 +1973,30 @@ public static partial class PlayTargets
                 return new RedDotRead(t.View, button, p.x.Name, p.x.Path);
             }).DistinctBy(d => d.Path).ToList();
 
+        // The gem Mine (bot round 29): the building's own context says whether gems wait and how many (read from the game), and its bubble is the tap target.
+        RaidActions.Autoplay.GemMineState? gemMine = null;
+        for (var i = 0; i < nodes.Count; i++)
+        {
+            if (nodes[i].Context?.Class != GemMineBuilding) continue;
+            var cx = nodes[i].Context!.Address;
+            gemMine = new RaidActions.Autoplay.GemMineState(
+                Try(() => BoolValue(g, g.Ref(cx, GemMineBuilding, "_locked")), null, notes, "GemMineBuildingContext._locked"),
+                Try(() => BoolValue(g, g.Ref(cx, GemMineBuilding, "_isFull")), null, notes, "GemMineBuildingContext._isFull"),
+                Try(() => BoolValue(g, g.Ref(cx, GemMineBuilding, "_collectAvailable")), null, notes, "GemMineBuildingContext._collectAvailable"),
+                Try(() => IntValue(g, g.Ref(cx, GemMineBuilding, "_minedGems")), null, notes, "GemMineBuildingContext._minedGems"),
+                Try(() => IntValue(g, g.Ref(cx, GemMineBuilding, "_maxMinedGems")), null, notes, "GemMineBuildingContext._maxMinedGems"));
+            // The bubble: the building's own button (or the node itself), where it is on screen now.
+            if (SelfAndBelow(i).FirstOrDefault(c => c.Interactable is not null && c.ActiveInHierarchy && c.Screen is not null) is { } bubble)
+                targets.Add(Make("village-gems", "village: the Mine's gem bubble", nodes[i], bubble, gemMine.Describe()));
+            break;
+        }
+
         if (rows is not null || free is not null || tab is not null) arena = new ArenaBoardRead(rows ?? [], free, freeText, loading, tab);
         return new PlayScan(targets, arena, auto, result, hud, inbox, notes.Distinct().ToList(), crypts, stages, team?.Distinct().ToList(), pve, ccLevels, picks, ccDifficulty,
             rankUps, selectedShard, clanDamage,
             [.. quests.Select(q => q.Tab == "?" ? q with { Tab = questTab is { } k && k >= 0 && k < QuestTabs.Length ? QuestTabs[k] : "Daily" } : q)],
             tagRows is not null || tagFree is not null ? new ArenaBoardRead(tagRows ?? [], tagFree, tagFreeText, null, null) : null, TeamSlots: teamSlots, TowerStage: towerStage,
-            RedDots: redDots);
+            RedDots: redDots, GemMine: gemMine);
     }
 
     /// <summary>The end of a Shop tab target's name when the tab shows a red dot.</summary>

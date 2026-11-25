@@ -1499,6 +1499,47 @@
         }
       }
     },
+    "Client.ViewModel.Contextes.Village.GemMineBuildingContext": {
+      "kind": "class",
+      "offsetsRelativeTo": "object",
+      "fields": {
+        "_locked": {
+          "offset": "0x60",
+          "type": "BoolProperty",
+          "field": "_locked",
+          "source": "field",
+          "status": "direct"
+        },
+        "_isFull": {
+          "offset": "0x70",
+          "type": "BoolProperty",
+          "field": "_isFull",
+          "source": "field",
+          "status": "direct"
+        },
+        "_collectAvailable": {
+          "offset": "0x78",
+          "type": "BoolProperty",
+          "field": "_collectAvailable",
+          "source": "field",
+          "status": "direct"
+        },
+        "_minedGems": {
+          "offset": "0x80",
+          "type": "IntProperty",
+          "field": "_minedGems",
+          "source": "field",
+          "status": "direct"
+        },
+        "_maxMinedGems": {
+          "offset": "0x88",
+          "type": "IntProperty",
+          "field": "_maxMinedGems",
+          "source": "field",
+          "status": "direct"
+        }
+      }
+    },
     "Client.ViewModel.Contextes.VillageHUDContext": {
       "kind": "class",
       "offsetsRelativeTo": "object",

@@ -16,7 +16,7 @@ public class RedDotsTests
     [InlineData("GuardianRingButton", null, "pit")]
     [InlineData("Academy", "Indicator", "pit")]          // the village scene: the Guardian Ring's building
     [InlineData("Market", "RefreshAvailableIndicator", "market")]
-    [InlineData("GemMine", "Indicator", "free")]
+    [InlineData("GemMine", "Indicator", "gems")]
     public void A_dot_brings_its_job_forward(string button, string? dot, string job) => Assert.Equal(job, RedDots.For(button, dot).Job);
 
     [Fact]

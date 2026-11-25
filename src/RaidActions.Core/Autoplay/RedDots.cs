@@ -26,7 +26,7 @@ public static class RedDots
         "Capitol" => new(null, "the Great Hall: an upgrade can be bought (not built: it spends)"),
         "Portal" => new(null, "the Portal: a summon is possible (shards are opened for food by the energy area)"),
         "AltarOfSouls" => new(null, "the Altar of Souls (not built yet)"),
-        "GemMine" => new("free", null),        // the free job collects the mine's gems
+        "GemMine" => new("gems", null),        // the gem Mine's own job (bot round 29) reads its state and taps the bubble
         "Forge" or "Tavern" => new(null, "a building's own notice"),
         "PlayerAvatarContainer" => new(null, "a new player-card background (cosmetic)"),
         "ReferralProgram_h" => new(null, "use your referral link (nothing to claim)"),

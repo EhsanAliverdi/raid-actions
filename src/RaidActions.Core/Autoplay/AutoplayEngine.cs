@@ -511,10 +511,53 @@ public sealed class AutoplayEngine(IReadOnlyList<IActivity> activities, IPlayGam
         catch (Exception e) when (e is not OperationCanceledException) { }
     }
 
-    /// <summary>The areas that start battles: held while a background battle runs (the game starts no other battle meanwhile). Chores and free rewards go on.</summary>
+    /// <summary>Chores and free rewards start no battle: they go on while a background battle runs.</summary>
     public static readonly IReadOnlySet<string> NonBattleAreas = new HashSet<string> { ChoresActivity.AreaId, FreeRewardsActivity.AreaId };
 
-    private IEnumerable<string> BattleAreas => activities.Select(a => a.Id).Where(id => !NonBattleAreas.Contains(id));
+    /// <summary>
+    /// The areas the game stops while a background battle runs (bot round 29: <see cref="BackgroundRules"/>; the arenas, Live Arena and Cursed City run beside it,
+    /// the owner's live proof of 26 Nov). They are held; the others are not touched.
+    /// </summary>
+    private IEnumerable<string> BattleAreas => activities.Select(a => a.Id).Where(BackgroundRules.Blocks);
+
+    // The areas this engine holds for a background battle (their holds are lifted when the battle is over), the battle keys already said, and whether one ran at the last look.
+    private readonly HashSet<string> _bgHeld = [];
+    private readonly HashSet<string> _bgSaid = [];
+    private bool _bgRunning;
+
+    /// <summary>Lifts the holds a background battle put on (it is over or collected): its areas may start at once.</summary>
+    private void ReleaseBackgroundHolds(PlayContext ctx)
+    {
+        foreach (var id in _bgHeld.ToList())
+            if (ctx.Held(id) is { } h && h.Why.StartsWith("a background battle", StringComparison.Ordinal)) ctx.Release(id);
+        _bgHeld.Clear();
+    }
+
+    private void HoldForBackground(PlayContext ctx, BackgroundBattleInfo b, string note, TimeSpan span)
+    {
+        // Renewed at each look without an event (a 5-second event is what filled the log, 26 Nov); one event for each background battle.
+        foreach (var id in BattleAreas)
+        {
+            ctx.Hold(id, host.UtcNow + span, BackgroundRules.BlockedWhy(note), record: false);
+            _bgHeld.Add(id);
+        }
+        if (_bgSaid.Add(BackgroundRules.Key(b)))
+            Remember(new AutoplayEvent(host.UtcNow, "engine", "hold",
+                $"battle areas the game stops ({string.Join(", ", BattleAreas)}) wait while the background battle goes on ({note}); the arenas and Cursed City run beside it"));
+    }
+
+    /// <summary>The background battle ended since the last look (read again now): a chain of runs ends so the results are collected at once, not after the next battle.</summary>
+    private string? BackgroundEnded(PlayContext ctx)
+    {
+        if (!_bgRunning) return null;
+        try
+        {
+            var list = ctx.Game.ReadBackgroundBattlesAsync(CancellationToken.None).GetAwaiter().GetResult();
+            if (list.Any(b => b.Running)) return null;
+            return "the background battle ended: its results are collected next";
+        }
+        catch (Exception e) when (e is not OperationCanceledException) { return null; }
+    }
 
     private string? _lastBackgroundNote;
     private DateTime _backgroundCollectAfter;
@@ -531,7 +574,9 @@ public sealed class AutoplayEngine(IReadOnlyList<IActivity> activities, IPlayGam
         IReadOnlyList<BackgroundBattleInfo> list;
         try { list = await ctx.Game.ReadBackgroundBattlesAsync(ct); }
         catch (Exception e) when (e is not OperationCanceledException) { return; }
-        if (list.Count == 0) { _lastBackgroundNote = null; return; }
+        if (list.Count == 0) { _lastBackgroundNote = null; _bgRunning = false; ReleaseBackgroundHolds(ctx); return; }
+        _bgRunning = list.Any(b => b.Running);
+        if (!_bgRunning) ReleaseBackgroundHolds(ctx);
         foreach (var b in list)
         {
             var note = b.ToString();
@@ -546,7 +591,7 @@ public sealed class AutoplayEngine(IReadOnlyList<IActivity> activities, IPlayGam
                 {
                     if (note != _lastBackgroundNote) Remember(new AutoplayEvent(host.UtcNow, "engine", "wait", $"background battle finished, results waiting ({note})" + (dryRun ? ": a real run collects them" : "")));
                     _lastBackgroundNote = note;
-                    foreach (var id in BattleAreas) ctx.Hold(id, host.UtcNow + TimeSpan.FromMinutes(2), "a finished background battle's results wait");
+                    HoldForBackground(ctx, b, $"results waiting, {note}", TimeSpan.FromMinutes(1));
                     continue;
                 }
                 try
@@ -573,9 +618,8 @@ public sealed class AutoplayEngine(IReadOnlyList<IActivity> activities, IPlayGam
             }
             else if (b.Running)
             {
-                if (note != _lastBackgroundNote) Remember(new AutoplayEvent(host.UtcNow, "engine", "wait", $"background battle running ({note}): battle areas wait, chores go on"));
                 _lastBackgroundNote = note;
-                foreach (var id in BattleAreas) ctx.Hold(id, host.UtcNow + TimeSpan.FromMinutes(3), $"a background battle is running ({note})");
+                HoldForBackground(ctx, b, note, TimeSpan.FromMinutes(1));
             }
         }
     }
@@ -887,6 +931,8 @@ public sealed class AutoplayEngine(IReadOnlyList<IActivity> activities, IPlayGam
         if (host.PausedSince() is not null) return "paused";
         if (!once && host.NextAccountAsked() && host.CanRotate()) return "rotation: " + HeldTurns.Reason;
         if (!once && host.RotateDue(null) is { } rotate) return "rotation: " + rotate;
+        // A background battle that was running has ended (the Doom Tower climb's end is read at once: its results wait and the held areas may start).
+        if (BackgroundEnded(ctx) is { } over) return over;
         // A crypt is finished before anything else (Ehsan 2026-11-23: "when you gear up champions and do the battle you must finish that faction and then move to
         // something else"; 23 Nov: Barbarians, 17 keys, back after 5 battles for the Classic Arena): only a stop, a pause or the rotation ends its chain (the crypt's
         // gear task holds the account's turn while it plays).

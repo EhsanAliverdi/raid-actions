@@ -133,6 +133,12 @@ public sealed class LiveGame : IDisposable
         lock (_lock) return new BackgroundBattleReader(new CoreObjects(_session, _offsets)).Read();
     }
 
+    /// <summary>The Market's last refresh (UTC) as the account's data holds it; null when none; throws when the object graph is not what the offsets describe.</summary>
+    public DateTime? ReadMarketLastRefresh()
+    {
+        lock (_lock) return new MarketRefreshReader(new CoreObjects(_session, _offsets)).Read();
+    }
+
     /// <summary>The account's stored Doom Tower auto-climb switch (true on, null unknown); throws when the object graph is not what the offsets describe.</summary>
     public bool? ReadAutoClimbMode()
     {

@@ -119,10 +119,11 @@ public sealed class PlayContext(AutoplaySettings settings, IPlayGame game, IAuto
     /// Nothing to try at <paramref name="key"/> before <paramref name="until"/> (no key, no team left, a floor lost with the same team): kept as an event,
     /// so a restart remembers it (Ehsan 2026-11-03: "every time it starts it does the same thing"). The key is an area's id, or "area:thing".
     /// </summary>
-    public void Hold(string key, DateTime until, string why)
+    /// <param name="record">False: the hold stands for this run only, with no event (a hold that is renewed every turn, such as a background battle's: one event per battle is written by the caller).</param>
+    public void Hold(string key, DateTime until, string why, bool record = true)
     {
         _holds[key] = (until, why);
-        Event(key.Split(':')[0], "hold", $"{key}|{until:O}|{why}");
+        if (record) Event(key.Split(':')[0], "hold", $"{key}|{until:O}|{why}");
     }
 
     /// <summary>The hold on a key while it lasts.</summary>

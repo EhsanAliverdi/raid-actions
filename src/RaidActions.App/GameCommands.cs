@@ -11,7 +11,7 @@ namespace RaidActions.App;
 /// </summary>
 public static class GameCommands
 {
-    public static readonly string[] Names = ["window", "capture", "ui-state", "background-battles", "recognize", "templates", "probe"];
+    public static readonly string[] Names = ["window", "capture", "ui-state", "background-battles", "market-refresh", "recognize", "templates", "probe"];
 
     public static LiveGamePaths LivePaths(string output) => new(AppPaths.RaidExtractorRoot(),
         Path.Combine(AppPaths.Config(), "ui-offsets.json"), Path.Combine(AppPaths.Config(), "ui-offsets.manual.json"), output);
@@ -61,6 +61,23 @@ public static class GameCommands
                         var list = bg.ReadBackgroundBattles();
                         if (list.Count == 0) o.WriteLine("No background battle (state UnStarted).");
                         foreach (var b in list) o.WriteLine($"{b} [running={b.Running}, results waiting={b.Finished}]");
+                    }
+                    catch (Exception e) when (e is UiReadException or KeyNotFoundException) { o.WriteLine("Cannot read it: " + e.Message); return Cli.Failed; }
+                }
+                return Cli.Ok;
+            }
+            case "market-refresh":
+            {
+                var (mk, mkProblem) = LiveGame.Open(LivePaths(output));
+                if (mk is null) { o.WriteLine(mkProblem); return Cli.Failed; }
+                using (mk)
+                {
+                    try
+                    {
+                        var last = mk.ReadMarketLastRefresh();
+                        if (last is null) { o.WriteLine("The account has no Market refresh time yet."); return Cli.Ok; }
+                        var next = RaidActions.Autoplay.ChoresActivity.MarketNextRefresh(last.Value);
+                        o.WriteLine($"Market last refreshed {last.Value.ToLocalTime():yyyy-MM-dd HH:mm:ss} local ({last.Value:HH:mm:ss} UTC); next {next.ToLocalTime():HH:mm:ss} local ({(next - DateTime.UtcNow).TotalMinutes:0.#} min from now)");
                     }
                     catch (Exception e) when (e is UiReadException or KeyNotFoundException) { o.WriteLine("Cannot read it: " + e.Message); return Cli.Failed; }
                 }

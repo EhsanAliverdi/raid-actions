@@ -86,11 +86,13 @@ public class BackgroundBattleTests
     }
 
     [Fact]
-    public async Task A_running_run_holds_the_battle_areas_and_is_logged_not_collected()
+    public async Task A_running_run_is_logged_once_and_not_collected_while_the_arena_plays_beside_it()
     {
+        // Bot round 29: the Classic Arena is in the game's parallel list, so it fights while a dungeon run goes on in the background (26 Nov live proof).
         var (host, game) = await Run(new BackgroundBattleInfo(5206012, 5206010, "Dungeon", "Started", 3, 3, false));
-        Assert.DoesNotContain(game.Calls, c => c.StartsWith("collect-background", StringComparison.Ordinal) || c.StartsWith("fight ", StringComparison.Ordinal));
-        Assert.Contains(host.Events, e => e.Text.Contains("background battle running"));
+        Assert.DoesNotContain(game.Calls, c => c.StartsWith("collect-background", StringComparison.Ordinal));
+        Assert.Contains(game.Calls, c => c.StartsWith("fight ", StringComparison.Ordinal));
+        Assert.Single(host.Events, e => e.Area == "engine" && e.Kind == "hold" && e.Text.Contains("background battle goes on"));
     }
 
     [Fact]

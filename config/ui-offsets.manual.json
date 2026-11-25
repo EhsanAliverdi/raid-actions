@@ -99,6 +99,27 @@
       "source": "dump/redux/cs/il2cpp.cs (UserWrapper, TypeDefIndex 16972: public readonly AutoBattleWrapper BackgroundAutoBattle; // 0x168). In raid-extractor's names.json the UserWrapper type is listed without it, so it is added here, not through ConfigGen (a type may not be in both files)",
       "status": "unverified",
       "verified": "not yet: check live with RaidActions background-battles"
+    },
+    "Client.Model.Guard.UserWrapper.MagicShop": {
+      "offset": "0x58",
+      "type": "MagicShopWrapper",
+      "source": "dump/redux/cs/il2cpp.cs (UserWrapper, TypeDefIndex 17005: public readonly MagicShopWrapper MagicShop; // 0x58). Bot round 29: the Market's last refresh time (the game's MarketContext.TimeToRefresh reads it the same way)",
+      "status": "unverified",
+      "verified": "not yet: check live with RaidActions market-refresh"
+    },
+    "Client.Model.Gameplay.MagicShop.MagicShopWrapperReadOnly.MagicShopData": {
+      "offset": "0x20",
+      "type": "UpdatableUserMagicShopData",
+      "source": "dump/redux/cs/il2cpp.cs (MagicShopWrapperReadOnly: protected readonly UpdatableUserMagicShopData MagicShopData; // 0x20)",
+      "status": "unverified",
+      "verified": "not yet: check live with RaidActions market-refresh"
+    },
+    "SharedModel.Meta.MagicShop.UserMagicShopData.LastRefreshTime": {
+      "offset": "0x28",
+      "type": "DateTime",
+      "source": "dump/redux/cs/il2cpp.cs (UserMagicShopData: public System.DateTime LastRefreshTime; // 0x28, a .NET DateTime: ticks in the low 62 bits). The next refresh is this + MagicShopSettings.RefreshSec (3600, static MagicShopData.json) + OffsetRefreshSec (5)",
+      "status": "unverified",
+      "verified": "not yet: check live with RaidActions market-refresh"
     }
   }
 }

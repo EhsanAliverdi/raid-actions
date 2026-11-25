@@ -1111,6 +1111,68 @@ public sealed partial class LivePlayGame : IChoresGame
             : $"Quick Join pressed, but the account has no clan yet (screen dump {afterDump})";
     }
 
+    /// <summary>
+    /// The gem Mine (bot round 29, owner 26 Nov: "the bot never really collects it"). The game's own building context says whether gems wait and how many; the bubble
+    /// is found by that context (never by a screen position unless the context cannot be read); the tap is confirmed by the account's gem count rising.
+    /// </summary>
+    public async Task<GemMineOutcome> CollectGemMineAsync(bool dryRun, CancellationToken ct)
+    {
+        _nav.FitWindow();
+        var (s, _, _) = await Read(ct);
+        if (Top(s) != PlayTargets.VillageHudView) await ToVillage(ct);
+        var (_, targets, play) = await Read(ct);
+        var mine = play.GemMine;
+        var bubble = targets.FirstOrDefault(t => t.Kind == "village-gems" && t.NotClickable is null);
+        string kind;
+        if (mine is not null)
+        {
+            if (mine.Locked == true) return new GemMineOutcome("the Mine is locked", 0, true, false, mine);
+            if (!mine.Waiting) return new GemMineOutcome($"nothing waits ({mine.Describe()})", 0, true, false, mine);
+            if (bubble is null) return new GemMineOutcome($"gems wait ({mine.Describe()}) but the bubble was not found on screen: not tapped", 0, true, false, mine);
+            kind = "village-gems";
+        }
+        else
+        {
+            // The context could not be read (offsets, or the village scene was not among the views read): the old fixed spot, confirmed by the gem count all the same.
+            log("autoplay: the gem Mine's context was not read; its old spot is tapped and the gem count decides");
+            kind = "village-gems-spot";
+        }
+        if (dryRun) return new GemMineOutcome($"dry run: the Mine would be tapped ({mine?.Describe() ?? "state not read"})", 0, mine is not null, false, mine);
+        var before = await GemCount(ct);
+        await Click(kind, null, (_, _) => true, "the gem bubble", ct);
+        // The collect is a server command: the count follows within a second or two.
+        var after = before;
+        for (var i = 0; i < 8; i++)
+        {
+            await Pause(500, ct);
+            after = await GemCount(ct);
+            if (after > before) break;
+        }
+        var top = Top(await ReadState(ct));
+        if (top != PlayTargets.VillageHudView)
+        {
+            await Back(top!, ct); // no gems were waiting: the tap opened the Mine's window
+            await Pause(1500, ct);
+            await Settled(ct);
+        }
+        var gained = (int)Math.Max(0, after - before);
+        var text = gained > 0
+            ? $"collected {gained:N0} gems from the Mine ({mine?.Describe() ?? "state not read"}; {before:N0} to {after:N0})"
+            : $"the Mine was tapped ({mine?.Describe() ?? "state not read"}) but the gem count did not rise ({before:N0})";
+        log("autoplay: " + text);
+        return new GemMineOutcome(text, gained, mine is not null, true, mine);
+    }
+
+    private async Task<double> GemCount(CancellationToken ct) =>
+        (await game.Account.ReadAsync(ct)).Account.Resources.TryGetValue("Gem", out var v) ? v : 0;
+
+    /// <summary>The Market's next refresh from the game's stored last refresh (memory, no input); null when it cannot be read.</summary>
+    public DateTime? MarketNextRefreshUtc()
+    {
+        try { return game.ReadMarketLastRefresh() is { } last ? ChoresActivity.MarketNextRefresh(last) : null; }
+        catch (Exception e) when (e is RaidExtractor.ReadCheckException or KeyNotFoundException or InvalidOperationException or RaidActions.Game.Memory.UiReadException) { return null; }
+    }
+
     private DateOnly _shopWalkDay;
 
     public async Task<int> CollectFreeAsync(bool dryRun, CancellationToken ct)
@@ -1118,19 +1180,6 @@ public sealed partial class LivePlayGame : IChoresGame
         _nav.FitWindow();
         var (s, _, _) = await Read(ct);
         if (Top(s) != PlayTargets.VillageHudView) await ToVillage(ct);
-        // The Mine's bubble: a tap on its spot; nothing there when no gems wait (and a screen a stray tap opened is closed).
-        if (!dryRun)
-        {
-            await Click("village-gems", null, (_, _) => true, "the gem bubble", ct);
-            await Pause(1500, ct);
-            var (after, _, _) = await Read(ct);
-            if (Top(after) != PlayTargets.VillageHudView)
-            {
-                await Back(Top(after)!, ct); // no gems waiting: the tap opened the Mine's window
-                await Pause(2000, ct);
-                await Settled(ct);
-            }
-        }
         await Click("village-shop", null, (s2, _) => Top(s2) == PlayTargets.ShopView, "the Shop opens", ct, within: TimeSpan.FromSeconds(10));
         await Pause(2000, ct);
         var claimed = await ClaimShopFree(dryRun, ct);

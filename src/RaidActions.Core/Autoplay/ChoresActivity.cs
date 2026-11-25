@@ -26,8 +26,20 @@ public interface IChoresGame : IRefillGame
     /// <summary>The Sparring Pit's free slot kept filled; who was put in, or null when it was already training.</summary>
     Task<string?> FillSparringPitAsync(bool dryRun, CancellationToken ct);
 
-    /// <summary>The gem Mine's bubble and the Shop's offers the game marks free; returns how many offers came.</summary>
+    /// <summary>The Shop's offers the game marks free; returns how many offers came (the gem Mine has its own job since bot round 29: <see cref="CollectGemMineAsync"/>).</summary>
     Task<int> CollectFreeAsync(bool dryRun, CancellationToken ct);
+
+    /// <summary>
+    /// The gem Mine (bot round 29): its state read from the game (gems waiting, the bubble's place), the bubble tapped when gems wait, the gem count checked to have
+    /// risen. "Not supported" in the fakes.
+    /// </summary>
+    Task<GemMineOutcome> CollectGemMineAsync(bool dryRun, CancellationToken ct) => Task.FromResult(GemMineOutcome.NotSupported);
+
+    /// <summary>
+    /// When the Market refreshes next, from the game (the last refresh time in the account's Market data plus the static refresh period, UTC): a memory read, no
+    /// input. Null when it cannot be read (the fixed interval of the settings is used then).
+    /// </summary>
+    DateTime? MarketNextRefreshUtc() => null;
 
     /// <summary>
     /// The game's Quick Join when the account has no clan (the "no clan" screen behind the Clan Boss card); what happened ("joined DEFCON-ONE", "already in
@@ -77,7 +89,34 @@ public sealed class ChoresActivity(IChoresGame game) : IActivity
     public string Name => "Chores";
 
     private static readonly TimeSpan Pause = TimeSpan.FromHours(1);
+
+    /// <summary>The Mine is looked at least this often when no red dot brought the job (a look is a read of the village; it taps only when gems wait).</summary>
+    public static readonly TimeSpan GemsLookEvery = TimeSpan.FromHours(3);
+
+    /// <summary>The Market's refresh period and offset: the game's static MagicShopData (RefreshSec 3600, OffsetRefreshSec 5), build 11.90 and 11.95.</summary>
+    public static readonly TimeSpan MarketRefreshEvery = TimeSpan.FromSeconds(3600), MarketRefreshOffset = TimeSpan.FromSeconds(5);
+
+    /// <summary>The next refresh from the last one the game stored for the account (what its own MarketContext.TimeToRefresh counts to).</summary>
+    public static DateTime MarketNextRefresh(DateTime lastRefreshUtc) => lastRefreshUtc + MarketRefreshEvery + MarketRefreshOffset;
+
+    /// <summary>
+    /// Bot round 29: the Market's next check follows the game's own refresh time (a memory read, at most every 2 minutes) instead of a fixed interval; a changed time
+    /// (a refresh, a visit by hand) moves the check. The fixed interval (<see cref="ChoresSettings.MarketEveryMinutes"/>) stays for an account whose time cannot be read.
+    /// </summary>
+    private void SyncMarket(PlayContext ctx)
+    {
+        if (!ctx.Settings.Chores.MarketShards || ctx.Utc < _marketSyncAt) return;
+        _marketSyncAt = ctx.Utc + TimeSpan.FromMinutes(2);
+        DateTime? next;
+        try { next = game.MarketNextRefreshUtc(); }
+        catch (Exception e) when (e is not OperationCanceledException) { next = null; }
+        if (next is not { } n || n == _marketGameNext) return;
+        _marketGameNext = n;
+        _marketAt = n;
+    }
     private DateTime _clanAt = DateTime.MinValue;
+    private DateTime _gemsAt = DateTime.MinValue, _marketSyncAt, _marketGameNext;
+    private int _gems;
     private DateTime _marketAt = DateTime.MinValue, _upgradeAt = DateTime.MinValue, _freeAt = DateTime.MinValue, _inboxAt = DateTime.MinValue, _passAt = DateTime.MinValue, _pitAt = DateTime.MinValue;
     private readonly Dictionary<string, DateTime> _paused = [];
     private int _bought, _levelUps, _upgrades, _free;
@@ -169,7 +208,7 @@ public sealed class ChoresActivity(IChoresGame game) : IActivity
         "masteries" => "champion masteries", "cleanup" => "gear clean-up", "putback" => "champions back to the vault", "market" => "market shards",
         "referral" => "referral link", "level" => "Tavern level-up", "attempts" or "piece" or "advised" => "gear upgrades", "dots" => "red dots in the village",
         "clan" => "joining a clan", "checkin" => "clan check-in", "inbox" => "inbox items about to expire", "pass" => "pass rewards", "pit" => "Sparring Pit",
-        "free" => "free items", "cvc" => "Clan vs Clan rewards", _ => job,
+        "free" => "free items", "gems" => "gem Mine", "cvc" => "Clan vs Clan rewards", _ => job,
     };
 
     private string? Next(PlayContext ctx)
@@ -201,6 +240,8 @@ public sealed class ChoresActivity(IChoresGame game) : IActivity
         if (s.InboxExpiringTokens && ctx.Utc >= _inboxAt && Open(ctx, "inbox") && DotOrFallback(ctx, "inbox", TimeSpan.FromHours(12))) return "inbox";
         if (s.PassRewards && ctx.Utc >= _passAt && Open(ctx, "pass") && DotOrFallback(ctx, "pass", null)) return "pass";
         if (s.SparringPit && ctx.Utc >= _pitAt && Open(ctx, "pit") && DotOrFallback(ctx, "pit", null)) return "pit";
+        // The gem Mine (bot round 29): its own job, when its red dot shows, or a look every few hours (the visit taps only when the game says gems wait).
+        if (s.FreeItems && ctx.Utc >= _gemsAt && Open(ctx, "gems")) return "gems";
         if (s.FreeItems && ctx.Utc >= _freeAt && Open(ctx, "free") && DotOrFallback(ctx, "free", null)) return "free";
         if (s.MarketShards && ctx.Utc >= _marketAt && Open(ctx, "market")) return "market";
         if (s.ArtifactUpgrades && ctx.Utc >= _upgradeAt && Open(ctx, "advised")) return "advised";
@@ -210,7 +251,7 @@ public sealed class ChoresActivity(IChoresGame game) : IActivity
     }
 
     private static (string Job, bool On)[] BroughtJobs(ChoresSettings s) =>
-        [("pass", s.PassRewards), ("free", s.FreeItems), ("inbox", s.InboxExpiringTokens), ("pit", s.SparringPit), ("market", s.MarketShards), ("checkin", s.ClanCheckIn)];
+        [("pass", s.PassRewards), ("free", s.FreeItems), ("gems", s.FreeItems), ("inbox", s.InboxExpiringTokens), ("pit", s.SparringPit), ("market", s.MarketShards), ("checkin", s.ClanCheckIn)];
 
     /// <summary>A job a village red dot brought is waiting: it goes before every other area's next action (Ehsan 2026-11-25).</summary>
     public bool RewardsBrought(PlayContext ctx) => ctx.Settings.Chores is { Enabled: true, RedDots: true } s && BroughtJobs(s).Any(j => j.On && _brought.Contains(j.Job) && Open(ctx, j.Job));
@@ -241,7 +282,7 @@ public sealed class ChoresActivity(IChoresGame game) : IActivity
 
     private sealed record Saved(DateTime Market, DateTime Upgrade, DateTime Free, DateTime Inbox, DateTime Pass, DateTime Pit, Dictionary<string, DateTime> Paused, DateTime Clan = default,
         DateOnly? CheckIn = null, DateOnly? Cleanup = null, DateTime CheckInNext = default, DateTime CvcAt = default, Dictionary<string, DateTime>? NotClaimable = null,
-        Dictionary<string, int>? DotClaims = null, List<string>? EmptyRun = null, DateOnly? DotsNotedDay = null, Dictionary<string, int>? EmptyStreak = null);
+        Dictionary<string, int>? DotClaims = null, List<string>? EmptyRun = null, DateOnly? DotsNotedDay = null, Dictionary<string, int>? EmptyStreak = null, DateTime GemsAt = default);
 
     private DateOnly? _checkInDay, _cleanupDay;
     private DateTime _cvcAt;
@@ -254,7 +295,7 @@ public sealed class ChoresActivity(IChoresGame game) : IActivity
 
     // The checks' next times kept for the next bot on the account (2026-11-06: each rotation restarted the bot and every reward page was opened again).
     public string? SaveState() => System.Text.Json.JsonSerializer.Serialize(new Saved(_marketAt, _upgradeAt, _freeAt, _inboxAt, _passAt, _pitAt, new(_paused), _clanAt, _checkInDay, _cleanupDay,
-        _checkInNext, _cvcAt, new(_notClaimable), new(_dotClaims), [.. _emptyRun], null, new(_emptyStreak)), AutoplayJson.Options);
+        _checkInNext, _cvcAt, new(_notClaimable), new(_dotClaims), [.. _emptyRun], null, new(_emptyStreak), _gemsAt), AutoplayJson.Options);
 
     public void LoadState(string json, DateTime utc)
     {
@@ -264,7 +305,7 @@ public sealed class ChoresActivity(IChoresGame game) : IActivity
         foreach (var (k, v) in s.Paused) _paused[k] = v;
         // Bot round 7: what the last bot learnt about the dots and the timed visits (a restart used to forget them: the Pass, the clan check-in and the
         // Clan vs Clan page were opened again at every start, 9 of 29 starts the pass visit claimed nothing).
-        (_checkInNext, _cvcAt) = (s.CheckInNext, s.CvcAt);
+        (_checkInNext, _cvcAt, _gemsAt) = (s.CheckInNext, s.CvcAt, s.GemsAt);
         foreach (var (k, v) in s.NotClaimable ?? []) _notClaimable[k] = v;
         foreach (var (k, v) in s.DotClaims ?? []) _dotClaims[k] = v;
         foreach (var j in s.EmptyRun ?? []) _emptyRun.Add(j);
@@ -274,8 +315,9 @@ public sealed class ChoresActivity(IChoresGame game) : IActivity
 
     public Decision Decide(PlayContext ctx)
     {
+        SyncMarket(ctx);
         if (Next(ctx) is { } job) return Decision.Now(job);
-        var at = new[] { _marketAt, _upgradeAt, _freeAt, _inboxAt, _passAt, _pitAt }.Where(t => t > ctx.Utc).DefaultIfEmpty(ctx.Utc + TimeSpan.FromMinutes(10)).Min();
+        var at = new[] { _marketAt, _upgradeAt, _freeAt, _inboxAt, _passAt, _pitAt, _gemsAt }.Where(t => t > ctx.Utc).DefaultIfEmpty(ctx.Utc + TimeSpan.FromMinutes(10)).Min();
         return Decision.Wait(at, "nothing due");
     }
 
@@ -285,6 +327,7 @@ public sealed class ChoresActivity(IChoresGame game) : IActivity
     public async Task<string> RunTurnAsync(PlayContext ctx, CancellationToken ct)
     {
         var s = ctx.Settings.Chores;
+        SyncMarket(ctx);
         var job = Next(ctx);
         if (job is not null) { _brought.Remove(job); ctx.Report("Chores: " + JobLabel(job), "daily upkeep and quests", 1, 1, ""); }
         try
@@ -371,10 +414,28 @@ public sealed class ChoresActivity(IChoresGame game) : IActivity
                     Judge("free", free);
                     ctx.Day.Bump($"{AreaId}:free", free);
                     return free > 0 ? Report(ctx, "free", $"claimed {free} free Shop offer(s)") : "";
+                case "gems":
+                {
+                    _gemsAt = ctx.Utc + GemsLookEvery;
+                    var mine = await game.CollectGemMineAsync(ctx.DryRun, ct);
+                    Judge("gems", mine.Gems);
+                    if (mine.Text == GemMineOutcome.NotSupported.Text) return "";
+                    _gems += mine.Gems;
+                    if (mine.Collected) return Report(ctx, "gems", mine.Text);
+                    // A look with nothing to collect: kept in the day record for the banner, no event (it is every few hours).
+                    if (!ctx.DryRun) ctx.Day.Jobs["gems"] = new DayJob(mine.Text, ctx.Utc);
+                    return "";
+                }
                 case "market":
                     var quest = ctx.QuestLeft(QuestNeedKind.Market) > 0;
                     var bought = await game.BuyAtMarketAsync(s, quest, ctx.DryRun, ct);
-                    _marketAt = ctx.Utc + TimeSpan.FromMinutes(Math.Max(5, s.MarketEveryMinutes));
+                    {
+                        // The game's own next refresh when it can be read (and is ahead), else the fixed interval.
+                        DateTime? gameNext;
+                        try { gameNext = game.MarketNextRefreshUtc(); } catch (Exception e) when (e is not OperationCanceledException) { gameNext = null; }
+                        _marketGameNext = gameNext ?? _marketGameNext;
+                        _marketAt = gameNext is { } g && g > ctx.Utc ? g : ctx.Utc + TimeSpan.FromMinutes(Math.Max(5, s.MarketEveryMinutes));
+                    }
                     if (bought.Count > 0) Spend(ctx, QuestNeedKind.Market, bought.Count);
                     else if (quest) _paused["market"] = ctx.Utc + Pause;
                     _bought += bought.Count;
@@ -466,6 +527,7 @@ public sealed class ChoresActivity(IChoresGame game) : IActivity
                 case "inbox": _inboxAt = ctx.Utc; break;
                 case "market": _marketAt = ctx.Utc; break;
                 case "free": _freeAt = ctx.Utc; break;
+                case "gems": _gemsAt = ctx.Utc; break;
                 case "checkin": _checkInNext = ctx.Utc; break;
                 case "pass": _passAt = ctx.Utc; break;
                 case "pit": _pitAt = ctx.Utc; break;
@@ -521,6 +583,7 @@ public sealed class ChoresActivity(IChoresGame game) : IActivity
         Reward("free", "Free Shop offers", s.FreeItems);
         Reward("inbox", "Inbox items about to expire", s.InboxExpiringTokens);
         Reward("pit", "Sparring Pit", s.SparringPit);
+        Recurring("gems", "Gem Mine", s.FreeItems, _gemsAt);
         Recurring("market", "Market shards", s.MarketShards, _marketAt);
         Recurring("upgrade", "Gear upgrades", s.ArtifactUpgrades, _upgradeAt);
         if (s.ClanCheckIn)
@@ -554,7 +617,7 @@ public sealed class ChoresActivity(IChoresGame game) : IActivity
     {
         var s = ctx.Settings.Chores;
         var state = !s.Enabled ? AreaState.Off : decision.Act ? AreaState.Playing : decision.UntilUtc is null ? AreaState.Done : AreaState.Waiting;
-        var counters = new Dictionary<string, int> { ["Bought"] = _bought, ["Level-ups"] = _levelUps, ["Upgrades"] = _upgrades, ["Free offers"] = _free };
+        var counters = new Dictionary<string, int> { ["Bought"] = _bought, ["Level-ups"] = _levelUps, ["Upgrades"] = _upgrades, ["Free offers"] = _free, ["Mine gems"] = _gems };
         var timers = new Dictionary<string, DateTime>();
         if (decision.UntilUtc is { } u) timers["Next"] = u;
         return new AreaStatus(Id, Name, s.Enabled, state, _last.Length > 0 ? $"{decision.Why} · last: {_last}" : decision.Why, decision.UntilUtc, counters, timers);

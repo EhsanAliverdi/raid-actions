@@ -369,8 +369,8 @@ public sealed partial class LivePlayGame : IDoomTowerGame
                     log($"autoplay: ({at.X:0},{at.Y:0}) opened stage {got} (floor {got % 1000}), not floor {openFloor}: back");
                     await Back(opened, ct);
                     await Pause(800, ct);
-                    // A lower floor: the open one is further up, past this screen (its spots are lower floors too): scroll on.
-                    if (got % 1000 < openFloor) break;
+                    // A lower floor: the other spots of this screen are tried first (2026-11-26 07:16 live: the floor 60 boss portrait came first, its tap opened 60,
+                    // the screen was left and the floor 61 banner beside it never tapped: "floor 61 not found", the climb held 12 hours); scroll on after them.
                     continue;
                 }
                 log($"autoplay: the {tower} floor {openFloor} opened at ({at.X:0},{at.Y:0}) (stage {stage?.ToString() ?? "not read"})");

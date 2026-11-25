@@ -784,13 +784,20 @@ public static partial class PlayTargets
                         done = all == true || part == true ? true : all is null && part is null ? null : false;
                         claimedAlready = Try(() => BoolValue(g, g.Ref(c.Address, ChallengeCtx, "_prizeClaimed")), null, notes, "ChallengeContext._prizeClaimed");
                     }
-                    var rowIndexes = new HashSet<int>();
-                    foreach (var row in Below(i).Where(x => x.Context?.Class is PeriodicQuest or AdvancedQuest or QuestClaimAll or ChallengeQuestCtx))
-                        foreach (var inner in SelfAndBelow(row.Index)) rowIndexes.Add(inner.Index);
-                    var found = TabRewardButtons(SelfAndBelow(i).Where(x => !rowIndexes.Contains(x.Index) && x.Interactable is not null && x.ActiveInHierarchy && x.Screen is not null).ToList());
-                    if (found is { } b)
-                        targets.Add(Make(isQuest ? "quest-tab-reward" : "challenge-prize", isQuest ? "quests: the tab's reward" : "challenges: the prize", n, b,
-                            TabRewardNote(done, claimedAlready)));
+                    // 2026-11-25 live: the tree walk threw "Index was out of range" on the quests tab and stopped the quest pass and going home: guarded,
+                    // the reward is then left for this read (noted) and the rest of the screen reads as before.
+                    try
+                    {
+                        var rowIndexes = new HashSet<int>();
+                        for (var r = i + 1; r < nodes.Count && nodes[r].Depth > nodes[i].Depth; r++)   // positions in nodes (2026-11-25: a node's own index there threw out of range)
+                            if (nodes[r].Context?.Class is PeriodicQuest or AdvancedQuest or QuestClaimAll or ChallengeQuestCtx)
+                                foreach (var inner in SelfAndBelow(r)) rowIndexes.Add(inner.Index);
+                        var found = TabRewardButtons(SelfAndBelow(i).Where(x => !rowIndexes.Contains(x.Index) && x.Interactable is not null && x.ActiveInHierarchy && x.Screen is not null).ToList());
+                        if (found is { } b)
+                            targets.Add(Make(isQuest ? "quest-tab-reward" : "challenge-prize", isQuest ? "quests: the tab's reward" : "challenges: the prize", n, b,
+                                TabRewardNote(done, claimedAlready)));
+                    }
+                    catch (ArgumentOutOfRangeException e) { notes.Add("the tab's reward button could not be read: " + e.Message); }
                     break;
                 }
                 case QuestsDialog:

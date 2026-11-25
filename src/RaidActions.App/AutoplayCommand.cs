@@ -154,6 +154,7 @@ public static class AutoplayCommand
             }
             // A new bot is not paused (a request left from an older run is dropped); from now on the banner's Pause stops every input (PauseGate).
             try { File.Delete(PauseGate.PathIn(dir)); } catch (IOException) { }
+            host.ClearNextAccount();   // a "Next account" request left from an older run is dropped
             PauseGate.IsPaused = () => host.PausedSince() is not null;
             host.AfterPause = () => AfterPause(dir, live, args);
             var folder = Path.Combine(outDir, "autoplay", DateTime.Now.ToString("yyyyMMdd-HHmmss"));
@@ -249,8 +250,9 @@ public static class AutoplayCommand
                 Print("rotation: this account stopped on errors again after a restart; going on with the next one");
             }
             if ((why.StartsWith("rotation", StringComparison.Ordinal) || onErrors) && RaidExtractor.OutputLayout.ActiveId(dir) is { } current
-                && NextAccount(dir, current, host.LoadSettings().Planner) is { } next)
+                && PickNext(dir, current, why, host.RemainingMinutes(), host.LoadSettings().Planner) is { } next)
             {
+                host.ClearNextAccount();
                 live.Dispose();
                 Print($"rotation: from account {current} to {next}");
                 var switched = await SwitchAccountCommand.RunAsync(["switch-account", next.ToString(System.Globalization.CultureInfo.InvariantCulture)], outDir, output);
@@ -351,10 +353,33 @@ public static class AutoplayCommand
     }
 
     /// <summary>
+    /// Who plays next, with the held turns of bot round 12: a turn cut short (the banner's "Next account", the account open on another device) keeps its remaining
+    /// minutes and goes to the account the rotation picks; a turn that ended on its own sends the bot first to an account whose held minutes wait for this one,
+    /// else (after a returning turn) on in the normal order from the account it came back after.
+    /// </summary>
+    public static long? PickNext(string dir, long current, string why, int remainingMinutes, PlannerSettings p)
+    {
+        var pool = RaidExtractor.AccountPool.Load(dir);
+        var now = DateTime.UtcNow;
+        var held = HeldTurns.Load(dir);
+        long? Normal(long from) => NextAccount(dir, from, p);
+        var cut = why == "rotation: " + HeldTurns.Reason || why.Contains(AutoplayEngine.AnotherDevice, StringComparison.Ordinal);
+        long? next;
+        if (cut)
+        {
+            next = Normal(current);
+            held = held.Skip(current, remainingMinutes, next, now);
+        }
+        else (next, held) = held.After(pool, current, now, Normal);
+        try { held.Save(dir); } catch (IOException) { }
+        return next;
+    }
+
+    /// <summary>
     /// The account to play next: in the pool's order, or (Auto Play's planner "next account by urgency") the one whose plan is most urgent
     /// (raid-extractor AccountUrgency: energy near its cap, tokens full, follow-ups, daily quests near the reset, hours since last played).
     /// </summary>
-    private static long? NextAccount(string dir, long current, PlannerSettings p)
+    internal static long? NextAccount(string dir, long current, PlannerSettings p)
     {
         var pool = RaidExtractor.AccountPool.Load(dir);
         if (!p.NextAccountByUrgency) return pool.Next(current);

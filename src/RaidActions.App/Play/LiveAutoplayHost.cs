@@ -59,6 +59,41 @@ public sealed class LiveAutoplayHost(string dir, Action<string> print, bool watc
         catch (IOException) { return false; }
     }
 
+    /// <summary>The banner's "Next account" (next-account.request in this account's folder): true while the request stands.</summary>
+    public bool NextAccountAsked() => !NoRotation && File.Exists(HeldTurns.RequestPathIn(dir));
+
+    /// <summary>The request is answered (or stale): removed.</summary>
+    public void ClearNextAccount()
+    {
+        try { File.Delete(HeldTurns.RequestPathIn(dir)); } catch (IOException) { }
+    }
+
+    /// <summary>Minutes left in this account's turn (0 when no turn is known).</summary>
+    public int RemainingMinutes()
+    {
+        if (RaidExtractor.OutputLayout.GameId(dir) is not { } current || RaidExtractor.AccountTurn.Load(dir) is not { } turn || turn.Id != current) return 0;
+        return HeldTurns.Remaining(turn, RaidExtractor.AccountPool.Load(dir).SliceOf(current), DateTime.UtcNow);
+    }
+
+    private bool _heldApplied;
+
+    /// <summary>Round 12: at the first look of a bot on an account whose held minutes are owed, the turn is exactly those minutes.</summary>
+    private void ApplyHeld(long current, RaidExtractor.AccountPool pool, DateTime now)
+    {
+        if (_heldApplied) return;
+        _heldApplied = true;
+        var held = HeldTurns.Load(dir);
+        if (held.TurnFor(current, pool, now) is not { } back) return;
+        try
+        {
+            back.Turn.Save(dir);
+            back.Left.Save(dir);
+        }
+        catch (IOException) { return; }
+        _turn = null;
+        print($"rotation: {NameOf(current)} comes back for its held {held.Find(current)!.Minutes} min");
+    }
+
     public void PauseBegan() => MouseInput.ReleaseStuck();
 
     /// <summary>Set by the command: re-reads the game after a pause (the account it shows, whether it is still open); null: go on.</summary>
@@ -373,6 +408,7 @@ public sealed class LiveAutoplayHost(string dir, Action<string> print, bool watc
         var pool = RaidExtractor.AccountPool.Load(dir);
         if (!pool.Rotate) return null;
         var now = DateTime.UtcNow;
+        ApplyHeld(current, pool, now);
         // A new bot on the account whose turn ran out in the last two hours goes on with that turn, so it rotates at once (2026-11-05: a restart after the
         // game went black gave BlackLord65 a fresh 30 minutes after it had played an hour; Ehsan: "you keep going to the same account"). An older turn
         // (the bot was off) starts a new one.

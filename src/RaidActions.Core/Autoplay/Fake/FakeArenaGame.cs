@@ -264,6 +264,12 @@ public sealed class FakeHost(DateTime start) : IAutoplayHost
     public bool ResumeNow { get; set; }
     public bool TakeResumeNow() { var r = ResumeNow; ResumeNow = false; return r; }
 
+    /// <summary>A test sets it to press the banner's "Next account"; <see cref="CanMove"/> is whether another account can be played.</summary>
+    public bool NextAccount { get; set; }
+    public bool CanMove { get; set; }
+    public bool NextAccountAsked() => NextAccount;
+    public bool CanRotate() => CanMove;
+
     public void WriteStatus(AutoplayStatus status)
     {
         Last = status;

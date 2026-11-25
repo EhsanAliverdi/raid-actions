@@ -30,6 +30,12 @@ public interface IActivity
     /// </summary>
     bool Urgent(PlayContext ctx) => false;
 
+    /// <summary>
+    /// What this area spends is lost at a fixed time and the time left is short (bot round 25: Faction Wars crypt keys come back at 12 each at the UTC reset and are not kept):
+    /// the area goes before the plain order (after the Chores window, below urgent areas), without breaking other areas' chains.
+    /// </summary>
+    bool KeysExpiring(PlayContext ctx) => false;
+
     /// <summary>What this area knows that a new bot on the account should not have to look up again (JSON); null: nothing.</summary>
     string? SaveState() => null;
 

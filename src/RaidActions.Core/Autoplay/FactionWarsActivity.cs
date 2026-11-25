@@ -57,6 +57,20 @@ public sealed class FactionWarsActivity(IFactionWarsGame game) : IActivity
     public bool IsEnabled(AutoplaySettings settings) => settings.FactionWars.Enabled;
 
     /// <summary>
+    /// Bot round 25: the crypt keys are 12 per open crypt a day (+6 from the Tag quest) and neither regenerate nor carry over; on 25 Nov 165078741 ended its day with 30 left
+    /// (the 45-minute slice reached Faction Wars after Chores, arenas and Keeps; 7 minutes of gear moving, one battle). In the last hours of the UTC day the area goes before the plain order.
+    /// </summary>
+    public static readonly TimeSpan ExpiryHorizon = TimeSpan.FromHours(12);
+
+    public bool KeysExpiring(PlayContext ctx)
+    {
+        if (ctx.Utc.Date.AddDays(1) - ctx.Utc > ExpiryHorizon) return false;
+        // The day not read yet (or an old one): the area is asked to read it now, and this turn learns whether keys are left.
+        if (_day is null || _day.UtcDay != DateOnly.FromDateTime(ctx.Utc)) return true;
+        return Next(ctx.Settings.FactionWars, ctx.DryRun, ctx.Settings.Teams) is { Kind: "gear" or "fight" };
+    }
+
+    /// <summary>
     /// Today's state from the events already logged today (a restarted bot keeps the day: who is geared, stripped, the stage after a
     /// defeat, the counters). Crypts are keyed by their shown name, as in the events.
     /// </summary>

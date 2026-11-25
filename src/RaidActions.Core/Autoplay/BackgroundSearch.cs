@@ -29,6 +29,9 @@ public sealed class BackgroundSearch<TKey, TResult> where TKey : notnull
     /// <summary>Searches asked for and not finished (running or waiting for their turn).</summary>
     public int Unfinished { get { lock (_lock) return _entries.Values.Count(e => !e.Task.IsCompleted); } }
 
+    /// <summary>Searches finished (done or failed) and not yet taken away with <see cref="Remove"/>.</summary>
+    public int Completed { get { lock (_lock) return _entries.Values.Count(e => e.Task.IsCompleted); } }
+
     /// <summary>Starts the search for the key when there is none (or its result is too old) and says where it stands; the result when done.</summary>
     public SearchState Poll(TKey key, Func<CancellationToken, Task<TResult>> work, out TResult? result, out Exception? error)
     {

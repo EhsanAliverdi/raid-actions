@@ -117,6 +117,19 @@ public sealed class DoomTowerActivity(IDoomTowerGame game) : IActivity
 
     private bool NormalDue(PlayContext ctx) => ctx.Utc >= _normalAfter && ctx.Held(NormalKey) is null && GoldFree(ctx);
 
+    /// <summary>The gold keys' cap (the map shows 10/10): at it they stop regenerating.</summary>
+    public const double GoldCap = 10;
+
+    /// <summary>
+    /// Gold keys at their cap with the Normal climb due: the tower goes first (2026-11-26 live, BlackLord65: 10/10 gold keys unused for days while the floor 60
+    /// Scarab King, forecast 100%, waited behind other areas for two 90-minute turns; gold keys only open the floors above it).
+    /// </summary>
+    public bool Full(PlayContext ctx)
+    {
+        var gold = _mapFresh ? _map?.Gold : ctx.Resource(DoomTowerRules.Gold) ?? _map?.Gold;
+        return gold is { } g && g >= GoldCap && ctx.Settings.DoomTower.UseGold && NormalDue(ctx);
+    }
+
     /// <summary>A gold key above the kept ones (a floor takes one; Ehsan 2026-11-10: with none left, Start on a floor does nothing). Unknown counts as free.</summary>
     private bool GoldFree(PlayContext ctx)
     {

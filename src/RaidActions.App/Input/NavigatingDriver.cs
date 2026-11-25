@@ -942,14 +942,15 @@ public sealed partial class NavigatingDriver(LiveGame game, UnityUi ui, Plan? pl
 
     private async Task<(UiState State, List<UiTarget> Targets)> Read(CancellationToken ct)
     {
+        string? problem = null;
         for (var i = 0; i < 15; i++)
         {
             ct.ThrowIfCancellationRequested();
-            var (s, _) = game.ReadUi();
+            (var s, problem) = game.ReadUi();
             if (s is not null) return (s, Screen.Targets(game, ui, s));
             await Task.Delay(300, ct);
         }
-        throw new StopException("The UI state could not be read.");
+        throw new StopException("The UI state could not be read." + (problem is null ? "" : " (" + problem + ")"));
     }
 
     /// <summary>An overlay picture of the click. In a real run only the Equip clicks (<paramref name="always"/>): a capture per navigation
@@ -961,14 +962,15 @@ public sealed partial class NavigatingDriver(LiveGame game, UnityUi ui, Plan? pl
     /// <summary>The UI state alone (no target walk), for checks that need no rectangles.</summary>
     private async Task<UiState> ReadState(CancellationToken ct)
     {
+        string? problem = null;
         for (var i = 0; i < 15; i++)
         {
             ct.ThrowIfCancellationRequested();
-            var (s, _) = game.ReadUi();
+            (var s, problem) = game.ReadUi();
             if (s is not null) return s;
             await Task.Delay(300, ct);
         }
-        throw new StopException("The UI state could not be read.");
+        throw new StopException("The UI state could not be read." + (problem is null ? "" : " (" + problem + ")"));
     }
 
     /// <summary>

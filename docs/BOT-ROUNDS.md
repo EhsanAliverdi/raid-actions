@@ -415,3 +415,9 @@ Note: with an early stop a rate is a bound-side estimate (clearly above or below
 
 **Deploy.** Build raid-actions bot-ui12 (accept the core lock if raid-extractor main moved: `-p:AcceptCoreChanges=true`, commit the lock) and raid-extractor banner12 (publish the app; the bot and banner share held-turns.json and next-account.request).
 **Needs a live look:** the button row on a real screen (five buttons), a press mid-battle (the battle finishes first), the held minutes on the next account's turn and the return (log "comes back for its held N min"), another-device case, and the first "cached" / "early stop" lines.
+
+## Bot round 13 (2026-11-25)
+
+**1. Closed Iron Twins fortresses are never opened.** The game's static data (StageData Areas/Dungeon/Regions[].Condition.OpenDays, UTC weekdays) gives each fortress's days: Void Sunday, Spirit Monday and Thursday,
+Magic Wednesday and Saturday, Force Tuesday and Friday. `DungeonOpenDays` holds them; `EnergyActivity` adds the shut ones to the planner's closed set (and to the quest rows' filter), so the "any Iron Twins" row goes straight
+to the open one. Keeps are left to the learnt schedule (a new account has them open for 168 hours). The old learning missed "not open today" skips (raid-extractor's `LearnDungeonDays` only reads "closed today").

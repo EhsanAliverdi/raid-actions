@@ -227,6 +227,8 @@ public sealed class EnergyActivity(IEnergyGame game) : IActivity
         IReadOnlySet<string> closed = _closedToday;
         if (ctx.Settings.Planner.SkipClosedDungeons && ctx.Host.ClosedBySchedule(ctx.Utc) is { Count: > 0 } known)
             closed = _closedToday.Union(known).ToHashSet();
+        // The game's own open days (the Iron Twins' fortress of the weekday): the shut ones are never opened, learnt or not (bot round 13).
+        closed = closed.Union(DungeonOpenDays.ClosedOn(ctx.Utc)).ToHashSet();
         return new EnergyWorld(resources, a.Costs, a.Progress, _runsToday, _learnt, a.SuperRaidMultiplier, _refillsToday,
             ctx.Utc - _inboxAt < InboxRecheck, a.Champions, a.MysteryShards, closed, _threeStars);
     }
@@ -322,7 +324,7 @@ public sealed class EnergyActivity(IEnergyGame game) : IActivity
         }
         // A quest row that keeps losing stops taking the energy: the list goes on.
         // Nor one whose dungeon was seen closed today (2026-11-16: Minotaur's Labyrinth with every champion at the day's scrolls, visited each turn).
-        return [.. rows.Where(r => !(r.Area == "Dungeon" && _closedToday.Contains(r.Region)) && _questRowLosses.GetValueOrDefault(r.Id) < MaxQuestRowLosses && _missionWins.GetValueOrDefault(r.Id).Stale < MaxQuestRowLosses
+        return [.. rows.Where(r => !(r.Area == "Dungeon" && (_closedToday.Contains(r.Region) || DungeonOpenDays.IsOpen(r.Region, ctx.Utc.DayOfWeek) == false)) && _questRowLosses.GetValueOrDefault(r.Id) < MaxQuestRowLosses && _missionWins.GetValueOrDefault(r.Id).Stale < MaxQuestRowLosses
             && ctx.Held($"{AreaId}:mission:{r.Id}") is null
             // The row's own hold (a start that did nothing, a loss) stands for quest rows too (2026-11-21: retried 7 s after a 20-minute hold).
             && ctx.Held(PushKey(r)) is null)];

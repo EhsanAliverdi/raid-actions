@@ -91,8 +91,23 @@ public sealed partial class LivePlayGame : IClanBossGame
     public Task<BattleOutcome> FightChimeraAsync(string difficulty, bool dryRun, CancellationToken ct) =>
         FightAllianceAsync("Chimera", "clan-chimera", 3, PlayTargets.ChimeraResultView, difficulty, dryRun, ct);
 
-    public Task<BattleOutcome> FightHydraAsync(string difficulty, bool dryRun, CancellationToken ct) =>
-        FightAllianceAsync("Hydra", "clan-hydra", 2, PlayTargets.HydraResultView, difficulty, dryRun, ct);
+    public async Task<BattleOutcome> FightHydraAsync(string difficulty, bool dryRun, CancellationToken ct)
+    {
+        try { return await FightAllianceAsync("Hydra", "clan-hydra", 2, PlayTargets.HydraResultView, difficulty, dryRun, ct); }
+        // 2026-11-25 live: before the clan's Hydra Clash starts the game asks "Damage dealt before the Hydra Clash starts will not earn you Clash Points.
+        // Are you sure?": the keys are kept for the Clash. The question is answered no (its close, else Esc) and Hydra waits for the next reset.
+        catch (PlayStopException e) when (e.Message.Contains("Hydra Clash has not started", StringComparison.OrdinalIgnoreCase))
+        {
+            try { await Back(UiState.MessageBoxView, ct); }
+            catch (PlayStopException)
+            {
+                if (Game.Window.GameWindow.Find().Window is { } w) Input.MouseInput.SendEscape(w);
+                await Pause(800, ct);
+            }
+            log("autoplay: Hydra: the clan's Hydra Clash has not started; the question was answered no and the keys are kept");
+            return new BattleOutcome(BattleResult.NotStarted, $"{difficulty}: the Hydra Clash has not started (keys kept for it)");
+        }
+    }
 
     /// <summary>One alliance boss battle: the map item (Demon Lord, Hydra), the row of its enemy type and difficulty, Battle, Start, result.</summary>
     private async Task<BattleOutcome> FightAllianceAsync(string label, string mapKind, int enemyType, string resultView, string difficulty, bool dryRun, CancellationToken ct)

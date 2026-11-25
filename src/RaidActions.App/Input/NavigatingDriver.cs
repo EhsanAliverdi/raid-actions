@@ -77,10 +77,37 @@ public sealed partial class NavigatingDriver(LiveGame game, UnityUi ui, Plan? pl
     /// <summary>Every click sent, and every click only shown (Equip): step, what, rectangle, sent or not, overlay.</summary>
     public List<(int Step, string What, ClientRect Rect, bool Sent, string Overlay)> Clicks { get; } = [];
 
+    /// <summary>Bot round 26: the gear piece being placed (one per plan step); its phases are logged after Equip.</summary>
+    private PieceTimer? _timer;
+
+    /// <summary>The wheel's distance per notch in the picker, learned from the list itself (starts at the value every log shows).</summary>
+    private float _pickerPerNotch = PickerScroll.DefaultPerNotch;
+
     public async Task<DriverResult> PerformAsync(UiAction a, CancellationToken ct)
     {
+        var timed = a.Step > 0 && a.Kind is ActionKind.OpenChampion or ActionKind.OpenSlot or ActionKind.FindPiece or ActionKind.SelectPiece or ActionKind.VerifySelection or ActionKind.Equip;
+        if (timed && _timer?.Step != a.Step)
+        {
+            var st = plan?.Steps.SingleOrDefault(x => x.Number == a.Step);
+            _timer = new PieceTimer(a.Step) { ArtifactId = st?.ArtifactId, Slot = st?.Slot };
+        }
+        var clock = System.Diagnostics.Stopwatch.StartNew();
         try { return await Do(a, ct); }
         catch (StopException e) { return DriverResult.Failure(e.Message); }
+        finally
+        {
+            if (timed && _timer is { } t && t.Step == a.Step)
+            {
+                var phase = a.Kind switch
+                {
+                    ActionKind.OpenChampion => "champion", ActionKind.OpenSlot => "slot", ActionKind.FindPiece => "find",
+                    ActionKind.Equip => "equip", _ => "select",
+                };
+                // The filter's own time is taken out of the find step that holds it.
+                t.Add(phase, Math.Max(0, clock.ElapsedMilliseconds - (phase == "find" ? t.Ms("filter") : 0)));
+                if (a.Kind == ActionKind.Equip) { log(t.Summary()); _timer = null; }
+            }
+        }
     }
 
     private async Task<DriverResult> Do(UiAction a, CancellationToken ct)
@@ -683,6 +710,13 @@ public sealed partial class NavigatingDriver(LiveGame game, UnityUi ui, Plan? pl
     /// </summary>
     private async Task PickerFilter(UiAction a, CancellationToken ct)
     {
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        try { await PickerFilterCore(a, ct); }
+        finally { if (_timer is { } t && t.Step == a.Step && clock.ElapsedMilliseconds > 0) t.Add("filter", clock.ElapsedMilliseconds); }
+    }
+
+    private async Task PickerFilterCore(UiAction a, CancellationToken ct)
+    {
         if (a.Slot is null) return; // no "already set" shortcut: the game turns Equipped off whenever the panel or the picker closes
         bool Open(IReadOnlyList<UiTarget> t) => t.Any(x => x.Kind == "picker-filter-equipped" && x.Active);
         // The piece already listed (even off screen): no filter, only scrolling (Ehsan 2026-11-09: "the bot should be smart when to use the
@@ -726,9 +760,9 @@ public sealed partial class NavigatingDriver(LiveGame game, UnityUi ui, Plan? pl
             if (box.Note is null) throw new StopException($"The picker's filter: the {label} box's tick cannot be read; nothing clicked.");
             if (box.Note != "on")
             {
+                // Bot round 26: no read after the tick (the next box sits in the same still panel, and its own click reads afresh and checks the tick).
                 await Click(a, kind, null, null, (_, t) => t.Any(x => x.Kind == kind && x.Note == "on"), $"{label} is ticked", ct);
                 await Ready(ct, floorMs: 120);
-                (_, targets) = await Read(ct);
             }
         }
         var want = Array.IndexOf(FilterKinds, a.Slot);
@@ -745,8 +779,9 @@ public sealed partial class NavigatingDriver(LiveGame game, UnityUi ui, Plan? pl
                     $"kind {id} {(on ? "ticked" : "unticked")}", ct);
             }
         else if (want >= 0) log($"step {a.Step}: the filter shows {kinds.Count} kind box(es), not {FilterKinds.Length}: kinds left as they are");
-        (_, targets) = await Read(ct);
-        log($"step {a.Step}: picker filter: {string.Join(", ", targets.Where(x => x.Kind.StartsWith("picker-filter-", StringComparison.Ordinal)).Select(x => $"{x.Name} {x.Note}"))}");
+        // Bot round 26: no read for the log line any more (0.6 s a piece): every tick above was checked by its own click.
+        log($"step {a.Step}: picker filter set: {(want >= 0 ? $"kind {want} ({a.Slot})" : "kinds as they were")}, Storage on, Equipped on");
+        if (_timer is { } tf && tf.Step == a.Step) tf.FilterSet = true;
         // The panel stays open: closing it turns Equipped off again (2026-11-09: the worn boots #1026 were listed with the panel open and gone
         // once it closed). It sits left of the list, which stays visible and scrollable beside it.
         await Ready(ct, floorMs: 200);
@@ -758,14 +793,18 @@ public sealed partial class NavigatingDriver(LiveGame game, UnityUi ui, Plan? pl
         var down = true;
         string? lastSeen = null;
         // Pixels one wheel notch moves the list, measured from the target's own rectangle between turns (null until measured).
-        float? perNotch = null;
+        var picker = areaKind == "scroll-picker";
+        float? perNotch = picker ? _pickerPerNotch : null;   // bot round 26: the picker's notch is known from the first turn
         float? lastY = null;
         var lastNotches = 0;
+        var net = 0;        // notches the list has really moved since this search began (down positive), to jump back over them at an end
+        var lastMove = 0;   // the signed notches of the turn just made
         var same = 0;
         var useFar = false;
         for (var i = 0; i < 80; i++)
         {
             var (s, targets) = await Read(ct);
+            if (picker && _timer is { } rt) rt.Read();
             if (Screen.Covering(s) is { } cover) throw new StopException($"Unexpected popup {cover} over the champion screen.");
             var (t, whyNot) = UiTargets.Resolve(targets, kind, id);
             // Found without scrolling: the list is still, so the click that follows may use this read (see SelectPiece).
@@ -796,25 +835,40 @@ public sealed partial class NavigatingDriver(LiveGame game, UnityUi ui, Plan? pl
             // turn has shown how far a notch moves the list, the turn brings the target to the middle of the viewport in one go.
             var gap = known is null ? 0 : Math.Abs(known.Rect!.Value.Center.Y - ar.Center.Y);
             if (known is not null && lastY is { } y0 && lastNotches > 0 && Math.Abs(known.Rect!.Value.Y - y0) is var moved and > 1)
+            {
                 perNotch = moved / lastNotches;
+                if (picker && PickerScroll.PlausiblePerNotch(perNotch.Value)) _pickerPerNotch = perNotch.Value;
+            }
             lastY = known?.Rect!.Value.Y;
             var away = gap / Math.Max(1, ar.Height);
-            var notches = perNotch is { } ppn && known is not null ? Math.Clamp((int)Math.Round(gap / ppn), 1, 60)
-                : known is null ? 6 : away > 4 ? 15 : away > 2 ? 8 : away > 1 ? 4 : 2;   // not built: big steps (2 notches showed nothing new and turned it round every turn, 2026-10-30)
-            lastNotches = notches;
+            var blind = picker ? PickerScroll.BlindNotches(ar.Height, perNotch ?? PickerScroll.DefaultPerNotch) : 6;
+            var notches = perNotch is { } ppn && known is not null ? PickerScroll.KnownNotches(gap, ppn)
+                : known is null ? blind : away > 4 ? 15 : away > 2 ? 8 : away > 1 ? 4 : 2;   // not built: big steps (2 notches showed nothing new and turned it round every turn, 2026-10-30)
             var seen = string.Join(",", targets.Where(x => x.Kind == kind && x.FullyVisible).Select(x => x.Id));
             // Nothing moved twice running: an end of the list, so turn around.
             same = known is null && seen == lastSeen ? same + 1 : 0;
-            if (same >= 2) { down = !down; same = 0; }
+            if (i > 0 && seen != lastSeen) net += lastMove;
+            var turnedAround = false;
+            if (same >= 2) { down = !down; same = 0; turnedAround = true; }
             lastSeen = seen;
+            // At an end of the list: one jump back over what was seen, not a retrace a viewport at a time (bot round 26).
+            if (turnedAround && known is null && picker && PickerScroll.JumpBackNotches(net, down, blind) is > 0 and var jump)
+            {
+                notches = jump;
+                log($"step {a.Step}: end of the list after {Math.Abs(net)} notches: jumping back {jump}");
+            }
+            lastNotches = notches;
             var (w, why) = GameWindow.Find();
             if (w is null) throw new StopException(why!);
             await NoBattle(ct);
             var (cx, cy) = ar.Center;
             // The picker takes fast notches (8 ms apart, as the sell command's turns); other lists keep the default.
             if (MouseInput.Wheel(w, cx, cy, down ? -notches : notches, gapMs: areaKind == "scroll-picker" ? 8 : 35) is { } notSent) throw new StopException($"Not scrolled: {notSent}");
+            lastMove = down ? notches : -notches;
+            if (picker && _timer is { } tt) tt.Turn(notches);
             log($"step {a.Step}: scrolled {area.Name} {(down ? "down" : "up")} {notches} notch{(notches == 1 ? "" : "es")}{(perNotch is { } pn ? $" ({pn:0.#} px each)" : "")}");
-            await Task.Delay(300, ct);
+            // Blind turns only look for rows not seen before, so they need no wait for the list to settle (bot round 26: was 300 ms).
+            await Task.Delay(picker && known is null ? 150 : 300, ct);
         }
         throw new StopException($"{kind} {id} not found after scrolling the list.");
     }

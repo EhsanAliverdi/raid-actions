@@ -659,3 +659,24 @@ unlock the silver keys, but it needs the floor's stage data in the simulator and
 
 Tests: `BotRound25Tests` (order early and late in the day, TurnHold rule, `BackgroundSearch.Completed`). Full suite on a scratch build: 821 of 854 pass; the 33 failures are the usual environmental ones (CLI, window, reference screenshots) plus 2 timing flakes under load
 (BotRound3Tests, BotRound5Tests; both pass alone) and CampaignActivityTests.A_three_star_sweep_stops_on_a_defeat_when_asked (one area, not touched by this round).
+
+## Bot round 26 (2026-11-26, branch bot26): gear moves, finding a piece in the picker
+
+**Measured** (all four accounts' `bot.log`, 136 equip steps, `OpenChampion` to `Equip`; steps over 5 minutes dropped). Median per piece: 163404481 24.5 s (60 pieces), 165001576 35.5 s (66, max 143 s), 165181897 32 s, 165078741 16 s.
+Where a 20 s piece goes (165078741, 25 Nov 20:09, step 11): close the worn piece's popup 1.5 s, open the slot 2 s, filter 9 s (panel, 2 kind ticks of about 2 s each, reads of 0.6 s each), scroll 5 s (6, 2, 13 notches, a read of 0.6 s per turn),
+select 1 s, Equip 2 s. The slow ones are the same with 7 blind turns of 6 notches (140 px each, a viewport is about 300 px) and a retrace after an end of the list. The fixed part (popup, slot, select, Equip) is already about 6 s, so under 8 s a piece needs the
+filter and the search to cost 2 s together: that is only possible by computing the scroll from the game's own list.
+
+**Changed (no live run: the game was not touched).**
+1. Picker wheel (`PickerScroll`, `NavigatingDriver.Scrolled`): the notch is 23.3 px in every log, so it is the start value (kept across pieces, re-measured and kept only inside 10 to 60 px) and a seen piece is brought to the middle in one turn from the first sight (was: 15, 8, 4, 2 notches until measured).
+A blind turn is 4/5 of the viewport (10 notches, was 6); blind turns wait 150 ms (was 300); at an end of the list one jump goes back over everything seen (net notches moved + one turn) instead of retracing a viewport at a time. Simulated: 24 turns to 13 for a piece above the start.
+2. Filter (`PickerFilter`): no read after each Storage / Equipped tick and none for the log line (each tick is checked by its own click): about 1 to 2 s a piece when the filter is set.
+3. Timing line per piece (`PieceTimer`): `step 11 timing: #1489 Chest 19.9 s: champion 0.1, slot 2.3, filter 9.0, find 5.2 (3 turns, 33 notches, 4 reads), select 1.1, equip 2.2`, logged after every Equip (also a failed one).
+Every safety check is as before: the target is resolved afresh by artifact id in `Click`, the selection must show the planned id (VerifySelection), a lost tap is retried (`RepeatKinds`), the equip is confirmed from memory.
+Expected: about 3 to 5 s less a piece (about 15 s, not 8 s). Read the timing lines on the next gear move and compare.
+
+**Left open (needs the live game, so not done blind).** Compute the scroll from the game's data: `InventoryViewContext` (`_currentSort`, `_mixSets`, `_filters`, `_currentFilter`) holds the item order; groups are `ArtifactsSetGroupContext` (`ContextList<...> InventoryItems`, `Fold`, `FoldedAll`).
+Read the ordered item list of the shown tab (offsets from the dump with `scripts/gen-ui-offsets.ps1`, names in `config/ui-names.json`), take the piece's row, `distance = row * rowHeight - viewport` and turn once (`KnownNotches`); the same data gives the filter-free list and so no filter clicks.
+Also open: a faster read for the picker (the walk of the whole champion screen costs 0.6 s per turn; reading only the InventoryWindow subtree would make each turn about 0.2 s).
+
+Tests: `BotRound26Tests` (13: turn sizes, notch measure range, jump back, simulated searches, timing line).

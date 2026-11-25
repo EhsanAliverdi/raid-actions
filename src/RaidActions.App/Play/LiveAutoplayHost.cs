@@ -28,7 +28,10 @@ public sealed class LiveAutoplayHost(string dir, Action<string> print, bool watc
     {
         // The silver kept from everything (Ehsan 2026-11-17) raises each area's lower floor as the bot plays; the file keeps each area's own value.
         var s = AutoplaySettings.Load(dir).WithSilverFloor();
-        return overrideSettings is null ? s : overrideSettings(s);
+        s = overrideSettings is null ? s : overrideSettings(s);
+        // "Use the PC" (bot round 31): the setting is read live; in that mode the bot never yields to the person (its clicks wait for idle input instead).
+        RaidActions.App.Input.BackgroundMode.Live = s.UseThePc;
+        return s.UseThePc && s.Pacing.YieldToPersonMinutes != 0 ? s with { Pacing = s.Pacing with { YieldToPersonMinutes = 0 } } : s;
     }
 
     public bool StopRequested() => File.Exists(AutoplayStatus.StopPathIn(dir));

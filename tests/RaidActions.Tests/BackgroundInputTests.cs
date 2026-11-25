@@ -24,6 +24,11 @@ public class BackgroundInputTests
         public void PostMouse(IntPtr h, uint msg, uint w, int x, int y) => Log.Add($"mouse {msg:X} {w} {x},{y}");
         public void PostWheel(IntPtr h, int d, int x, int y) => Log.Add($"wheel {d} {x},{y}");
         public void PostKey(IntPtr h, int vk, bool up) => Log.Add($"key {vk} {(up ? "up" : "down")}");
+        public IntPtr Fore = new(99);
+        public bool FocusWorks = true;
+        public IntPtr Foreground() => Fore;
+        public bool TakeFocus(IntPtr h) { Log.Add($"take {h}"); if (FocusWorks) Fore = h; return FocusWorks; }
+        public void GiveFocus(IntPtr h) { Log.Add($"give {h}"); Fore = h; }
         public void ShowNoActivate(IntPtr h)
         {
             ShowCalls++;
@@ -73,6 +78,91 @@ public class BackgroundInputTests
         Assert.Equal(["mouse 200 0 10,20", "mouse 201 1 10,20", "mouse 202 0 10,20"], posts);
         Assert.Equal("cursor 110,120", n.Log.First(l => l.StartsWith("cursor")));
         Assert.Equal((5, 6), n.Cursor);
+    }
+
+    [Fact]
+    public void Click_is_a_focus_flick_in_order_and_gives_the_focus_back()
+    {
+        var n = new FakeNative { Window = Win() };
+        Assert.Null(new BackgroundInput(n).Click(Win(), 10, 20, new Random(1)));
+        var steps = n.Log.Where(l => !l.StartsWith("sleep")).ToList();
+        Assert.Equal(["take 7", "cursor 110,120", "mouse 200 0 10,20", "mouse 201 1 10,20", "mouse 202 0 10,20", "cursor 5,6", "give 99"], steps);
+        Assert.Equal(new IntPtr(99), n.Fore);
+    }
+
+    [Fact]
+    public void Click_when_the_game_already_has_the_focus_does_not_touch_the_focus()
+    {
+        var n = new FakeNative { Window = Win(), Fore = new IntPtr(7) };
+        Assert.Null(new BackgroundInput(n).Click(Win(), 10, 20, new Random(1)));
+        Assert.DoesNotContain(n.Log, l => l.StartsWith("take") || l.StartsWith("give"));
+    }
+
+    [Fact]
+    public void Click_sends_nothing_when_the_game_does_not_take_the_focus()
+    {
+        var n = new FakeNative { Window = Win(), FocusWorks = false };
+        var why = new BackgroundInput(n).Click(Win(), 10, 20, new Random(1));
+        Assert.Contains("focus", why);
+        Assert.DoesNotContain(n.Log, l => l.StartsWith("mouse"));
+        Assert.Equal((5, 6), n.Cursor);
+    }
+
+    [Fact]
+    public void Click_waits_for_the_keyboard_and_mouse_to_be_idle_before_taking_the_focus()
+    {
+        var n = new FakeNative { Window = Win(), LastInputTick = 99_700 }; // typing 300 ms ago
+        Assert.Null(new BackgroundInput(n).Click(Win(), 10, 20, new Random(1)));
+        Assert.True(n.Log.IndexOf("take 7") > n.Log.IndexOf("sleep"));
+        Assert.True(n.Tick - n.LastInputTick >= 1000);
+    }
+
+    [Fact]
+    public void Busy_person_means_no_focus_flick_at_all()
+    {
+        var n = new BusyNative { Window = Win() };
+        Assert.NotNull(new BackgroundInput(n).Click(Win(), 10, 20, new Random(1)));
+        Assert.DoesNotContain(n.Log, l => l.StartsWith("take") || l.StartsWith("give"));
+    }
+
+    [Fact]
+    public void Drag_and_wheel_are_one_focus_flick_each()
+    {
+        var n = new FakeNative { Window = Win() };
+        var b = new BackgroundInput(n);
+        Assert.Null(b.Drag(Win(), 10, 10, 10, 100, steps: 3));
+        Assert.Equal(1, n.Log.Count(l => l.StartsWith("take")));
+        Assert.Equal(1, n.Log.Count(l => l.StartsWith("give")));
+        Assert.Null(b.Wheel(Win(), 50, 60, -3));
+        Assert.Equal(2, n.Log.Count(l => l.StartsWith("take")));
+        Assert.Equal(2, n.Log.Count(l => l.StartsWith("give")));
+    }
+
+    [Fact]
+    public void Escape_needs_no_focus_and_no_idle_wait()
+    {
+        var n = new BusyNative { Window = Win() };
+        Assert.Null(new BackgroundInput(n).Escape(Win()));
+        Assert.DoesNotContain(n.Log, l => l.StartsWith("take") || l.StartsWith("give") || l.StartsWith("cursor"));
+    }
+
+    [Fact]
+    public void The_setting_switches_the_mode_live()
+    {
+        BackgroundMode.ForTest(null);
+        var saved = Environment.GetEnvironmentVariable(BackgroundMode.EnvOn);
+        Environment.SetEnvironmentVariable(BackgroundMode.EnvOn, null);
+        try
+        {
+            BackgroundMode.Live = false;
+            Assert.False(BackgroundMode.Enabled);
+            BackgroundMode.Live = true;
+            Assert.True(BackgroundMode.Enabled);
+            Assert.True(BackgroundMode.UseBackground(Gesture.Click));
+            BackgroundMode.Live = false;
+            Assert.False(BackgroundMode.UseBackground(Gesture.Click));
+        }
+        finally { BackgroundMode.Live = false; Environment.SetEnvironmentVariable(BackgroundMode.EnvOn, saved); }
     }
 
     [Fact]
@@ -186,4 +276,31 @@ public class BackgroundInputTests
         }
         finally { BackgroundMode.ForTest(null); Environment.SetEnvironmentVariable(BackgroundMode.EnvOn, saved); }
     }
+}
+
+public class UseThePcSettingTests
+{
+    [Fact]
+    public void The_hosts_settings_read_sets_the_mode_and_drops_the_yield()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "usepc-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            var s = new RaidExtractor.Autoplay.AutoplaySettings { UseThePc = true };
+            Directory.CreateDirectory(Path.Combine(dir, "autoplay"));
+            s.Save(dir);
+            var host = new RaidActions.App.Play.LiveAutoplayHost(dir, _ => { }, watchPerson: false);
+            var read = host.LoadSettings();
+            Assert.True(BackgroundMode.Live);
+            Assert.Equal(0, read.Pacing.YieldToPersonMinutes);
+            (s with { UseThePc = false }).Save(dir);
+            var back = host.LoadSettings();
+            Assert.False(BackgroundMode.Live);
+            Assert.Equal(3, back.Pacing.YieldToPersonMinutes);
+        }
+        finally { BackgroundMode.Live = false; try { Directory.Delete(dir, true); } catch (IOException) { } }
+    }
+
+    [Fact]
+    public void Default_is_normal_mode() => Assert.False(new RaidExtractor.Autoplay.AutoplaySettings().UseThePc);
 }

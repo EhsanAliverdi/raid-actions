@@ -21,12 +21,20 @@ public interface IBackgroundNative
     void PostKey(IntPtr hwnd, int vk, bool up);
     /// <summary>ShowWindow(SW_SHOWNOACTIVATE): restores a minimized window without taking the focus.</summary>
     void ShowNoActivate(IntPtr hwnd);
+    /// <summary>The window that has the focus now (0 when none).</summary>
+    IntPtr Foreground();
+    /// <summary>An Alt tap (lets SetForegroundWindow work), then SetForegroundWindow; whether the window has the focus after it.</summary>
+    bool TakeFocus(IntPtr hwnd);
+    /// <summary>SetForegroundWindow back to the person's window (best effort).</summary>
+    void GiveFocus(IntPtr hwnd);
 }
 
 /// <summary>
-/// Input as messages posted to the game's window, found by the 2026-11-23 probe: keys posted work in the background; posted mouse buttons count
-/// only when the REAL cursor is over the target (Unity's legacy input reads the position from the cursor). So a click is a short flick of the
-/// cursor to the point, posted move/down/up, and the cursor back. No SetForegroundWindow, no SendInput.
+/// "Use the PC" input (bot round 31). Probes 2026-11-23 and 2026-11-26: a posted Esc works without focus, but the game acts on posted mouse buttons only while
+/// its window HAS FOCUS (and the real cursor is over the target: Unity's legacy input reads the position from the cursor). So a click, a drag and a wheel
+/// turn are a focus flick: Alt tap, SetForegroundWindow(game), cursor to the point, the posted messages, cursor back, SetForegroundWindow(the window that had
+/// it): about 0.3 s (321 ms in the probe). Each is sent only when the person's keyboard and mouse have been idle for about a second, so typing is never split.
+/// No SendInput of clicks.
 /// Every method returns null when sent, else why not (nothing sent), or <see cref="BackgroundMode.FallbackSignal"/>.
 /// </summary>
 public sealed class BackgroundInput(IBackgroundNative n)
@@ -86,7 +94,7 @@ public sealed class BackgroundInput(IBackgroundNative n)
         if (win is null) return why;
         if (Inside(win, x, y) is { } outside2) return outside2;
         var (cx, cy) = ((int)Math.Round(x), (int)Math.Round(y));
-        return WithCursor(win.Client.X + cx, win.Client.Y + cy, () =>
+        return WithFocus(w.Handle, win.Client.X + cx, win.Client.Y + cy, () =>
         {
             n.PostMouse(w.Handle, WmMouseMove, 0, cx, cy);
             n.PostMouse(w.Handle, WmLButtonDown, MkLButton, cx, cy);
@@ -102,7 +110,7 @@ public sealed class BackgroundInput(IBackgroundNative n)
         var (win, why) = Prepare(w);
         if (win is null) return why;
         int ax = (int)Math.Round(x1), ay = (int)Math.Round(y1);
-        return WithCursor(win.Client.X + ax, win.Client.Y + ay, () =>
+        return WithFocus(w.Handle, win.Client.X + ax, win.Client.Y + ay, () =>
         {
             n.PostMouse(w.Handle, WmMouseMove, 0, ax, ay);
             n.PostMouse(w.Handle, WmLButtonDown, MkLButton, ax, ay);
@@ -128,7 +136,7 @@ public sealed class BackgroundInput(IBackgroundNative n)
         if (win is null) return why;
         int cx = (int)Math.Round(x), cy = (int)Math.Round(y);
         int sx = win.Client.X + cx, sy = win.Client.Y + cy;
-        return WithCursor(sx, sy, () =>
+        return WithFocus(w.Handle, sx, sy, () =>
         {
             n.PostMouse(w.Handle, WmMouseMove, 0, cx, cy);
             if (single) { n.PostWheel(w.Handle, Math.Clamp(notches, -250, 250) * 120, sx, sy); return; }
@@ -151,20 +159,28 @@ public sealed class BackgroundInput(IBackgroundNative n)
         return null;
     }
 
-    /// <summary>The cursor flick: remember the cursor, move it to the screen point, run the posted messages, put it back (always).</summary>
-    private string? WithCursor(int sx, int sy, Action send)
+    /// <summary>
+    /// The focus flick: remember the cursor and the window that has the focus, give the game the focus, move the cursor to the screen point, run the posted
+    /// messages, put the cursor back and the focus back (always). When the game does not get the focus nothing is sent (returns why).
+    /// </summary>
+    private string? WithFocus(IntPtr game, int sx, int sy, Action send)
     {
         var hadOld = n.GetCursor(out var ox, out var oy);
-        if (!n.SetCursor(sx, sy)) return BackgroundMode.FallbackSignal; // the cursor cannot be moved here (a session that is away): the normal way explains it
+        var previous = n.Foreground();
+        var had = previous == game;
         try
         {
-            n.Sleep(40);
+            if (!had && !n.TakeFocus(game)) return "The game window did not take the focus: no click sent.";
+            n.Sleep(60);
+            if (!n.SetCursor(sx, sy)) return BackgroundMode.FallbackSignal; // the cursor cannot be moved here (a session that is away): the normal way explains it
+            n.Sleep(30);
             send();
-            n.Sleep(40);
+            n.Sleep(80);
         }
         finally
         {
             if (hadOld) n.SetCursor(ox, oy);
+            if (!had && previous != IntPtr.Zero) n.GiveFocus(previous);
             _lastFlickEndTick = n.TickMs();
         }
         return null;
@@ -218,6 +234,19 @@ public sealed class Win32Background : IBackgroundNative
 
     public void ShowNoActivate(IntPtr hwnd) => ShowWindow(hwnd, 4 /* SW_SHOWNOACTIVATE */);
 
+    public IntPtr Foreground() => GetForegroundWindow();
+
+    public bool TakeFocus(IntPtr hwnd)
+    {
+        keybd_event(0x12, 0, 0, UIntPtr.Zero);       // Alt tap: lets SetForegroundWindow work for this process
+        keybd_event(0x12, 0, 2, UIntPtr.Zero);
+        SetForegroundWindow(hwnd);
+        for (var i = 0; i < 5 && GetForegroundWindow() != hwnd; i++) Thread.Sleep(30);
+        return GetForegroundWindow() == hwnd;
+    }
+
+    public void GiveFocus(IntPtr hwnd) => SetForegroundWindow(hwnd);
+
     [StructLayout(LayoutKind.Sequential)] private struct POINT { public int X, Y; }
     [StructLayout(LayoutKind.Sequential)] private struct LastInputInfo { public uint cbSize, dwTime; }
     [DllImport("user32.dll")] private static extern bool GetLastInputInfo(ref LastInputInfo info);
@@ -226,5 +255,8 @@ public sealed class Win32Background : IBackgroundNative
     [DllImport("user32.dll")] private static extern bool PostMessage(IntPtr hWnd, uint msg, UIntPtr wParam, IntPtr lParam);
     [DllImport("user32.dll")] private static extern uint MapVirtualKey(uint code, uint mapType);
     [DllImport("user32.dll")] private static extern bool ShowWindow(IntPtr hWnd, int cmd);
+    [DllImport("user32.dll")] private static extern IntPtr GetForegroundWindow();
+    [DllImport("user32.dll")] private static extern bool SetForegroundWindow(IntPtr hWnd);
+    [DllImport("user32.dll")] private static extern void keybd_event(byte vk, byte scan, uint flags, UIntPtr extra);
     [DllImport("user32.dll")] private static extern IntPtr SetThreadDpiAwarenessContext(IntPtr context);
 }

@@ -4,9 +4,10 @@ namespace RaidActions.App.Input;
 public enum Gesture { Click, Drag, Wheel, Escape }
 
 /// <summary>
-/// Background clicks (plan/background-play.md): the switch and the routing decision. OFF by default. On: clicks, drags, wheel turns and
-/// Esc go to the game window as posted messages (see <see cref="BackgroundInput"/>), the game is never brought to the front, and Auto Play
-/// does not yield to the person (only the short mouse-still wait before each flick of the cursor).
+/// "Use the PC" mode (plan/background-play.md; was "background clicks"): the switch and the routing decision. OFF (Normal) by default. On: clicks, drags
+/// and wheel turns are a focus flick of about 0.3 s sent when the person's keyboard and mouse have been idle for a second, Esc is a posted key
+/// (see <see cref="BackgroundInput"/>), the game is not kept in front, and Auto Play does not yield to the person. The switch is the CLI flag, the env
+/// var, or the setting <c>UseThePc</c> in settings.json (read live, see <see cref="Live"/>; the banner has the switch).
 /// </summary>
 public static class BackgroundMode
 {
@@ -22,7 +23,10 @@ public static class BackgroundMode
     /// <summary>Where messages about the mode go (the bot's log); null: nowhere.</summary>
     public static Action<string>? Log { get; set; }
 
-    public static bool Enabled => _forced ?? ParseEnabled(Environment.GetEnvironmentVariable(EnvOn));
+    /// <summary>The setting's value (settings.json UseThePc), refreshed every time the bot reads its settings: the mode follows the banner's switch without a restart.</summary>
+    public static volatile bool Live;
+
+    public static bool Enabled => (_forced ?? ParseEnabled(Environment.GetEnvironmentVariable(EnvOn))) || Live;
 
     /// <summary>Reads the CLI flag; when set it also sets the env var, so a relaunched bot (restart, account switch) keeps the mode.</summary>
     public static void Configure(IEnumerable<string> args)

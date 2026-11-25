@@ -744,3 +744,13 @@ Not written in a dry run or from a food step's partial list. App: page "Energy t
 
 Tests: `BotRound30Tests` (groups, planner order, reasons, builder, file, engine run: 11), raid-extractor `EnergyTodayTests` (page lines, headline, day check, the three banner fixes). Full suite on a scratch build: 932 of 944 pass; the 12 failures are the usual environmental ones (CLI, RealStep) and 3 BotRound3 timing flakes under load.
 Needs a live look: `energy-today.json` appearing in an account's autoplay folder with a quest row first and Iron Twins second; the page following a run; the next-day reset.
+
+## Bot round 31 (2026-11-26, branch bot31, with app31): "Use the PC" mode, banner tabs
+
+**1. Use the PC.** The 26 Nov probe (raid-extractor plan/background-play.md): the game ignores posted clicks unless its window has focus; a focus flick works (321 ms). `BackgroundInput` Click, Drag and Wheel are now that flick: wait for the person's idle input (about 1 s, own flicks discounted), Alt tap, SetForegroundWindow(game), cursor to the point, posted messages, cursor back, SetForegroundWindow(previous). The game not taking the focus sends nothing (a reason is returned). Escape is a posted key, no focus, no wait. New `IBackgroundNative` members: Foreground, TakeFocus, GiveFocus.
+Mode switch: `AutoplaySettings.UseThePc` (Core change, lock accepted), read live: `LiveAutoplayHost.LoadSettings` sets `BackgroundMode.Live` and, in this mode, YieldToPersonMinutes 0 (no yielding). Normal mode is unchanged (no flag, no setting: the old foreground input). The CLI flag and env var still force it on.
+Not verified live (no game contact this round): the flick in a full turn, SessionGuard and restarts in this mode, typing feel, Alt tap side effects in other applications.
+
+**2. Banner (app31).** Tabs Today / Energy / Quests / Chores replace the auto-paging; the tab and its page stay until changed (Prev / Next, wheel); the Energy tab shows round 30's order (page kept in the menu); mode button on the tab row writes every account's settings.json.
+
+Tests: `BackgroundInputTests` (focus flick order, focus returned, no flick when busy or when the focus is refused, drag and wheel one flick each, Esc without focus, live setting) and `UseThePcSettingTests` (host reads the setting, yield 0); raid-extractor `BannerTabsTests` (tabs, rows, manual paging, mode words, settings write) and `BannerTodayTests` (paging made manual).

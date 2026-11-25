@@ -124,6 +124,10 @@ public sealed class DoomTowerActivity(IDoomTowerGame game) : IActivity
     /// Gold keys at their cap with the Normal climb due: the tower goes first (2026-11-26 live, BlackLord65: 10/10 gold keys unused for days while the floor 60
     /// Scarab King, forecast 100%, waited behind other areas for two 90-minute turns; gold keys only open the floors above it).
     /// </summary>
+    /// <summary>The same climb ahead of the areas that are only full (2026-11-26 07:08 live: Energy at its cap took BlackLord65's turn with a surplus Campaign
+    /// farm while the climb waited; the owner asked for the climb).</summary>
+    public bool Urgent(PlayContext ctx) => Full(ctx);
+
     public bool Full(PlayContext ctx)
     {
         var gold = _mapFresh ? _map?.Gold : ctx.Resource(DoomTowerRules.Gold) ?? _map?.Gold;

@@ -122,8 +122,11 @@ public sealed class LiveAutoplayHost(string dir, Action<string> print, bool watc
         var ago = TimeSpan.FromMilliseconds(unchecked((uint)Environment.TickCount - info.dwTime));
         var at = DateTime.UtcNow - ago;
         // Input within 2 s of the bot's own is the bot's (a click, the keystroke that brings the game to the front).
-        return at > MouseInput.LastSentUtc + TimeSpan.FromSeconds(2) ? at : null;
+        return BotInputMark.IsBots(at, MouseInput.LastSentUtc, InheritedBotInput) ? null : at;
     }
+
+    /// <summary>When the switch-account command before this bot last sent input (Plarium Play's profile click): that input is the bot's too (BotInputMark).</summary>
+    public DateTime? InheritedBotInput { get; set; }
 
     /// <summary>
     /// Why no click can reach the game now: the session is disconnected or locked, or the game window does not fit the screen (the
@@ -256,7 +259,7 @@ public sealed class LiveAutoplayHost(string dir, Action<string> print, bool watc
         var exe = Environment.ProcessPath!;
         var log = Environment.GetEnvironmentVariable("AUTOPLAY_LOG") ?? Path.Combine(dir, AutoplaySettings.Folder, "bot.log");
         // Through "start", in its own process tree: a plain child died with this process (2026-11-02: the old bot left and no new one came).
-        System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("cmd.exe", $"/c start \"\" /b cmd /c \"ping -n 8 127.0.0.1 >nul & \"{exe}\" {args} >> \"{log}\" 2>&1\"")
+        System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("cmd.exe", $"/c start \"\" /b cmd /c \"ping -n 4 127.0.0.1 >nul & \"{exe}\" {args} >> \"{log}\" 2>&1\"")
             { UseShellExecute = true, WindowStyle = System.Diagnostics.ProcessWindowStyle.Hidden });
         Environment.Exit(0);
     }

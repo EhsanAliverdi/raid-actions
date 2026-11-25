@@ -158,6 +158,8 @@ public sealed class AutoplayEngine(IReadOnlyList<IActivity> activities, IPlayGam
         return null;
     }
 
+    private DateTime? _yieldSaidFor;
+
     public async Task<string> RunAsync(bool once, CancellationToken ct)
     {
         var settings = host.LoadSettings();
@@ -237,6 +239,12 @@ public sealed class AutoplayEngine(IReadOnlyList<IActivity> activities, IPlayGam
                         _noYieldUntil = now + ResumeNowGrace;
                         Remember(new AutoplayEvent(now, "engine", "resume", $"Resume now from the banner: the bot goes on though the PC is in use (for {ResumeNowGrace.TotalMinutes:0} min)"));
                         continue;
+                    }
+                    // Said once per input (round 16: the bot's first read waited 75 to 128 s after a switch and nothing in the logs said why).
+                    if (_yieldSaidFor != person)
+                    {
+                        _yieldSaidFor = person;
+                        Remember(new AutoplayEvent(now, "engine", "yield", $"hands off: the last input on the PC was {(now - person).TotalSeconds:0} s ago; waiting until {person.AddMinutes(p.YieldToPersonMinutes).ToLocalTime():HH:mm:ss}"));
                     }
                     await Idle("yielding", "you are using the PC: hands off", person.AddMinutes(p.YieldToPersonMinutes), ct);
                     continue;

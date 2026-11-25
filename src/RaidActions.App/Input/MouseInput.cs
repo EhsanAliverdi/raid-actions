@@ -118,6 +118,7 @@ public static class MouseInput
         mouse_event(0x0010 /* RIGHTUP */, 0, 0, 0, IntPtr.Zero);
         mouse_event(0x0040 /* MIDDLEUP */, 0, 0, 0, IntPtr.Zero);
         foreach (byte vk in new byte[] { 0x12, 0x11, 0x10, 0x5B, 0x5C, 0xA4, 0xA5, 0xA2, 0xA3, 0xA0, 0xA1 }) keybd_event(vk, 0, KeyUp, IntPtr.Zero);
+        LastSentUtc = DateTime.UtcNow;   // Windows counts these as input: the bot's own, not the person's
     }
 
     public static string? SendEscape(GameWindowInfo w)

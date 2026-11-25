@@ -1,3 +1,4 @@
+using RaidActions.App.Input;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
 using RaidActions.Game.Memory;
@@ -16,7 +17,37 @@ public static class SwitchAccountCommand
     // "Other Accounts" (the menu grows upwards from the bottom).
     private const int ProfileX = 95, ProfileFromBottom = 42, OtherX = 49, OtherFromBottom = 92;
 
+    /// <summary>When this process last sent input of its own (Plarium Play's profile click, Esc).</summary>
+    private static DateTime _ownInputUtc = DateTime.MinValue;
+
+    private static void KeyEsc()
+    {
+        keybd_event(0x1B, 0, 0, IntPtr.Zero);
+        keybd_event(0x1B, 0, 2, IntPtr.Zero);
+        _ownInputUtc = DateTime.UtcNow;
+    }
+
+    private static readonly List<string> _timing = [];
+
+    /// <summary>
+    /// The switch with its timing and its input noted for the bot that starts next (BotInputMark): without it that bot took Plarium Play's profile click for the
+    /// person and waited 2 minutes from it before its first read (time audit 2026-11-25, item 5).
+    /// </summary>
     public static async Task<int> RunAsync(string[] args, string outDir, TextWriter output)
+    {
+        var began = DateTime.UtcNow;
+        _timing.Clear();
+        try { return await RunCoreAsync(args, outDir, output); }
+        finally
+        {
+            var done = DateTime.UtcNow;
+            var timing = $"switch timing: {string.Join(", ", _timing)}, total {(done - began).TotalSeconds:0.0} s";
+            if (_timing.Count > 0) output.WriteLine(timing);
+            if (_ownInputUtc >= began) BotInputMark.Save(outDir, new BotInputMark.Mark(_ownInputUtc, done, timing));
+        }
+    }
+
+    private static async Task<int> RunCoreAsync(string[] args, string outDir, TextWriter output)
     {
         if (args.Length < 2 || !long.TryParse(args[1], out var want)) { output.WriteLine("Usage: switch-account <player id>"); return Cli.Usage; }
         var first = InGame(outDir);
@@ -32,10 +63,18 @@ public static class SwitchAccountCommand
         // Three tries: with three accounts a profile not known yet may be the wrong one (it is learnt, and the next try knows it).
         for (var attempt = 1; attempt <= 3; attempt++)
         {
+            var lap = Stopwatch.StartNew();
             CloseRaid(output);
+            _timing.Add($"try {attempt}: Raid closed {lap.Elapsed.TotalSeconds:0.0} s");
+            lap.Restart();
             if (SwitchInPlariumPlay(output, want, profiles, attempt, from, places, out var picked, out var place) is { } problem) { output.WriteLine(problem); return Cli.Failed; }
+            _timing.Add($"Plarium Play {lap.Elapsed.TotalSeconds:0.0} s");
+            lap.Restart();
             if (!await RestartGameCommand.StartAndWaitAsync(outDir, output, TimeSpan.FromMinutes(5))) return Cli.Failed;
+            _timing.Add($"game to the village {lap.Elapsed.TotalSeconds:0.0} s");
+            lap.Restart();
             var now = InGame(outDir);
+            _timing.Add($"account read {lap.Elapsed.TotalSeconds:0.0} s");
             output.WriteLine($"The game is on account {now?.ToString() ?? "(not read)"}.");
             // The name on the profile button now, not the text read when the avatar was hovered (2026-11-10 11:36: a banner's "EVENT" appeared on the hover
             // and was learnt as KaelStormVex's profile, its real name dropped).
@@ -198,8 +237,7 @@ public static class SwitchAccountCommand
                 for (var esc = 0; esc < 3 && Dimmed(r, scale); esc++)
                 {
                     output.WriteLine("Plarium Play has a dialog open: Esc.");
-                    keybd_event(0x1B, 0, 0, IntPtr.Zero);
-                    keybd_event(0x1B, 0, 2, IntPtr.Zero);
+                    KeyEsc();
                     Thread.Sleep(1200);
                 }
                 // A popup Esc does not close (2026-11-05: Plarium Play's marketing box): its close button, found by name and pressed (PlariumPopup).
@@ -266,16 +304,14 @@ public static class SwitchAccountCommand
                     // Seen several times (2026-11-10 10:37, 14:08, 14:42) with a retry 5 minutes later working: the menu closed and opened again first.
                     if (++empty >= 3) return "Plarium Play's menu is open, but no other account's avatar was found in it (three looks): the account was not switched.";
                     output.WriteLine("Plarium Play's menu shows no other account's avatar: closed and opened again...");
-                    keybd_event(0x1B, 0, 0, IntPtr.Zero);
-                    keybd_event(0x1B, 0, 2, IntPtr.Zero);
+                    KeyEsc();
                     Thread.Sleep(3000);
                     SetForegroundWindow(h);
                     Thread.Sleep(800);
                     continue;
                 }
                 output.WriteLine("Plarium Play still counts the game as running; trying again in 10 s...");
-                keybd_event(0x1B, 0, 0, IntPtr.Zero); // Esc closes the menu
-                keybd_event(0x1B, 0, 2, IntPtr.Zero);
+                KeyEsc(); // Esc closes the menu
                 Thread.Sleep(10_000);
                 SetForegroundWindow(h);
                 Thread.Sleep(800);
@@ -378,6 +414,7 @@ public static class SwitchAccountCommand
         mouse_event(2, 0, 0, 0, IntPtr.Zero);
         Thread.Sleep(80);
         mouse_event(4, 0, 0, 0, IntPtr.Zero);
+        _ownInputUtc = DateTime.UtcNow;
     }
 
     /// <summary>

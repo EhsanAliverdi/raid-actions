@@ -84,6 +84,14 @@ public static class AutoplayCommand
         abortHook?.Invoke(() => { try { abort.Cancel(); } catch (ObjectDisposedException) { } });
         var host = new LiveAutoplayHost(dir, Print, watchPerson: !fake, force, outDir);
         if (!fake) host.GuardSession();
+        // The switch before this bot (bot round 16): its input to Plarium Play is the bot's, and what it cost is written down for the next audit.
+        if (!fake && BotInputMark.Load(outDir) is { } switchMark)
+        {
+            host.InheritedBotInput = switchMark.InputUtc;
+            var ended = DateTime.UtcNow - switchMark.DoneUtc;
+            if (ended < TimeSpan.FromMinutes(10))
+                Print($"start-up: the switch ended {ended.TotalSeconds:0} s ago; its last input, {(DateTime.UtcNow - switchMark.InputUtc).TotalSeconds:0} s ago, is the bot's own, not the person's ({switchMark.Timing})");
+        }
         var arena = new ClassicArenaActivity();
         arena.Restore(LiveAutoplayHost.Recent(dir), DateOnly.FromDateTime(DateTime.UtcNow));
 
@@ -207,6 +215,8 @@ public static class AutoplayCommand
             host.GameBlocked = game.SessionTaken;
             host.RetryGame = game.RetryConnection;
             host.GameReadable = game.UiReadable;
+            try { Print($"start-up: {(DateTime.Now - System.Diagnostics.Process.GetCurrentProcess().StartTime).TotalSeconds:0.0} s from the bot's launch to the game read and the areas ready"); }
+            catch (Exception e) when (e is InvalidOperationException or System.ComponentModel.Win32Exception) { }
             Print($"Auto Play{(dry ? " (DRY RUN: nothing that spends is pressed)" : "")}. Settings and status: {dir}\\autoplay. Overlays: {folder}. Stop: the app, or Ctrl+Alt+Esc.");
             // autoplay --test-quest ArenaAffinities:1 --test-quest CursedCity:2: quests as if read, to try an area's quest when none is open.
             var testNeeds = args.Select((a, i) => (a, i)).Where(x => x.a == "--test-quest" && x.i + 1 < args.Length).Select(x => args[x.i + 1].Split(':'))

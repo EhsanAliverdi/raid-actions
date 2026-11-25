@@ -41,6 +41,8 @@ public static class RestartGameCommand
     /// Starts Raid through Plarium Play (as its desktop shortcut does) and waits until memory shows the village or an offer over it.
     /// No click in the game. False when Plarium Play is missing or the wait runs out.
     /// </summary>
+    public static readonly TimeSpan PollFirst = TimeSpan.FromSeconds(15), PollEvery = TimeSpan.FromSeconds(3);
+
     public static async Task<bool> StartAndWaitAsync(string outDir, TextWriter output, TimeSpan wait)
     {
         var plarium = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "PlariumPlay", "PlariumPlay.exe");
@@ -50,9 +52,13 @@ public static class RestartGameCommand
 
         var until = DateTime.Now + wait;
         string last = "Raid not running yet";
+        var watch = Stopwatch.StartNew();
+        var first = true;
         while (DateTime.Now < until)
         {
-            await Task.Delay(10_000);
+            // The game never loads in under 15 s; then a look every 3 s (it was every 10 s: on average 5 s of the switch went on the wait after the village showed).
+            await Task.Delay(first ? PollFirst : PollEvery);
+            first = false;
             var (g, problem) = LiveGame.Open(GameCommands.LivePaths(outDir));
             if (g is null) { last = problem ?? last; continue; }
             using (g)
@@ -65,7 +71,7 @@ public static class RestartGameCommand
                     if (state is not null && (Input.NavigatingDriver.AtVillage(state) || state.Active.Any(v => v.Name is "Village" or "VillageHUD")
                         || state.Top?.Name is { } top && (top.Contains("Offer", StringComparison.Ordinal) || top.StartsWith("News", StringComparison.Ordinal))))
                     {
-                        output.WriteLine($"Raid is up ({last}).");
+                        output.WriteLine($"Raid is up ({last}) {watch.Elapsed.TotalSeconds:0} s after its start.");
                         return true;
                     }
                 }

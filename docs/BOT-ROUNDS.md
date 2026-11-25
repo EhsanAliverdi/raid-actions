@@ -437,3 +437,22 @@ Full audit and ranked wastes: [time-audit-2026-11-25.md](time-audit-2026-11-25.m
 - A red dot that stays lit with nothing to claim is left 4 h, then 8 h, then 12 h (`ChoresActivity.NotClaimableAfter`; a claim or the dot going out restarts at 4 h; saved with the chores state).
 - The account read is reused for 8 s (was 3 s) while no input was sent (`AccountReadReuse`).
 Tests: `BotRound15Tests`.
+
+## Bot round 16 (2026-11-25): the wait before the first read after a switch
+
+Time audit item 5/6. Measured from `bot.log` and `events-*.jsonl` of 24-25 Nov (40 session starts): the switch itself (Raid closed to "Auto Play started") takes 77 to 95 s; then the new bot's first account read came 3 to 5 s after its start in
+the sessions started with `--no-yield` (20:23 on 24 Nov to 08:12 on 25 Nov), and **75 to 128 s after it in every session without it** (12 switches on 24 Nov, 11:34, 15:32 and 16:20 on 25 Nov: 84 to 86 s).
+Cause: "yield to the person" (`YieldToPersonMinutes` = 2). `switch-account` sends real input to Plarium Play (the profile click with `mouse_event`, Esc), Windows counts it as the last input of the PC, and the new bot is a new process:
+`MouseInput.LastSentUtc` is empty, so `PersonLastInputUtc` took that click for the person and the bot sat in "yielding" until two minutes after it. Nothing logged it (the status is not kept).
+Also `MouseInput.ReleaseStuck` (key-ups at a pause) was not counted as the bot's own.
+
+Changes:
+1. `BotInputMark` (`output\last-bot-input.json`): `switch-account` writes the time of its last own input, when it ended and its phase timing; the bot reads it at start (`LiveAutoplayHost.InheritedBotInput`) and an input up to that time (+2 s) is the bot's,
+   not the person's (`BotInputMark.IsBots`). A person's input after it still makes the bot yield. Saved about 75 to 128 s per switch in a bot without `--no-yield` (about 80 s x 15 a day = 1,200 s).
+2. `ReleaseStuck` sets `LastSentUtc`.
+3. Game start wait (`RestartGameCommand.StartAndWaitAsync`): first look after 15 s, then every 3 s (was every 10 s: about 5 s on average after the village showed). Relaunch of the bot waits 3 s (`ping -n 4`, was 7 s). About 8 s per switch.
+4. Timing lines for the next audit: `switch timing: try 1: Raid closed .. s, Plarium Play .. s, game to the village .. s, account read .. s, total .. s`; `Raid is up (...) N s after its start`; `start-up: the switch ended N s ago; its last input, N s ago, is the bot's own ... (<switch timing>)`;
+   `start-up: N s from the bot's launch to the game read and the areas ready`; engine event `yield` (once per input): "hands off: the last input on the PC was N s ago; waiting until HH:mm:ss".
+Not changed: Raid close wait (8 s fixed sleep for Plarium Play to notice), the 5 s sleep after the avatar press, the 77 s of the switch itself (mostly the game's load); owner's rules kept (the switch goes to another id, start-up popups, no pause on stuck).
+Tests: `BotRound16Tests` (mark rules, own clicks, file round trip and broken file, poll times, the engine's single yield line).
+Needs a live look: the first `start-up:` line after a rotation and that "Auto Play started" to the first read is 3 to 5 s in a bot started without `--no-yield`; the 09:44 manual start (300 s) is not explained by this and may be the person.

@@ -154,7 +154,9 @@ public sealed class UiStateReader(IGameObjects g)
     private static T? Optional<T>(Func<T?> read) where T : class
     {
         try { return read(); }
-        catch (Exception e) when (e is KeyNotFoundException or UiReadException or RaidExtractor.ReadCheckException) { return null; }
+        // 2026-11-25 live: the champion screen's new slot read (bot round 10) threw outside these types and the whole UI state was lost ("The UI state could not
+        // be read"): any failure of an optional read is a missing optional part, never the screen's.
+        catch (Exception e) when (e is not OperationCanceledException and not OutOfMemoryException) { return null; }
     }
 
     private SwapDialogState ReadSwap(ulong ctx) => new(

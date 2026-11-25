@@ -423,7 +423,9 @@ public sealed class EnergyActivity(IEnergyGame game) : IActivity
         if (!campaignWinsAsked && energy < cap) return null;
         var story = targets.Where(t => t.Enabled && t.Area == "Story" && t.Region.StartsWith("Region", StringComparison.Ordinal) && t.Stage is not null).ToList();
         if (story.Count == 0 || story.Any(t => !t.Progress && t.RunsPerDay is null && !t.ThreeStars)) return null;
-        var basis = story.FirstOrDefault(t => t.Progress) ?? story[0];
+        // Never a 3-star sweep as the basis (its stop on a defeat must hold: CampaignActivityTests caught the surplus farm replaying a stopped Hard sweep).
+        var basis = story.FirstOrDefault(t => t.Progress && !t.ThreeStars) ?? story.FirstOrDefault(t => !t.ThreeStars);
+        if (basis is null) return null;
         return basis with
         {
             Id = basis.Id + "-surplus", Progress = false, RunsPerDay = null, ThreeStars = false, ThreeStarsSince = null, StopAfterMisses = 0, StopOnDefeat = false,

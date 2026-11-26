@@ -65,7 +65,7 @@ public sealed class UiStateReader(IGameObjects g)
             }
             if (name == UiState.SwapView && view.IsActive && g.Ref(meta, ViewMeta, "View") is var sv and not 0 && g.Ref(sv, BaseView, "Context") is var sc and not 0)
                 swap = ReadSwap(Expect(sc, SwapContext, "SwapArtifactsOverlay view's Context"));
-            if (name == UiState.MessageBoxView && view.IsActive && g.Ref(meta, ViewMeta, "View") is var mv and not 0 && g.Ref(mv, BaseView, "Context") is var mc and not 0)
+            if (name is UiState.MessageBoxView or "AlwaysVisibleMessageBox" && view.IsActive && g.Ref(meta, ViewMeta, "View") is var mv and not 0 && g.Ref(mv, BaseView, "Context") is var mc and not 0)
                 box = Optional(() => g.ClassName(mc) == MessageBoxContext
                     ? new MessageBoxInfo(StringValue(g.Ref(mc, MessageBoxContext, "_titleText")), StringValue(g.Ref(mc, MessageBoxContext, "_mainMessage")))
                     : null);

@@ -25,7 +25,9 @@ public sealed partial class LivePlayGame : IFactionWarsGame
     public string? SessionTaken()
     {
         var (s, _) = game.ReadUi();
-        if (s?.Top?.Name != UiState.MessageBoxView) return null;
+        // The connection error over a battle comes in the game's AlwaysVisibleMessageBox (2026-11-27 09:59, 165181897: "Retry to resend Battle results"), not the plain
+        // message box: both are read, so the host presses its Retry (never Re-log in) instead of waiting 30 minutes on a "battle that stays open".
+        if (s?.Top?.Name is not (UiState.MessageBoxView or "AlwaysVisibleMessageBox")) return null;
         var text = $"{s.MessageBox?.Title} {s.MessageBox?.Message}";
         if (ConnectionLost(text)) return ConnectionLostText;
         return text.Contains("another device", StringComparison.OrdinalIgnoreCase) || text.Contains("AnotherUserSession", StringComparison.OrdinalIgnoreCase)

@@ -234,12 +234,13 @@ public sealed partial class NavigatingDriver
     public async Task<string?> RetryConnection(UiAction a, CancellationToken ct)
     {
         var (s, t) = await Read(ct);
-        if (s.Top?.Name != UiState.MessageBoxView) return "no message box is open";
-        var retry = t.Where(x => x.View == UiState.MessageBoxView && x.Kind == "message-button" && x.NotClickable is null
+        var boxView = s.Top?.Name;   // the plain message box, or AlwaysVisibleMessageBox over a battle (2026-11-27)
+        if (boxView is not (UiState.MessageBoxView or "AlwaysVisibleMessageBox")) return "no message box is open";
+        var retry = t.Where(x => x.View == boxView && x.Kind == "message-button" && x.NotClickable is null
             && string.Equals(x.Note?.Trim(), "Retry", StringComparison.OrdinalIgnoreCase)).ToList();
         if (retry.Count != 1) return $"the box has {retry.Count} Retry buttons";
         _once = "message-button";
-        await Click(a, "message-button", retry[0].Id, null, (_, _) => true, "Retry is pressed", ct, view: UiState.MessageBoxView, read: (s, t));
+        await Click(a, "message-button", retry[0].Id, null, (_, _) => true, "Retry is pressed", ct, view: boxView, read: (s, t));
         return null;
     }
 

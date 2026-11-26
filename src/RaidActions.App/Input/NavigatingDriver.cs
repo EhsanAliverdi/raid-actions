@@ -670,7 +670,7 @@ public sealed partial class NavigatingDriver(LiveGame game, UnityUi ui, Plan? pl
         if (t.Forbidden || !(IsAllowed(t.Kind) || once && t.Kind == kind)) throw new StopException($"Refused: {t.Name} may not be clicked.");
         if (kind is "swap-cancel" or "swap-continue" && t.View != UiState.SwapView) throw new StopException($"Refused: {t.Path} is not on the swap confirmation.");
         if (kind == "equip-warning-close" && (t.View != UiState.EquipWarningView || s.Top?.Name != UiState.EquipWarningView)) throw new StopException($"Refused: {t.Path} is not on the equip warning on top.");
-        if (kind == "message-button" && (t.View != UiState.MessageBoxView || s.Top?.Name != UiState.MessageBoxView)) throw new StopException($"Refused: {t.Path} is not on the message box on top.");
+        if (kind == "message-button" && (t.View is not (UiState.MessageBoxView or "AlwaysVisibleMessageBox") || s.Top?.Name != t.View)) throw new StopException($"Refused: {t.Path} is not on the message box on top.");
         // An offer's close: only its own close element (BTN_Close1), on the popup that is on top; nothing else on an offer.
         if (kind == "dialog-close" && (t.View != s.Top?.Name || !t.Path.EndsWith("/BTN_Close1", StringComparison.Ordinal)))
             throw new StopException($"Refused: the close found ({t.Path} in {t.View}) is not the close of the popup on top ({s.Top?.Name}).");

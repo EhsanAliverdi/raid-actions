@@ -40,8 +40,8 @@ public static class MessageBoxTable
         // Seen live (bot logs 2026-10-29 .. 2026-11-25).
         new(HydraNotStartedKey, @"Hydra Clash has not started", BoxClass.Decline, "Hydra before the clan's Clash: damage earns no Clash Points. No; keys kept; Hydra waits for the next reset (seen 25 Nov)."),
         new(MaxScrollsKey, @"maximum number of Scrolls", BoxClass.Decline, "Minotaur: every champion has today's scroll cap. No; the labyrinth rests for today (seen 97 times, Nov 15-25)."),
+        new("finish-battle/error-manager/connect-error", @"connection error|server connection failed|connection (was |has been )?lost|check your internet|retry to resend", BoxClass.LeaveAlone, "Connection lost. The host presses Retry every 2 minutes; nothing else."),
         new("common/relogin", @"another device|AnotherUserSession|re-?log ?in|log ?in again", BoxClass.LeaveAlone, "The account is open elsewhere, or the game asks to log in again. Re-log in is never pressed (it logs the owner out)."),
-        new("finish-battle/error-manager/connect-error", @"connection error|server connection failed|connection (was |has been )?lost|check your internet", BoxClass.LeaveAlone, "Connection lost. The host presses Retry every 2 minutes; nothing else."),
         new("loading/bundles-warning", @"data download is required", BoxClass.LeaveAlone, "A data download before playing; left to the owner."),
         new("light-update/new-version", @"new version|update (is )?required|maintenance", BoxClass.LeaveAlone, "Game update or maintenance; nothing to press."),
 

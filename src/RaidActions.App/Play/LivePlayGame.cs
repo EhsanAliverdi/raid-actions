@@ -1196,7 +1196,7 @@ public sealed partial class LivePlayGame(LiveGame game, UnityUi ui, string folde
     /// <summary>A screen's back or close element (its own; an overlay's BTN_Close1).</summary>
     private async Task Back(string view, CancellationToken ct)
     {
-        // The gem bank (BankOverlay) is too big to read and ignores a posted Esc (2026-11-26 18:06): a real Esc, nothing on it pressed.
+        // The Shop (its view is BankOverlay) can be too big to read and ignores a posted Esc in Use the PC mode (2026-11-26 18:06): a real Esc, nothing on it pressed.
         if (view == "BankOverlay")
         {
             if (Game.Window.GameWindow.Find().Window is { } bw) Input.MouseInput.SendRealEscape(bw);

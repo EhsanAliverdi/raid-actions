@@ -1194,6 +1194,15 @@ public sealed partial class LivePlayGame : IChoresGame
         // Every section and each section's tabs (Ehsan 2026-11-16: the daily free gift is in a section the Shop does not open on).
         foreach (var section in (await Read(ct)).Targets.Where(t => t.Kind == "shop-section").Select(t => t.Note).ToList())
         {
+            // An offer that pops up over the Shop (2026-11-26: RetentionGiveOfferOverlay 19:24, AggressiveOfferOverlay 21:16: "shop-section: not on screen") is
+            // closed first; a Shop that is gone (the offer closed it) ends the walk.
+            for (var i = 0; i < 3 && Top(await ReadState(ct)) is { } over && over != PlayTargets.ShopView && over.EndsWith("Overlay", StringComparison.Ordinal); i++)
+            {
+                log($"autoplay: an offer ({over}) over the Shop: closed");
+                await Back(over, ct);
+                await Pause(800, ct);
+            }
+            if (Top(await ReadState(ct)) != PlayTargets.ShopView) { log("autoplay: the Shop closed under an offer: its walk ends here"); break; }
             await Click("shop-section", t => t.Note == section, (_, _) => true, $"the Shop's {section}", ct);
             await Pause(1500, ct);
             claimed += await ClaimShopFree(dryRun, ct);
@@ -1206,15 +1215,6 @@ public sealed partial class LivePlayGame : IChoresGame
                 try { await Click("shop-subtab", t => t.Id == tab, (_, _) => true, $"{section} tab {tab}", ct); }
                 catch (PlayStopException e) when (e.Message.Contains("not on screen", StringComparison.Ordinal)) { log($"autoplay: the Shop's {section} tab {tab}: {e.Message}"); continue; }
                 await Pause(1200, ct);
-                // A tab that opens the gem bank (2026-11-26 18:06, 165001576: tab 7 opened BankOverlay, too big to read, its close not found, a posted Esc
-                // ignored; every area then stopped on it): a real Esc, the walk ends here, nothing on the bank is ever pressed.
-                if (Top(await ReadState(ct)) == "BankOverlay")
-                {
-                    if (Game.Window.GameWindow.Find().Window is { } bw) Input.MouseInput.SendRealEscape(bw);
-                    await Pause(1200, ct);
-                    log($"autoplay: the Shop's {section} tab {tab} opened the gem bank: closed with Esc, the tab walk ends");
-                    break;
-                }
                 claimed += await ClaimShopFree(dryRun, ct);
             }
         }

@@ -17,6 +17,15 @@ public interface IFactionWarsGame : IGearDropGame
     /// <summary>One battle of <paramref name="stage"/> in the crypt with the crypt's team (checked on the team screen); a dry run shows Start.</summary>
     Task<BattleOutcome> FightCryptAsync(CryptPlan crypt, int stage, bool dryRun, CancellationToken ct, bool superRaid = false);
 
+    /// <summary>
+    /// Bot round 33: Replay from the crypt's result screen, which the last won battle left open: the same stage, team and Super Raid, no trip home. Null (the result left, the
+    /// long way taken) when the screen is gone, Replay is missing, or the stage or Super Raid would change.
+    /// </summary>
+    Task<BattleOutcome?> ReplayCryptAsync(CryptPlan crypt, int stage, bool superRaid, CancellationToken ct) => Task.FromResult<BattleOutcome?>(null);
+
+    /// <summary>The result screen a battle left open for Replay closed (before anything else is done in the game); nothing when none is open.</summary>
+    Task LeaveCryptResultAsync(CancellationToken ct) => Task.CompletedTask;
+
     /// <summary>The simulated win rate of the crypt's team (as geared by the bot) on this stage; null: no forecast (the stage is not in the static data).</summary>
     Task<StageForecast?> ForecastStageAsync(CryptPlan crypt, int stage, CancellationToken ct) => Task.FromResult<StageForecast?>(null);
 
@@ -138,6 +147,8 @@ public sealed class FactionWarsActivity(IFactionWarsGame game) : IActivity
         // The gear once, then every battle of the crypt in a row while its keys last (Ehsan 2026-11-20), back to base only when something more critical is due.
         if (ctx.DryRun || step.Crypt is not { } crypt || !(step.Kind == "gear" || step.Kind == "fight" && IsBattle(text))) return text;
         var runs = step.Kind == "fight" ? 1 : 0;
+        try
+        {
         while (runs < MaxChain && (runs == 0 || IsBattle(text)) && DateOnly.FromDateTime(ctx.Utc) == _date) // a new UTC day plans again
         {
             if (ctx.ChainBreak?.Invoke(Id) is { } why)
@@ -151,11 +162,31 @@ public sealed class FactionWarsActivity(IFactionWarsGame game) : IActivity
             text = again;
             runs++;
         }
+        }
+        finally { await CloseResultAsync(ctx, CancellationToken.None); }
         return runs > 1 ? $"{text} ({runs} battles in a row)" : text;
+    }
+
+    /// <summary>The crypt run whose result screen is open for Replay (bot round 33): crypt, stage, Super Raid.</summary>
+    private (string Crypt, int Stage, bool Super)? _parked;
+    /// <summary>A won battle's gear check waits for the chain's end (it would leave the result screen).</summary>
+    private bool _gearOwed;
+    /// <summary>Replays done today (a number for the log and the tests).</summary>
+    public int Replays { get; private set; }
+
+    /// <summary>Closes the result screen left open and does the gear check that waited.</summary>
+    private async Task CloseResultAsync(PlayContext ctx, CancellationToken ct)
+    {
+        if (_parked is not null) { _parked = null; await game.LeaveCryptResultAsync(ct); }
+        if (_gearOwed && !ctx.DryRun) { _gearOwed = false; await game.GearAfterAsync(ctx, AreaId, AreaId, ct); }
+        _gearOwed = false;
     }
 
     /// <summary>Battles in one turn, as a safety.</summary>
     public const int MaxChain = 30;
+
+    /// <summary>In a crypt battle's text when its result screen was left open for Replay.</summary>
+    public const string ResultOpenMark = ", result open";
 
     private static bool IsBattle(string text) => text.StartsWith("Victory", StringComparison.Ordinal) || text.StartsWith("Defeat", StringComparison.Ordinal);
 
@@ -246,7 +277,18 @@ public sealed class FactionWarsActivity(IFactionWarsGame game) : IActivity
                         return "";
                     }
                 }
-                var outcome = await game.FightCryptAsync(c, stage, ctx.DryRun, ct, super);
+                BattleOutcome? outcome = null;
+                if (_parked is { } pk && !ctx.DryRun)
+                {
+                    _parked = null;
+                    if (pk.Crypt == c.Name && pk.Stage == stage && pk.Super == super && !_noSuper.Contains(c.Name))
+                    {
+                        outcome = await game.ReplayCryptAsync(c, stage, super, ct);
+                        if (outcome is not null) Replays++;
+                    }
+                    else await game.LeaveCryptResultAsync(ct);
+                }
+                outcome ??= await game.FightCryptAsync(c, stage, ctx.DryRun, ct, super);
                 if (outcome.Result == BattleResult.NotStarted && super && !ctx.DryRun)
                 {
                     // The keys did not pay for a Super Raid (a cost not read right): normal runs for this crypt today.
@@ -290,7 +332,13 @@ public sealed class FactionWarsActivity(IFactionWarsGame game) : IActivity
                 var asSuper = super && !outcome.Text.Contains(", normal run", StringComparison.Ordinal);
                 var keysAfter = Math.Max(0, keysBefore - spent);
                 ctx.Event(AreaId, "battle", $"{outcome.Result} vs {c.Name} stage {stage}{(asSuper ? $" (Super Raid x{SuperRaidMultiplier})" : " (x1)")}, keys {keysBefore} -> {keysAfter}. {outcome.Text}{outcome.TeamTag}");
-                if (outcome.Result == BattleResult.Victory) await game.GearAfterAsync(ctx, AreaId, AreaId, ct);
+                // The result screen stays open for a Replay of the same run; the gear check waits for the chain's end (RunTurnAsync closes it).
+                if (outcome.Result == BattleResult.Victory && !ctx.DryRun && outcome.Text.Contains(ResultOpenMark, StringComparison.Ordinal))
+                {
+                    _parked = (c.Name, stage, super && !outcome.Text.Contains(", normal run", StringComparison.Ordinal));
+                    _gearOwed = true;
+                }
+                else if (outcome.Result == BattleResult.Victory) await game.GearAfterAsync(ctx, AreaId, AreaId, ct);
                 return $"{outcome.Result}: {c.Name} stage {stage}";
             }
         }

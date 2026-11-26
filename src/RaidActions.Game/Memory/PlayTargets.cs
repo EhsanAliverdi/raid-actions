@@ -1443,7 +1443,7 @@ public static partial class PlayTargets
 
         // A campaign or dungeon result's ways on (Ehsan 2026-11-05: "don't go back to base after each play"): Replay, Next and its team button, by name;
         // each only when exactly one element says so (the names are checked live: the bot dumps the screen when one is missing).
-        if (t.View is DungeonResultView or StoryResultView or TwinsResultView or DtResultView)
+        if (t.View is DungeonResultView or StoryResultView or TwinsResultView or DtResultView or FwResultView)   // round 33: the crypt result too (Replay; a missing one is dumped)
             foreach (var (kind, want, label) in new[] { ("result-replay", ResultReplayName(), "Replay"), ("result-next", ResultNextName(), "Next"), ("result-team", ResultTeamName(), "team") })
             {
                 var hits = nodes.Where(x => x.Interactable is not null && x.ActiveInHierarchy && x.Screen is not null

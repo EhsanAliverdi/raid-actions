@@ -27,8 +27,10 @@ public class BackgroundInputTests
         public void PostKey(IntPtr h, int vk, bool up) => Log.Add($"key {vk} {(up ? "up" : "down")}");
         public IntPtr Fore = new(99);
         public bool FocusWorks = true;
+        public int FocusAfterCalls;   // the focus is taken on this call (when > 0)
+        private int _takes;
         public IntPtr Foreground() => Fore;
-        public bool TakeFocus(IntPtr h) { Log.Add($"take {h}"); if (FocusWorks) Fore = h; return FocusWorks; }
+        public bool TakeFocus(IntPtr h) { Log.Add($"take {h}"); _takes++; var ok = FocusWorks || (FocusAfterCalls > 0 && _takes >= FocusAfterCalls); if (ok) Fore = h; return ok; }
         public void GiveFocus(IntPtr h) { Log.Add($"give {h}"); Fore = h; }
         public void ShowNoActivate(IntPtr h)
         {
@@ -104,9 +106,34 @@ public class BackgroundInputTests
     {
         var n = new FakeNative { Window = Win(), FocusWorks = false };
         var why = new BackgroundInput(n).Click(Win(), 10, 20, new Random(1));
-        Assert.Contains("focus", why);
+        // Round 33: never an error that stops the turn: after the wait the normal way takes over.
+        Assert.Equal(BackgroundMode.FallbackSignal, why);
+        Assert.True(n.Tick - 100_000 >= BackgroundInput.FocusWaitMs);
         Assert.DoesNotContain(n.Log, l => l.StartsWith("mouse"));
         Assert.Equal((5, 6), n.Cursor);
+    }
+
+    [Fact]
+    public void A_refused_focus_is_retried_after_the_persons_idle_wait_and_the_click_then_goes_out()
+    {
+        var n = new FakeNative { Window = Win(), FocusWorks = false, FocusAfterCalls = 3 };
+        Assert.Null(new BackgroundInput(n).Click(Win(), 10, 20, new Random(1)));
+        Assert.Equal(3, n.Log.Count(l => l.StartsWith("take")));
+        Assert.Equal(3, n.Log.Count(l => l.StartsWith("mouse")));
+        Assert.Equal("give 99", n.Log.Last(l => !l.StartsWith("sleep")));
+        Assert.True(n.Tick - 100_000 < BackgroundInput.FocusWaitMs);
+    }
+
+    [Fact]
+    public void The_focus_stays_until_the_game_has_had_time_to_read_the_release()
+    {
+        var n = new FakeNative { Window = Win() };
+        Assert.Null(new BackgroundInput(n).Click(Win(), 10, 20, new Random(1)));
+        var up = n.Log.FindIndex(l => l.StartsWith("mouse 202"));
+        var give = n.Log.FindIndex(l => l.StartsWith("give"));
+        var slept = n.Log.Skip(up).Take(give - up).Count(l => l == "sleep");
+        Assert.True(slept >= 1);
+        Assert.True(BackgroundInput.ReleaseSettleMs >= 150 && BackgroundInput.FocusSettleMs >= 60);
     }
 
     [Fact]

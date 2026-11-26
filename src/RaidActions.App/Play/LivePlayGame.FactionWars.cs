@@ -460,13 +460,72 @@ public sealed partial class LivePlayGame : IFactionWarsGame
         if (!inBattle.Active.Any(v => BattleViews.Contains(v.Name))) await Refuse(inBattle, $"Start {crypt.Name} stage {stage}", ct);
         log($"autoplay: {crypt.Name} stage {stage} started");
 
+        return await FinishCryptBattle(started, superRaid, ct);
+    }
+
+    /// <summary>A started crypt battle to its end. After a win the result screen is left open for Replay (the activity closes it at the chain's end), anything else leaves it.</summary>
+    private async Task<BattleOutcome> FinishCryptBattle(DateTime started, bool superRaid, CancellationToken ct)
+    {
         var result = await WaitBattle(ct, PlayTargets.FwResultView);
-        await LeaveResult(ct, PlayTargets.FwResultView);
-        var took = DateTime.UtcNow - started;
         var pve = result?.Pve;
         var outcome = pve?.ResultType switch { 1 => BattleResult.Victory, 2 => BattleResult.Defeat, 3 => BattleResult.Draw, _ => BattleResult.Unknown };
+        var open = false;
+        if (outcome == BattleResult.Victory)
+        {
+            await ClearOverResult(ct, PlayTargets.FwResultView);
+            open = Top(await ReadState(ct)) == PlayTargets.FwResultView;
+        }
+        _fwResultOpen = open;
+        if (!open) await LeaveResult(ct, PlayTargets.FwResultView);
+        var took = DateTime.UtcNow - started;
         RecordTry(outcome);
-        return new BattleOutcome(outcome, $"{took.TotalSeconds:0} s" + (superRaid ? "" : NormalRunMark) + (pve?.Stars is { } st && outcome == BattleResult.Victory ? $", {st} star{(st == 1 ? "" : "s")}" : ""), _fielded);
+        return new BattleOutcome(outcome, $"{took.TotalSeconds:0} s" + (superRaid ? "" : NormalRunMark) + (open ? FactionWarsActivity.ResultOpenMark : "")
+            + (pve?.Stars is { } st && outcome == BattleResult.Victory ? $", {st} star{(st == 1 ? "" : "s")}" : ""), _fielded);
+    }
+
+    private bool _fwResultOpen;
+
+    public async Task LeaveCryptResultAsync(CancellationToken ct)
+    {
+        if (!_fwResultOpen) return;
+        _fwResultOpen = false;
+        if (Top(await ReadState(ct)) == PlayTargets.FwResultView) await LeaveResult(ct, PlayTargets.FwResultView);
+    }
+
+    /// <summary>Replay from the crypt's result screen (bot round 33); null (the screen closed, the long way) when it is gone, Replay is missing or does not lead on.</summary>
+    public async Task<BattleOutcome?> ReplayCryptAsync(CryptPlan crypt, int stage, bool superRaid, CancellationToken ct)
+    {
+        if (!_fwResultOpen) return null;
+        _fwResultOpen = false;
+        var started = DateTime.UtcNow;
+        if (Top(await ReadState(ct)) != PlayTargets.FwResultView) return null;
+        var (_, targets, _) = await Read(ct);
+        if (!targets.Any(t => t.Kind == "result-replay" && t.View == PlayTargets.FwResultView && t.NotClickable is null))
+        {
+            log($"autoplay: no Replay on the crypt result: the long way. Screen dump: {DumpScreen("crypt result")}");
+            await LeaveResult(ct, PlayTargets.FwResultView);
+            return null;
+        }
+        try
+        {
+            await Click("result-replay", t => t.View == PlayTargets.FwResultView, (s2, _) => Top(s2) is { } top && (PlayTargets.IsTeamView(top) || top is PlayTargets.RefillView or UiState.MessageBoxView)
+                || s2.Active.Any(v => BattleViews.Contains(v.Name)) && !Has(s2, PlayTargets.FwResultView), "Replay leads on", ct, within: TimeSpan.FromSeconds(15));
+        }
+        catch (PlayStopException e)
+        {
+            log($"autoplay: crypt Replay did not lead on ({e.Message}): the long way");
+            return null;
+        }
+        var after = await Settled(ct);
+        if (!after.Active.Any(v => BattleViews.Contains(v.Name)) || Has(after, PlayTargets.FwResultView))
+        {
+            // No keys for it (the refill offer) or a team screen: closed, and the long way says what it is.
+            if (Top(after) is { } over && over != PlayTargets.FwResultView) await Back(over, ct);
+            if (Has(await ReadState(ct), PlayTargets.FwResultView)) await LeaveResult(ct, PlayTargets.FwResultView);
+            return null;
+        }
+        log($"autoplay: {crypt.Name} stage {stage} replayed from the result screen{(superRaid ? " (Super Raid)" : "")}");
+        return await FinishCryptBattle(started, superRaid, ct);
     }
 
     /// <summary>The crypt's stage list on top: from wherever the game is (village → Battle → Faction Wars → the crypt).</summary>

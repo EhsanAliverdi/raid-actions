@@ -26,7 +26,8 @@ public interface IBackgroundNative
     void ShowNoActivate(IntPtr hwnd);
     /// <summary>The window that has the focus now (0 when none).</summary>
     IntPtr Foreground();
-    /// <summary>An Alt tap (lets SetForegroundWindow work), then SetForegroundWindow; whether the window has the focus after it.</summary>
+    /// <summary>Takes the focus for the window by every means Windows allows (round 33: Alt tap; AllowSetForegroundWindow; AttachThreadInput to the foreground
+    /// thread; topmost flip) and says whether the window has the focus after it. One call is one round of those means.</summary>
     bool TakeFocus(IntPtr hwnd);
     /// <summary>SetForegroundWindow back to the person's window (best effort).</summary>
     void GiveFocus(IntPtr hwnd);
@@ -44,6 +45,11 @@ public sealed class BackgroundInput(IBackgroundNative n)
 {
     public const uint WmMouseMove = 0x0200, WmLButtonDown = 0x0201, WmLButtonUp = 0x0202, MkLButton = 1;
     public const int StillMs = 1000, MaxWaitMs = 60_000;
+    /// <summary>How long a focus that Windows refuses is waited for (the person typing holds the foreground lock) before the click is left to the normal way; never an error.</summary>
+    public const int FocusWaitMs = 120_000;
+    /// <summary>Pauses (ms), round 33: the game needs a frame or two with focus before the cursor and the button reach it, and a frame or two after the release
+    /// before the focus leaves (the 26 Nov overlay closes that "did not take" were clicks whose release the game had not read when the focus went back).</summary>
+    public const int FocusSettleMs = 90, CursorSettleMs = 60, ReleaseSettleMs = 200;
 
     private long _lastFlickEndTick = long.MinValue;
 
@@ -178,12 +184,12 @@ public sealed class BackgroundInput(IBackgroundNative n)
         var had = previous == game;
         try
         {
-            if (!had && !n.TakeFocus(game)) return "The game window did not take the focus: no click sent.";
-            n.Sleep(60);
+            if (!had && !AcquireFocus(game, out previous)) return BackgroundMode.FallbackSignal; // Windows kept refusing for FocusWaitMs: the normal way takes over, no error
+            n.Sleep(FocusSettleMs);
             if (!n.SetCursor(sx, sy)) return BackgroundMode.FallbackSignal; // the cursor cannot be moved here (a session that is away): the normal way explains it
-            n.Sleep(30);
+            n.Sleep(CursorSettleMs);
             send();
-            n.Sleep(80);
+            n.Sleep(ReleaseSettleMs);   // the game acts on the release in its next frame: the focus stays until then
         }
         finally
         {
@@ -192,6 +198,26 @@ public sealed class BackgroundInput(IBackgroundNative n)
             _lastFlickEndTick = n.TickMs();
         }
         return null;
+    }
+
+    /// <summary>
+    /// Takes the focus, and when Windows refuses (the foreground lock: the person is typing or just clicked elsewhere) waits for the person's idle and tries again,
+    /// for up to <see cref="FocusWaitMs"/>. <paramref name="previous"/> is re-read at each try (the person's window may have changed meanwhile). False only after the wait.
+    /// </summary>
+    private bool AcquireFocus(IntPtr game, out IntPtr previous)
+    {
+        var start = n.TickMs();
+        var attempt = 0;
+        while (true)
+        {
+            previous = n.Foreground();
+            if (previous == game) return true;
+            if (n.TakeFocus(game)) return true;
+            if (n.TickMs() - start >= FocusWaitMs) return false;
+            attempt++;
+            n.Sleep(Math.Min(250 * attempt, 2000));
+            WaitStill(StillMs, 10_000);   // the person is the usual reason: wait for the hands to rest, then try again
+        }
     }
 }
 
@@ -249,11 +275,38 @@ public sealed class Win32Background : IBackgroundNative
 
     public bool TakeFocus(IntPtr hwnd)
     {
-        keybd_event(0x12, 0, 0, UIntPtr.Zero);       // Alt tap: lets SetForegroundWindow work for this process
+        bool Has() { for (var i = 0; i < 5 && GetForegroundWindow() != hwnd; i++) Thread.Sleep(30); return GetForegroundWindow() == hwnd; }
+        if (GetForegroundWindow() == hwnd) return true;
+        AllowSetForegroundWindow(-1 /* ASFW_ANY */);
+        // 1. Alt tap: lets SetForegroundWindow work for this process.
+        keybd_event(0x12, 0, 0, UIntPtr.Zero);
         keybd_event(0x12, 0, 2, UIntPtr.Zero);
         SetForegroundWindow(hwnd);
-        for (var i = 0; i < 5 && GetForegroundWindow() != hwnd; i++) Thread.Sleep(30);
-        return GetForegroundWindow() == hwnd;
+        if (Has()) return true;
+        // 2. Attach this thread's input to the foreground window's thread (and the game's), so the call counts as coming from the owner of the foreground.
+        var fore = GetForegroundWindow();
+        var foreThread = fore == IntPtr.Zero ? 0 : GetWindowThreadProcessId(fore, out _);
+        var gameThread = GetWindowThreadProcessId(hwnd, out _);
+        var me = GetCurrentThreadId();
+        var attachedFore = foreThread != 0 && foreThread != me && AttachThreadInput(me, foreThread, true);
+        var attachedGame = gameThread != 0 && gameThread != me && gameThread != foreThread && AttachThreadInput(me, gameThread, true);
+        try
+        {
+            LockSetForegroundWindow(2 /* LSFW_UNLOCK */);
+            BringWindowToTop(hwnd);
+            SetForegroundWindow(hwnd);
+            if (Has()) return true;
+            // 3. A topmost flip without activation, then the call again.
+            SetWindowPos(hwnd, new IntPtr(-1), 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0010);
+            SetWindowPos(hwnd, new IntPtr(-2), 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0010);
+            SetForegroundWindow(hwnd);
+            return Has();
+        }
+        finally
+        {
+            if (attachedFore) AttachThreadInput(me, foreThread, false);
+            if (attachedGame) AttachThreadInput(me, gameThread, false);
+        }
     }
 
     public void GiveFocus(IntPtr hwnd) => SetForegroundWindow(hwnd);
@@ -269,5 +322,12 @@ public sealed class Win32Background : IBackgroundNative
     [DllImport("user32.dll")] private static extern IntPtr GetForegroundWindow();
     [DllImport("user32.dll")] private static extern bool SetForegroundWindow(IntPtr hWnd);
     [DllImport("user32.dll")] private static extern void keybd_event(byte vk, byte scan, uint flags, UIntPtr extra);
+    [DllImport("user32.dll")] private static extern bool AllowSetForegroundWindow(int pid);
+    [DllImport("user32.dll")] private static extern bool LockSetForegroundWindow(uint code);
+    [DllImport("user32.dll")] private static extern bool AttachThreadInput(uint from, uint to, bool attach);
+    [DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
+    [DllImport("user32.dll")] private static extern bool BringWindowToTop(IntPtr h);
+    [DllImport("user32.dll")] private static extern bool SetWindowPos(IntPtr h, IntPtr after, int x, int y, int cx, int cy, uint flags);
+    [DllImport("kernel32.dll")] private static extern uint GetCurrentThreadId();
     [DllImport("user32.dll")] private static extern IntPtr SetThreadDpiAwarenessContext(IntPtr context);
 }

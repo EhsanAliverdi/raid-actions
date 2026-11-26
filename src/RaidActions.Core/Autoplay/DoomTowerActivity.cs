@@ -145,7 +145,7 @@ public sealed class DoomTowerActivity(IDoomTowerGame game) : IActivity
         var gold = _mapFresh ? _map?.Gold : ctx.Resource(DoomTowerRules.Gold) ?? _map?.Gold;
         // Any gold key to spend (Ehsan 2026-11-26: "the bot should start climbing the normal level, we got 9 more keys"): the climb is one start, then the game's
         // auto-climb plays in the background, so it never holds other areas long; NormalDue is false after a loss (a day) or with the tower finished.
-        return gold is { } g && g >= 1 && ctx.Settings.DoomTower.UseGold && NormalDue(ctx);
+        return gold is { } g && g >= 1 && ctx.Settings.DoomTower.UseGold && (NormalDue(ctx) || _bossNow);
     }
 
     /// <summary>A gold key above the kept ones (a floor takes one; Ehsan 2026-11-10: with none left, Start on a floor does nothing). Unknown counts as free.</summary>
@@ -232,6 +232,9 @@ public sealed class DoomTowerActivity(IDoomTowerGame game) : IActivity
     /// shows e.g. 2/2): its floors count as battles, and a lost floor rests that tower's climb for a day, as a lost floor does when the bot does not choose the
     /// team (the team tries only see normal battles, so the next team is not known to be different).
     /// </summary>
+    /// <summary>Bot round 33: a plain-floor auto-climb ended without a loss, so the boss floor it stopped at is fought at once (the area goes first with a gold key), not at the next rotation.</summary>
+    private bool _bossNow;
+
     public void AutoClimbEnded(PlayContext ctx, BackgroundBattleInfo b)
     {
         var hard = DoomTowerRules.HardOf(b.StageId > 0 ? b.StageId : b.FirstStageId);
@@ -244,7 +247,7 @@ public sealed class DoomTowerActivity(IDoomTowerGame game) : IActivity
         _last = $"{tower} tower auto-climb ended: {b.Won} of {b.Completed} floor(s) won" + (lost > 0 && floor > 0 ? $", lost at floor {floor}" : "");
         ctx.Event(AreaId, "auto-climb", _last);
         _readAt = DateTime.MinValue;
-        if (lost == 0) return;
+        if (lost == 0) { _bossNow = !ctx.DryRun; return; }
         var until = ctx.Utc + TimeSpan.FromDays(1);
         if (hard) _climbAfter = until; else _normalAfter = until;
         ctx.Hold(hard ? ClimbKey : NormalKey, until, $"the {tower} auto-climb lost at floor {floor}: tried again in a day");
@@ -264,6 +267,7 @@ public sealed class DoomTowerActivity(IDoomTowerGame game) : IActivity
     {
         var results = new List<string>();
         _replay = null;
+        _bossNow = false;
         for (var i = 0; i < MaxChain; i++)
         {
             ctx.Report("Doom Tower: climbing", Pick(ctx).Why ?? "keys to spend", i + 1, MaxChain, i == 0 ? "reading the map, then fighting" : "next floor from the result screen");

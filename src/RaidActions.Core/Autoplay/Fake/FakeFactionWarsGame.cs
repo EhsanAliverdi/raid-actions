@@ -84,6 +84,33 @@ public sealed class FakeFactionWarsGame(Func<DateTime> now) : IFactionWarsGame
         c.Keys -= cost;
         var won = stage <= c.WinsUpTo;
         if (won) c.HighestPassed = Math.Max(c.HighestPassed, stage);
-        return new BattleOutcome(won ? BattleResult.Victory : BattleResult.Defeat, "on auto", c.Team);
+        _open = won && ResultStaysOpen ? (c.Faction, stage, superRaid) : null;
+        return new BattleOutcome(won ? BattleResult.Victory : BattleResult.Defeat, "on auto" + (_open is not null ? FactionWarsActivity.ResultOpenMark : ""), c.Team);
+    }
+
+    /// <summary>A won battle leaves its result screen open (Replay is offered); round 33.</summary>
+    public bool ResultStaysOpen { get; set; }
+    private (string Faction, int Stage, bool Super)? _open;
+
+    public async Task<BattleOutcome?> ReplayCryptAsync(CryptPlan crypt, int stage, bool superRaid, CancellationToken ct)
+    {
+        if (_open is not { } o || o.Faction != crypt.Faction || o.Stage != stage || o.Super != superRaid) return null;
+        _open = null;
+        var c = Open.Single(x => x.Faction == crypt.Faction);
+        var cost = crypt.Cost(stage) * (superRaid ? 2 : 1);
+        if (c.Keys < cost) { Calls.Add("leave-result"); return null; }
+        Calls.Add($"replay {c.Faction} {stage}{(superRaid ? " super" : "")}");
+        if (Delay is { } d) await d(BattleTime, ct);
+        c.Keys -= cost;
+        var won = stage <= c.WinsUpTo;
+        if (won) c.HighestPassed = Math.Max(c.HighestPassed, stage);
+        _open = won && ResultStaysOpen ? (c.Faction, stage, superRaid) : null;
+        return new BattleOutcome(won ? BattleResult.Victory : BattleResult.Defeat, "on auto" + (_open is not null ? FactionWarsActivity.ResultOpenMark : ""), c.Team);
+    }
+
+    public Task LeaveCryptResultAsync(CancellationToken ct)
+    {
+        if (_open is not null) { _open = null; Calls.Add("leave-result"); }
+        return Task.CompletedTask;
     }
 }

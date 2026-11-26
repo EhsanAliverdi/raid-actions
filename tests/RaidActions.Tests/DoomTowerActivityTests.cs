@@ -30,9 +30,9 @@ public class DoomTowerActivityTests
         var (_, game, engine) = Make(new DoomTowerSettings { Enabled = true });
         (game.Silver, game.Gold) = (2, 2);
         await engine.RunAsync(once: false, Limit());
-        // Two silver keys on the beaten boss: one Super Raid (x2) battle.
-        Assert.Equal(["fight 7021050", "fight 7021060", "fight 7021060"], game.Calls);
-        Assert.Equal([true, false, false], game.Supers);
+        // Gold first (Ehsan 2026-11-26: silver only once the gold keys are finished), then the two silver keys on the beaten boss: one Super Raid (x2) battle.
+        Assert.Equal(["fight 7021060", "fight 7021060", "fight 7021050"], game.Calls);
+        Assert.Equal([false, false, true], game.Supers);
         Assert.Equal((0d, 0d), (game.Silver, game.Gold));
     }
 
@@ -45,15 +45,15 @@ public class DoomTowerActivityTests
         (game.Silver, game.Gold) = (3, 3);
         var ctx = new PlayContext(host.Settings, new FakeArenaGame(() => host.UtcNow), host, false, host.Events.Add);
         var result = await new DoomTowerActivity(game).RunTurnAsync(ctx, CancellationToken.None);
-        // 3 silver (a Super Raid battle, then a replay from the result screen) + 2 gold (1 kept) in ONE visit.
-        Assert.Equal(["fight 7021050", "replay 7021050", "fight 7021060", "fight 7021060"], game.Calls);
+        // 2 gold (1 kept) first, then 3 silver (a Super Raid battle, then a replay from the result screen), in ONE visit.
+        Assert.Equal(["fight 7021060", "fight 7021060", "fight 7021050", "replay 7021050"], game.Calls);
         Assert.Equal((0d, 1d), (game.Silver, game.Gold));
         Assert.Contains("4 battles in a row", result, StringComparison.Ordinal);
 
         var game2 = new FakeDoomTowerGame();
         game2.Stages.AddRange([S(7021050, 2), S(7021060, 1)]);
         (game2.Silver, game2.Gold) = (3, 3);
-        game2.Loses.Add(7021050);
+        game2.Loses.Add(7021060);   // the first battle (gold first) is lost: the chain stops there
         var result2 = await new DoomTowerActivity(game2).RunTurnAsync(ctx, CancellationToken.None);
         Assert.Single(game2.Calls);
         Assert.StartsWith("Defeat", result2, StringComparison.Ordinal);

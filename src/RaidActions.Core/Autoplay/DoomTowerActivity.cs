@@ -67,8 +67,20 @@ public sealed class DoomTowerActivity(IDoomTowerGame game) : IActivity
 
     private static bool SilverQuest(PlayContext ctx) => ctx.QuestLeft(QuestNeedKind.DoomTower) > 0;
 
-    private (DtStage? Stage, string Why) Pick(PlayContext ctx) =>
-        _map is null ? (null, "not read") : DoomTowerRules.Pick([.. _map.Stages.Where(s => !_skip.Contains(s.Id) && ctx.Held($"{AreaId}:stage:{s.Id}") is null)], _map.Gold, _map.Silver, ctx.Settings.DoomTower, SilverQuest(ctx));
+    private (DtStage? Stage, string Why) Pick(PlayContext ctx)
+    {
+        if (_map is null) return (null, "not read");
+        // Silver keys only when the climb cannot use gold now (Ehsan 2026-11-26: "silver keys should only be used when the gold keys are finished or the
+        // account cannot progress with new levels"; BlackLord65 farmed floor 60 with silver while the floor 70 climb waited): a gold key and a Normal
+        // climb that is due (not lost today, the tower not finished) keep the silver for later; a quest asking for silver still takes it.
+        var climbOpen = !SilverQuest(ctx) && NormalDue(ctx) && ctx.Utc - _normalFinished >= TimeSpan.FromDays(7);
+        var stages = _map.Stages.Where(s => !_skip.Contains(s.Id) && ctx.Held($"{AreaId}:stage:{s.Id}") is null
+            && !(climbOpen && DoomTowerRules.KeyOf(s) == DoomTowerRules.Silver)).ToList();
+        var pick = DoomTowerRules.Pick(stages, _map.Gold, _map.Silver, ctx.Settings.DoomTower, SilverQuest(ctx));
+        return pick.Stage is null && climbOpen && _map.Stages.Any(s => DoomTowerRules.KeyOf(s) == DoomTowerRules.Silver)
+            ? (null, "silver keys kept: the Normal climb can still use gold keys")
+            : pick;
+    }
 
     private sealed record Saved(DoomTowerMap? Map, DateTime ReadAt, List<int> Skip, DateTime ClimbAfter, DateTime NormalAfter = default, DateTime NormalFinished = default);
 

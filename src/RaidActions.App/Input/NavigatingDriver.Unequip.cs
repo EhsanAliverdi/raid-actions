@@ -34,9 +34,12 @@ public sealed partial class NavigatingDriver
         // (older offsets): the account is read after every piece as before.
         Dictionary<string, int>? cur = null;
         var screenChecked = 0;
+        var counted = 0;
         foreach (var (slot, artifactId) in worn)
         {
             var what = $"{UiTargets.DisplayName(slot)} #{artifactId}";
+            while (counted < done.Count) { GearGate.PieceDone(); counted++; }
+            await GearGate.CheckpointAsync($"taking off {what}", ct);
             var r = await ClosePiecePanels(a, ct, picker: false) ?? await Read(ct);
             var s = r.State;
             if (s.ChampionScreen?.Champion != championId) throw new StopException($"Expected {c.Name} (#{championId}); the screen shows #{s.ChampionScreen?.Champion}.");

@@ -40,6 +40,7 @@ public sealed partial class NavigatingDriver
             log($"remove-gear: {champions[id].Name} (#{id}) wears {champions[id].Artifacts.Count} piece(s), "
                 + (inList.Contains(id) ? "in the champion list" : inMaster.Contains(id) ? "in the Master Vault" : "in the Reserve Vault"));
 
+        await GearGate.CheckpointAsync("the next step", ct);
         await NoBattle(ct);
         FitWindow();
         var s0 = await Settled(ct);

@@ -26,5 +26,8 @@ public static class PauseGate
     public static Func<bool>? IsPaused { get; set; }
 
     /// <summary>Null when input may go to the game, else why not (the caller sends nothing).</summary>
-    public static string? Check() => IsPaused?.Invoke() == true ? Refusal : null;
+    public static string? Check() => Hold is { } h ? h() : IsPaused?.Invoke() == true ? Refusal : null;
+
+    /// <summary>Bot round 40: while a gear command runs, a pause holds the click (waits, then null) instead of refusing it; set and cleared by the gear gate.</summary>
+    public static Func<string?>? Hold { get; set; }
 }

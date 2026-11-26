@@ -31,14 +31,18 @@ public sealed partial class LivePlayGame
         var snapshot = TeamPrep.Snapshot(data, team, fight, area, now);
         log($"autoplay: STEP preparing the bot's team for {tag}: {string.Join(", ", snapshot.Select(e => $"{Who(e.Id)} ({e.Place}, {e.Before.Count} pieces)"))}");
         string[] dry = dryRun ? ["--dry-run"] : [];
-        var vaulted = snapshot.Where(e => e.Place != ChampionPlace.List).Select(e => e.Id.ToString(System.Globalization.CultureInfo.InvariantCulture)).ToList();
+        var geared = team;
+        var vaulted = new List<string>();
+        var picked = new List<PrepareMember>();
+        try
+        {
+        vaulted = snapshot.Where(e => e.Place != ChampionPlace.List).Select(e => e.Id.ToString(System.Globalization.CultureInfo.InvariantCulture)).ToList();
         if (vaulted.Count > 0)
         {
             await RunCommand(["vault-withdraw", .. vaulted, .. dry], ct);
             (data, gd, ratings, locks) = await Account(ct);
         }
         // Faction Wars: Common and Uncommon members are not geared unless the setting says so (Ehsan 2026-11-18).
-        var geared = team;
         if (area == "faction-wars" && !AutoplaySettings.Load(ExtractorOutput).FactionWars.GearLowRarity)
         {
             var rarity = data.Champions.ToDictionary(c => c.Id, c => c.Rarity);
@@ -47,12 +51,21 @@ public sealed partial class LivePlayGame
                 log($"autoplay: {tag}: not geared (Common/Uncommon): {string.Join(", ", team.Except(geared).Select(Who))}");
         }
         var made = Prepare.Make(data, gd, ratings, geared, fight, locks: locks);
-        var picked = made.Members.Where(m => m.Changes).ToList();
+        picked = made.Members.Where(m => m.Changes).ToList();
         if (picked.Count > 0)
         {
             var (commands, _, problem) = Prepare.BotCommands(data, gd, fight, picked, ExtractorOutput, dryRun);
             if (commands is null) log($"autoplay: {tag}: no gear moved ({problem ?? "nothing better in the inventory"})");
             foreach (var args in commands ?? []) await RunCommand(args, ct);
+        }
+        }
+        catch (RaidActions.Autoplay.AreaInterruptedException) when (choice.PutBack && !dryRun)
+        {
+            // Bot round 40: stopped between pieces (Stop / Next account): what was lent is recorded all the same, so the put-back happens later.
+            TeamPrep.Save(ExtractorOutput, TeamPrep.Merge(TeamPrep.Load(ExtractorOutput), snapshot, [.. team], now));
+            _gearedToday.Remove($"{now:yyyyMMdd}|{tag}");   // tried again at the next turn
+            log($"autoplay: {tag}: gear move interrupted; the put-back of {snapshot.Count} champion(s) is recorded");
+            throw;
         }
         if (choice.PutBack && !dryRun) TeamPrep.Save(ExtractorOutput, TeamPrep.Merge(TeamPrep.Load(ExtractorOutput), snapshot, [.. team], now));
         var upgraded = await UpgradeWornAsync([.. geared], tag, area, dryRun, ct);

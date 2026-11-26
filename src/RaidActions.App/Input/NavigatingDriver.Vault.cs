@@ -100,6 +100,7 @@ public sealed partial class NavigatingDriver
         var moved = new List<int>();
         var groups = new[] { (Reserve: true, Ids: ids.Where(i => champions[i].InBathhouse).ToList()), (Reserve: false, Ids: ids.Where(i => champions[i].InVault && !champions[i].InBathhouse).ToList()) };
         if (groups.All(g => g.Ids.Count == 0)) return moved;
+        await GearGate.CheckpointAsync("the next step", ct);
         await NoBattle(ct);
         FitWindow();
         var s0 = await Settled(ct);

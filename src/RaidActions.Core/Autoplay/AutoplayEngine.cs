@@ -410,6 +410,12 @@ public sealed class AutoplayEngine(IReadOnlyList<IActivity> activities, IPlayGam
                         Remember(new AutoplayEvent(host.UtcNow, "engine", "error", "going home failed: " + home.Message));
                     }
                 }
+                catch (AreaInterruptedException e)
+                {
+                    // Bot round 40: a gear move ended between pieces on a Stop / Next account request: no error; the loop's own checks act on it.
+                    Remember(new AutoplayEvent(host.UtcNow, act.Id, "wait", e.Message));
+                    continue;
+                }
                 catch (AreaHoldException e)
                 {
                     // A game message the bot answered no (MessageBoxTable): not an error; the area rests, the full text is logged.

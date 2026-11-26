@@ -64,6 +64,7 @@ public sealed partial class NavigatingDriver
         if (!sell) throw new StopException("Refused: this driver is not the sell command's.");
         if (ids.Count == 0 || ids.Distinct().Count() != ids.Count) throw new StopException($"{slot}: no pieces, or a piece twice.");
         var a = new UiAction(ActionKind.FindPiece, 0, $"sell {ids.Count} {ListName(slot)}", Slot: slot);
+        await GearGate.CheckpointAsync("the next step", ct);
         await NoBattle(ct);
         FitWindow();
 

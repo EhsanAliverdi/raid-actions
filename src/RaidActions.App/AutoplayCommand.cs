@@ -164,6 +164,7 @@ public static class AutoplayCommand
             try { File.Delete(PauseGate.PathIn(dir)); } catch (IOException) { }
             host.ClearNextAccount();   // a "Next account" request left from an older run is dropped
             PauseGate.IsPaused = () => host.PausedSince() is not null;
+            RaidActions.App.Input.GearGate.NextAllowed = () => !host.NoRotation;
             host.AfterPause = () => AfterPause(dir, live, args);
             var folder = Path.Combine(outDir, "autoplay", DateTime.Now.ToString("yyyyMMdd-HHmmss"));
             Directory.CreateDirectory(folder);

@@ -662,10 +662,26 @@ public sealed partial class LivePlayGame : IFactionWarsGame
         using var _gear = ClickTiming.Time("gear command (outer)");
         int exit;
         // Bot round 21: the champions and gear change here, a "stable" account read made before is stale (also when the command fails half way).
+        // Bot round 40: Pause holds, Stop and Next account end the command between pieces (GearGate).
+        Input.GearGate.Begin(GearPoll, ct, l => log("  " + l));
+        string? interrupted;
         try { exit = await Cli.RunAsync([.. args, "--output", outDir], writer, TextReader.Null, interactive: false); }
-        finally { LiveGame.InvalidateStable(); }
+        finally { LiveGame.InvalidateStable(); interrupted = Input.GearGate.TakeInterrupted(); Input.GearGate.End(); }
         ct.ThrowIfCancellationRequested();
+        if (interrupted is not null) throw new RaidActions.Autoplay.AreaInterruptedException($"{args[0]}: {interrupted}; stopped between pieces, the gear stays as it is");
         if (exit != Cli.Ok) throw new PlayStopException($"{args[0]} stopped (exit {exit}); see the log above.");
+    }
+
+    /// <summary>What the banner asks now, for the gear gate: Stop (stop.request in the account folder or the shared output), Next account, Pause.</summary>
+    private Input.GearSignal GearPoll()
+    {
+        try
+        {
+            if (File.Exists(RaidExtractor.Autoplay.AutoplayStatus.StopPathIn(ExtractorOutput)) || (outDir.Length > 0 && File.Exists(RaidExtractor.Autoplay.AutoplayStatus.StopPathIn(outDir)))) return Input.GearSignal.Stop;
+            if (Input.GearGate.NextAllowed() && File.Exists(RaidActions.Autoplay.HeldTurns.RequestPathIn(ExtractorOutput))) return Input.GearSignal.Next;
+        }
+        catch (IOException) { }
+        return RaidActions.Autoplay.PauseGate.IsPaused?.Invoke() == true ? Input.GearSignal.Pause : Input.GearSignal.None;
     }
 
     /// <summary>A TextWriter that hands each line to the log.</summary>

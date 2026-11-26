@@ -46,6 +46,7 @@ public sealed partial class NavigatingDriver
         if (priceOf(piece) is { } first && silverStart < first)
             return new UpgradeResult(id, from, from, target, 0, 0, $"out of silver ({silverStart:N0}, one attempt costs {first:N0})");
 
+        await GearGate.CheckpointAsync("the next step", ct);
         await NoBattle(ct);
         FitWindow();
         if (piece.OwnerHeroId is { } owner && account.Champions.FirstOrDefault(c => c.Id == owner) is { } wearer)

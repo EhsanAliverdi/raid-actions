@@ -1312,6 +1312,10 @@ public sealed partial class LivePlayGame : IChoresGame
         int done = 0, levels = 0;
         long silver = 0;
         string? stopped = null;
+        string? interrupted = null;
+        GearGate.Begin(GearPoll, ct, log);
+        try
+        {
         for (var i = 0; i < picks.Count; i++)
         {
             var (piece, target) = picks[i];
@@ -1324,7 +1328,10 @@ public sealed partial class LivePlayGame : IChoresGame
             log($"autoplay: gear upgrade #{piece.Id} {piece.Slot} +{r.From} to +{r.To} (target +{target}): {r.Outcome}, {r.Attempts} attempt(s), {r.SilverSpent:N0} silver");
             if (r.Outcome.StartsWith("out of silver", StringComparison.Ordinal)) { stopped = $"silver kept at {keep:N0}"; break; }
         }
+        }
+        finally { interrupted = GearGate.TakeInterrupted(); GearGate.End(); }
         await HomeAsync(Action("from the gear upgrade"), ct);
+        if (interrupted is not null) throw new RaidActions.Autoplay.AreaInterruptedException($"gear upgrade: {interrupted}; stopped after {done} piece(s), the rest later");
         return $"gear upgrade: {done} of {picks.Count} piece(s) to their slot's level, {levels} level(s), {silver:N0} silver" + (stopped is null ? "" : $" (stopped: {stopped})");
     }
 

@@ -92,7 +92,13 @@ public sealed partial class NavigatingDriver(LiveGame game, UnityUi ui, Plan? pl
             _timer = new PieceTimer(a.Step) { ArtifactId = st?.ArtifactId, Slot = st?.Slot };
         }
         var clock = System.Diagnostics.Stopwatch.StartNew();
-        try { return await Do(a, ct); }
+        try
+        {
+            if (a.Kind is ActionKind.OpenChampion or ActionKind.OpenSlot) await GearGate.CheckpointAsync(string.IsNullOrEmpty(a.Text) ? $"step {a.Step}" : a.Text, ct);
+            var res = await Do(a, ct);
+            if (a.Kind == ActionKind.Equip) GearGate.PieceDone();
+            return res;
+        }
         catch (StopException e) { return DriverResult.Failure(e.Message); }
         finally
         {
@@ -963,6 +969,7 @@ public sealed partial class NavigatingDriver(LiveGame game, UnityUi ui, Plan? pl
         var said = false;
         while (true)
         {
+            await GearGate.CheckpointAsync("the battle wait", ct);
             var (s, why) = game.ReadUi();
             // A read can fail while the game swaps screens: retried for a few seconds before it stops the run.
             for (var retry = 0; s is null && retry < 10; retry++)

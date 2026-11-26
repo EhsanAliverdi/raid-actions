@@ -92,6 +92,78 @@ public sealed class UiStateReader(IGameObjects g)
             Optional(() => ReadSlots(details)));
     }
 
+    // Bot round 39: the picker's list order. Offsets read from the 11.95 dump (generic classes carry none there: counted from the base's end):
+    // InventoryViewContext._tabsContext 0x98; TabsContext<T>: base SimpleContext ends 0x50, OnItemsChanged 0x50, TabChanged 0x58, Items 0x60, _tabIndex 0x68;
+    // ArtifactTabContext._groupsContext 0x88; InventoryGroupsContext._setGroups 0x60; group: IconUrl 0x50, Name 0x58, IsCompact 0x60, Folded 0x68, AllFolded 0x70,
+    // InventoryItems 0x78, ArtifactsSetGroupContext._setKindId 0x80; ContextList base ends 0x78, ContextList<T>._list 0x78 (a List<T>).
+    private const int TabsContextOffset = 0x98, TabsItemsOffset = 0x60, TabsIndexOffset = 0x68, GroupsContextOffset = 0x88, SetGroupsOffset = 0x60;
+    private const int GroupFoldedOffset = 0x68, GroupItemsOffset = 0x78, GroupKindOffset = 0x80, ContextListItemsOffset = 0x78;
+    private const string ArtifactTabSuffix = ".Tabs.ArtifactTabContext";
+
+    /// <summary>
+    /// The gear picker's list in the game's display order (current tab's set groups, each with its piece ids and fold state), or null when the
+    /// picker is not open on the armour tab or any hop is not what it should be (an optional read: the caller then searches by scrolling).
+    /// </summary>
+    public PickerOrder? ReadPickerOrder() => Optional(() =>
+    {
+        var app = g.Root("AppViewModel", AppViewModel);
+        var overlays = Expect(g.Ref(app, AppViewModel, "_overlayManager"), "Client.ViewModel.OverlayManager", "AppViewModel._overlayManager");
+        var master = Expect(g.Ref(overlays, OverlayManagerBase, "_viewMaster"), RaidViewMaster, "OverlayManager._viewMaster");
+        var list = g.Ref(master, RaidViewMaster, "_views");
+        if (list == 0) return null;
+        foreach (var meta in g.RefList(list, MaxViews))
+        {
+            var name = g.EnumName(ViewKeyEnum, g.Int(meta, ViewMeta, "Key"));
+            if (name != UiState.ChampionScreenView) continue;
+            if (g.EnumName(ViewStateEnum, g.Int(meta, ViewMeta, "State")) != "Active") continue;
+            var v = g.Ref(meta, ViewMeta, "View");
+            var ctx = v == 0 ? 0 : g.Ref(v, BaseView, "Context");
+            if (ctx == 0) return null;
+            var inventory = g.Ref(Expect(ctx, HeroesInfo, "Context"), HeroesInfo, "_inventoryContext");
+            return inventory == 0 ? null : ReadPickerOrder(Expect(inventory, InventoryView, "_inventoryContext"));
+        }
+        return null;
+    });
+
+    private PickerOrder? ReadPickerOrder(ulong inventory)
+    {
+        var tabs = g.RefAtOrNull(inventory, TabsContextOffset);
+        if (tabs == 0 || !g.ClassName(tabs).Contains("TabsContext", StringComparison.Ordinal)) return null;
+        var items = g.RefAtOrNull(tabs, TabsItemsOffset);
+        var index = IntValue(g.RefAtOrNull(tabs, TabsIndexOffset));
+        if (items == 0 || index is null or < 0 || index >= g.IntAt(items, 0x18)) return null;   // an array's length at 0x18, elements from 0x20
+        var tab = g.RefAtOrNull(items, 0x20 + 8 * index.Value);
+        if (tab == 0 || !g.ClassName(tab).EndsWith(ArtifactTabSuffix, StringComparison.Ordinal)) return null;
+        var groups = g.RefAtOrNull(tab, GroupsContextOffset);
+        if (groups == 0 || !g.ClassName(groups).EndsWith(".InventoryGroupsContext", StringComparison.Ordinal)) return null;
+        var setGroups = g.RefAtOrNull(groups, SetGroupsOffset);
+        var groupList = setGroups == 0 ? 0 : g.RefAtOrNull(setGroups, ContextListItemsOffset);
+        if (groupList == 0) return null;
+        var result = new List<PickerGroup>();
+        foreach (var group in g.RefList(groupList, 400))
+        {
+            if (!g.ClassName(group).EndsWith(".ArtifactsSetGroupContext", StringComparison.Ordinal)) return null;
+            var foldedProp = g.RefAtOrNull(group, GroupFoldedOffset);
+            if (foldedProp == 0) return null;
+            var folded = g.Bool(Expect(foldedProp, BoolProperty, "group Folded"), BoolProperty, "_value");
+            var kind = IntValue(g.RefAtOrNull(group, GroupKindOffset)) ?? -1;
+            var inner = g.RefAtOrNull(group, GroupItemsOffset);
+            var itemList = inner == 0 ? 0 : g.RefAtOrNull(inner, ContextListItemsOffset);
+            var ids = new List<int>();
+            if (itemList != 0)
+                foreach (var item in g.RefList(itemList, 4000))
+                {
+                    if (g.ClassName(item) != InventoryArtifact) return null;
+                    var avatar = g.Ref(item, InventoryArtifact, "Avatar");
+                    var artifact = avatar == 0 ? 0 : g.Ref(Expect(avatar, ArtifactAvatar, "item avatar"), ArtifactAvatar, "Artifact");
+                    if (artifact == 0) return null;
+                    ids.Add(g.Int(Expect(artifact, Artifact, "item artifact"), Artifact, "Id"));
+                }
+            result.Add(new PickerGroup(kind, folded, ids));
+        }
+        return result.Count == 0 ? null : new PickerOrder(result);
+    }
+
     /// <summary>The plan's slot names and the fields of HeroEquippedItemsContext that hold them.</summary>
     public static readonly (string Slot, string Field)[] SlotFields =
     [

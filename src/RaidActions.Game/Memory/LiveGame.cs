@@ -139,6 +139,16 @@ public sealed class LiveGame : IDisposable
         lock (_lock) return new MarketRefreshReader(new CoreObjects(_session, _offsets)).Read();
     }
 
+    /// <summary>Bot round 39: the gear picker's list in display order (null when it cannot be read: the caller scrolls blind as before).</summary>
+    public PickerOrder? ReadPickerOrder()
+    {
+        lock (_lock)
+        {
+            try { return new UiStateReader(new CoreObjects(_session, _offsets)).ReadPickerOrder(); }
+            catch (Exception e) when (e is UiReadException or ReadCheckException or KeyNotFoundException) { return null; }
+        }
+    }
+
     /// <summary>The account's stored Doom Tower auto-climb switch (true on, null unknown); throws when the object graph is not what the offsets describe.</summary>
     public bool? ReadAutoClimbMode()
     {

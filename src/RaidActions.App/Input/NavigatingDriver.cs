@@ -170,6 +170,10 @@ public sealed partial class NavigatingDriver(LiveGame game, UnityUi ui, Plan? pl
                 // and holds the step's piece, no slot click (Equip puts a piece in its own slot; selection and owner are checked after).
                 if (r0.Targets.Any(x => x.Kind == "inventory-item" && x.Active) && r0.Targets.Any(x => x.Kind == "inventory-item" && x.Id == a.ArtifactId))
                     return DriverResult.Success($"the picker is open and lists #{a.ArtifactId}: no slot click");
+                // Bot round 39: the filter was set with every kind for this champion and the game's own list holds the piece (it is off screen: the list is virtualized).
+                if (_allKindsChampion == a.ChampionId && a.ArtifactId is { } wanted && r0.Targets.Any(x => x.Kind == "inventory-item" && x.Active)
+                    && game.ReadPickerOrder() is { } listed && listed.Groups.Any(g => !g.Folded && g.Ids.Contains(wanted)))
+                    return DriverResult.Success($"the picker is open with every kind and its list holds #{a.ArtifactId}: no slot click");
                 if (s.ChampionScreen?.DetailsTab != 0)
                 {
                     await Click(a, "gear-tab", 1, null, (s2, _) => s2.ChampionScreen?.DetailsTab == 0, "the gear tab is on", ct, read: r0);
@@ -184,7 +188,15 @@ public sealed partial class NavigatingDriver(LiveGame game, UnityUi ui, Plan? pl
             case ActionKind.FindPiece:
             {
                 await PickerFilter(a, ct);
-                var t = await Scrolled(a, "inventory-item", a.ArtifactId, "scroll-picker", ct);
+                // Bot round 39: the list's order from the game's own data (after the filter, which changes the list); null: blind search as before.
+                var order = a.ArtifactId is null ? null : game.ReadPickerOrder();
+                if (order is not null && a.ArtifactId is { } want)
+                    log($"step {a.Step}: picker list order read: {order.Groups.Count} set group(s), {order.Count} piece(s), #{want} {(order.Groups.Any(g => g.Ids.Contains(want)) ? "listed" : "not in it")}");
+                var t = await Scrolled(a, "inventory-item", a.ArtifactId, "scroll-picker", ct,
+                    order is null || a.ArtifactId is not { } wantId ? null : (tg, cy) => PickerLayout.GapToTarget(order, wantId,
+                        [.. tg.Where(x => x.Kind == "inventory-item" && x.Active && x.Rect is not null && x.Id is not null
+                            && x.NotClickable is null or "not fully visible (outside its scroll viewport)")
+                            .Select(x => new SeenPiece(x.Id!.Value, x.Rect!.Value.Center.X, x.Rect!.Value.Center.Y))], cy));
                 var png = Shot(a, $"step {a.Step} FindPiece: {t.Name} in the picker at {t.Rect}", t.Rect!.Value);
                 return DriverResult.Success($"{t.Name} in the picker at {t.Rect} → {png}");
             }
@@ -713,6 +725,9 @@ public sealed partial class NavigatingDriver(LiveGame game, UnityUi ui, Plan? pl
     /// <summary>The slot the picker's filter was last set for (its panel keeps its boxes between slots); null: not set in this run.</summary>
     private string? _filteredFor;
 
+    /// <summary>Bot round 39: the champion whose picker filter was set with every kind ticked (the picker then lists all six slots: no slot click for the next piece).</summary>
+    private int? _allKindsChampion;
+
     /// <summary>
     /// The picker's filter before a piece is looked for (Ehsan 2026-11-09): Storage and Equipped on (a piece another champion wears is listed only
     /// with Equipped), and only the step's kind ticked (a short list: less scrolling). The panel opens with the picker's Filter button, each box
@@ -728,6 +743,10 @@ public sealed partial class NavigatingDriver(LiveGame game, UnityUi ui, Plan? pl
     private async Task PickerFilterCore(UiAction a, CancellationToken ct)
     {
         if (a.Slot is null) return; // no "already set" shortcut: the game turns Equipped off whenever the panel or the picker closes
+        // Bot round 39: with several pieces on this champion and the list order readable, every kind is ticked (set once, the list stays one long list that is
+        // scrolled to by its order) instead of one kind per piece (filter 7 s a piece).
+        var allKinds = PickerFilterRule.AllKinds(plan?.Steps.Count(s => s.ToChampionId == a.ChampionId) ?? 0,
+            Array.IndexOf(FilterKinds, a.Slot) >= 0 && game.ReadPickerOrder() is not null);
         bool Open(IReadOnlyList<UiTarget> t) => t.Any(x => x.Kind == "picker-filter-equipped" && x.Active);
         // The piece already listed (even off screen): no filter, only scrolling (Ehsan 2026-11-09: "the bot should be smart when to use the
         // filter"; it costs a few clicks and is needed only for a piece the list does not hold, such as one another champion wears).
@@ -749,6 +768,18 @@ public sealed partial class NavigatingDriver(LiveGame game, UnityUi ui, Plan? pl
         // The worn piece's popup (the game opens it with the slot) greys the filter panel out: closed first, the picker stays (2026-11-09).
         await ClosePiecePanels(a, ct, picker: false);
         var (_, targets) = await Read(ct);
+        // Bot round 39: set once for the champion: the panel is still open with Storage, Equipped and every kind ticked (read, not assumed) and the piece listed.
+        if (allKinds && PickerFilterRule.AlreadySet(
+                true,   // the boxes are the proof: with Storage and Equipped on and every kind on, the piece is in the list (off screen or not)
+                targets.Any(x => x.Kind == "picker-filter-free" && x.Active && x.Note == "on"),
+                targets.Any(x => x.Kind == "picker-filter-equipped" && x.Active && x.Note == "on"),
+                [.. targets.Where(x => x.Kind == "picker-filter-kind" && x.Active).Select(x => x.Note is null ? (bool?)null : x.Note == "on")], true))
+        {
+            log($"step {a.Step}: the picker filter is still set (Storage, Equipped, all kinds): no filter clicks");
+            if (_timer is { } ts && ts.Step == a.Step) ts.FilterSet = true;
+            _allKindsChampion = a.ChampionId;
+            return;
+        }
         if (!targets.Any(x => x.Kind == "picker-filter")) { log($"step {a.Step}: the picker shows no Filter button: searching without it"); return; }
         // Opened, tried once more when the click is lost (2026-11-09: once on the Accessories tab).
         for (var attempt = 1; !Open(targets); attempt++)
@@ -782,7 +813,7 @@ public sealed partial class NavigatingDriver(LiveGame game, UnityUi ui, Plan? pl
         else if (want >= 0 && kinds.Count == FilterKinds.Length)
             foreach (var k in kinds)
             {
-                var on = k.Id == want;
+                var on = allKinds || k.Id == want;
                 if ((k.Note == "on") == on) continue;
                 var id = k.Id;
                 await Click(a, "picker-filter-kind", id, null, (_, t) => t.Any(x => x.Kind == "picker-filter-kind" && x.Id == id && (x.Note == "on") == on),
@@ -790,15 +821,16 @@ public sealed partial class NavigatingDriver(LiveGame game, UnityUi ui, Plan? pl
             }
         else if (want >= 0) log($"step {a.Step}: the filter shows {kinds.Count} kind box(es), not {FilterKinds.Length}: kinds left as they are");
         // Bot round 26: no read for the log line any more (0.6 s a piece): every tick above was checked by its own click.
-        log($"step {a.Step}: picker filter set: {(want >= 0 ? $"kind {want} ({a.Slot})" : "kinds as they were")}, Storage on, Equipped on");
+        log($"step {a.Step}: picker filter set: {(allKinds ? "all kinds" : want >= 0 ? $"kind {want} ({a.Slot})" : "kinds as they were")}, Storage on, Equipped on");
         if (_timer is { } tf && tf.Step == a.Step) tf.FilterSet = true;
         // The panel stays open: closing it turns Equipped off again (2026-11-09: the worn boots #1026 were listed with the panel open and gone
         // once it closed). It sits left of the list, which stays visible and scrollable beside it.
         await Ready(ct, floorMs: 200);
         _filteredFor = a.Slot;
+        _allKindsChampion = allKinds ? a.ChampionId : null;
     }
 
-    private async Task<UiTarget> Scrolled(UiAction a, string kind, int? id, string areaKind, CancellationToken ct)
+    private async Task<UiTarget> Scrolled(UiAction a, string kind, int? id, string areaKind, CancellationToken ct, Func<IReadOnlyList<UiTarget>, float, float?>? estimate = null)
     {
         var down = true;
         string? lastSeen = null;
@@ -811,6 +843,7 @@ public sealed partial class NavigatingDriver(LiveGame game, UnityUi ui, Plan? pl
         var lastMove = 0;   // the signed notches of the turn just made
         var same = 0;
         var useFar = false;
+        var estTurns = 0;   // bot round 39: turns made from the game's list order (a few, then the blind search takes over)
         for (var i = 0; i < 80; i++)
         {
             var (s, targets) = await Read(ct);
@@ -854,9 +887,18 @@ public sealed partial class NavigatingDriver(LiveGame game, UnityUi ui, Plan? pl
             var blind = picker ? PickerScroll.BlindNotches(ar.Height, perNotch ?? PickerScroll.DefaultPerNotch) : 6;
             var notches = perNotch is { } ppn && known is not null ? PickerScroll.KnownNotches(gap, ppn)
                 : known is null ? blind : away > 4 ? 15 : away > 2 ? 8 : away > 1 ? 4 : 2;   // not built: big steps (2 notches showed nothing new and turned it round every turn, 2026-10-30)
+            // Bot round 39: the target is off screen but the game's list order says where: one turn there (it is read again after, so a wrong guess costs a turn only).
+            float? est = null;
+            if (known is null && estimate is not null && estTurns < 5 && estimate(targets, ar.Center.Y) is { } eg && Math.Abs(eg) > 2f) est = eg;
+            if (est is { } e0)
+            {
+                down = e0 > 0;
+                notches = PickerScroll.KnownNotches(Math.Abs(e0), perNotch ?? PickerScroll.DefaultPerNotch);
+                estTurns++;
+            }
             var seen = string.Join(",", targets.Where(x => x.Kind == kind && x.FullyVisible).Select(x => x.Id));
             // Nothing moved twice running: an end of the list, so turn around.
-            same = known is null && seen == lastSeen ? same + 1 : 0;
+            same = known is null && est is null && seen == lastSeen ? same + 1 : 0;
             if (i > 0 && seen != lastSeen) net += lastMove;
             var turnedAround = false;
             if (same >= 2) { down = !down; same = 0; turnedAround = true; }
@@ -876,9 +918,9 @@ public sealed partial class NavigatingDriver(LiveGame game, UnityUi ui, Plan? pl
             if (MouseInput.Wheel(w, cx, cy, down ? -notches : notches, gapMs: areaKind == "scroll-picker" ? 8 : 35) is { } notSent) throw new StopException($"Not scrolled: {notSent}");
             lastMove = down ? notches : -notches;
             if (picker && _timer is { } tt) tt.Turn(notches);
-            log($"step {a.Step}: scrolled {area.Name} {(down ? "down" : "up")} {notches} notch{(notches == 1 ? "" : "es")}{(perNotch is { } pn ? $" ({pn:0.#} px each)" : "")}");
+            log($"step {a.Step}: scrolled {area.Name} {(down ? "down" : "up")} {notches} notch{(notches == 1 ? "" : "es")}{(perNotch is { } pn ? $" ({pn:0.#} px each)" : "")}{(est is { } ge ? $" by the list order ({ge:0} px away)" : "")}");
             // Blind turns only look for rows not seen before, so they need no wait for the list to settle (bot round 26: was 300 ms).
-            await Task.Delay(picker && known is null ? 150 : 300, ct);
+            await Task.Delay(picker && known is null && est is null ? 150 : picker && est is not null ? 200 : 300, ct);
         }
         throw new StopException($"{kind} {id} not found after scrolling the list.");
     }

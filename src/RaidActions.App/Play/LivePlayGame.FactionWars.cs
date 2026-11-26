@@ -533,6 +533,7 @@ public sealed partial class LivePlayGame : IFactionWarsGame
     private async Task OpenCrypt(CryptPlan crypt, CancellationToken ct)
     {
         _nav.FitWindow();
+        bool mapRetried = false, tileRetried = false;
         for (var hop = 0; hop < 10; hop++)
         {
             var s = await Settled(ct);
@@ -552,11 +553,29 @@ public sealed partial class LivePlayGame : IFactionWarsGame
             {
                 var (_, _, play) = await Read(ct);
                 var mine = play.Crypts?.FirstOrDefault(c => IsFaction(c, crypt));
+                // Bot round 39: just after the game's daily reset (21:00 local) the map refreshes its crypts; once the tile is not there (yet), the map settles
+                // for a moment and is read again, once.
+                if (mine?.Open is null && !mapRetried)
+                {
+                    mapRetried = true;
+                    log($"autoplay: {crypt.Name} is not on the Faction Wars map yet: waiting for the map to settle, then read again");
+                    await Task.Delay(2500, ct);
+                    continue;
+                }
                 if (mine?.Open is null)
                     throw new PlayStopException($"{crypt.Name}: not found on the Faction Wars map ({string.Join(", ", (play.Crypts ?? []).Select(c => $"{c.FactionId} {c.Name}"))}). Screen dump: {DumpScreen("fw-crypt not found")}");
                 // The map runs past the window (2026-10-30: Lizardmen at x -222): dragged until the crypt is inside.
                 await DragIntoView("fw-crypt", ct, t => t.Id == mine.FactionId);
-                await Click("fw-crypt", t => t.Id == mine.FactionId, (s2, _) => Has(s2, PlayTargets.FwDialogView), $"{crypt.Name}'s stages open", ct);
+                try { await Click("fw-crypt", t => t.Id == mine.FactionId, (s2, _) => Has(s2, PlayTargets.FwDialogView), $"{crypt.Name}'s stages open", ct); }
+                // Live 26 Nov 21:05 (165001576): after a defeat that ended past the reset the crypt tile took the tap and the map stayed (the repeat of an
+                // opening tap now covers it too); if that also fails the map is given time to settle, read again, and the tile tapped once more.
+                catch (PlayStopException e) when (!tileRetried && e.Message.StartsWith("After clicking", StringComparison.Ordinal))
+                {
+                    tileRetried = true;
+                    log($"autoplay: {crypt.Name}: the tap on the crypt did not open it ({e.Message}) {DumpScreen("fw-crypt tap lost")}: waiting for the map to settle, then once more");
+                    await Task.Delay(2500, ct);
+                    continue;
+                }
                 _openCrypt = crypt.Name;
                 continue;
             }

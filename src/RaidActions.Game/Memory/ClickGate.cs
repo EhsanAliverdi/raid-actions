@@ -24,6 +24,7 @@ public static class ClickGate
         "popup-remove",   // the gear popup's Manage: only opens the manage-gear dialog (2026-11-25 live: tapped while the popup still slid in)
         "mode-arena", "mode-fw", "mode-cc", "mode-dungeon", "mode-campaign", "mode-clan", "mode-dt",
         "clan-demonlord", "clan-hydra", "clan-chimera", "dt-difficulty", "arena-classic", "arena-tag",
+        "fw-crypt",   // bot round 39: the Faction Wars map tile after the 21:00 reset opened nothing once (26 Nov 21:05): the map is still settling
     };
 
     /// <summary>

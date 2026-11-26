@@ -37,7 +37,7 @@ public class BotRound29ChoresTests
         public Task<int> CollectFreeAsync(bool dryRun, CancellationToken ct) { Calls.Add("free"); return Task.FromResult(0); }
         public Task<GemMineOutcome> CollectGemMineAsync(bool dryRun, CancellationToken ct) { Calls.Add("gems"); return Task.FromResult(Mine); }
         public DateTime? MarketNextRefreshUtc() => Refresh;
-        public Task<ArtifactOutcome?> UpgradeArtifactAsync(int? minLevel, bool attempts, long keepSilver, bool dryRun, CancellationToken ct) => Task.FromResult<ArtifactOutcome?>(null);
+        public Task<ArtifactOutcome?> UpgradeArtifactAsync(int? minLevel, bool attempts, long keepSilver, bool dryRun, CancellationToken ct, int attemptsLeft = 1) => Task.FromResult<ArtifactOutcome?>(null);
     }
 
     private static (FakeHost Host, PlayContext Ctx) Chores(bool market = false)

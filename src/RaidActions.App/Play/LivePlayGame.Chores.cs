@@ -1311,7 +1311,7 @@ public sealed partial class LivePlayGame : IChoresGame
         return $"gear upgrade: {done} of {picks.Count} piece(s) to their slot's level, {levels} level(s), {silver:N0} silver" + (stopped is null ? "" : $" (stopped: {stopped})");
     }
 
-    public async Task<ArtifactOutcome?> UpgradeArtifactAsync(int? minLevel, bool attempts, long keepSilver, bool dryRun, CancellationToken ct)
+    public async Task<ArtifactOutcome?> UpgradeArtifactAsync(int? minLevel, bool attempts, long keepSilver, bool dryRun, CancellationToken ct, int attemptsLeft = 1)
     {
         var (data, gd, _, _) = await Account(ct);
         if (gd.ArtifactRules is not { } rules || data.Account.Resources.GetValueOrDefault("Silver") <= keepSilver) return null;
@@ -1324,7 +1324,7 @@ public sealed partial class LivePlayGame : IChoresGame
         var pieces = data.Artifacts.Where(a => a.OwnerHeroId is not { } o || !vaulted.Contains(o)).ToDictionary(a => a.Id);
         // A piece whose price would take the silver under the floor is not started (2026-11-02: one went from 500K to 420K).
         var maxSilver = keepSilver > 0 ? data.Account.Resources.GetValueOrDefault("Silver") - keepSilver : double.MaxValue;
-        if (ChoreRules.Upgrade(advice, pieces, minLevel, attempts, maxSilver) is not { } pick) return null;
+        if (ChoreRules.Upgrade(advice, pieces, minLevel, attempts, maxSilver, attemptsLeft) is not { } pick) return null;
         var piece = pieces[pick.Id];
         log($"autoplay: STEP upgrade {piece.SetName} {piece.Slot} #{pick.Id} +{piece.Level} to +{pick.Target}: {pick.Reason}");
         _upgrader ??= new NavigatingDriver(game, ui, null, folder, policy, log, upgrade: true);

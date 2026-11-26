@@ -62,7 +62,7 @@ public class ChoresActivityTests
             return Task.FromResult(1);
         }
 
-        public Task<ArtifactOutcome?> UpgradeArtifactAsync(int? minLevel, bool attempts, long keepSilver, bool dryRun, CancellationToken ct)
+        public Task<ArtifactOutcome?> UpgradeArtifactAsync(int? minLevel, bool attempts, long keepSilver, bool dryRun, CancellationToken ct, int attemptsLeft = 1)
         {
             Calls.Add($"upgrade {minLevel} {attempts} {keepSilver}");
             return Task.FromResult<ArtifactOutcome?>(new ArtifactOutcome("done", 2, 12));

@@ -48,7 +48,7 @@ public class ChoresWindowTests
         public Task<string?> FillSparringPitAsync(bool dryRun, CancellationToken ct) { Calls.Add("pit"); return Task.FromResult<string?>(null); }
         public Task<int> ClaimPassRewardsAsync(bool dryRun, CancellationToken ct) { Calls.Add("pass"); return Task.FromResult(1); }
         public Task<int> CollectFreeAsync(bool dryRun, CancellationToken ct) { Calls.Add("free"); return Task.FromResult(1); }
-        public Task<ArtifactOutcome?> UpgradeArtifactAsync(int? minLevel, bool attempts, long keepSilver, bool dryRun, CancellationToken ct) => Task.FromResult<ArtifactOutcome?>(null);
+        public Task<ArtifactOutcome?> UpgradeArtifactAsync(int? minLevel, bool attempts, long keepSilver, bool dryRun, CancellationToken ct, int attemptsLeft = 1) => Task.FromResult<ArtifactOutcome?>(null);
     }
 
     private static CancellationToken Limit() => new CancellationTokenSource(TimeSpan.FromSeconds(20)).Token;

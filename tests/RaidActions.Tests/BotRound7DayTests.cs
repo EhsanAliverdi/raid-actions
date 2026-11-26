@@ -205,7 +205,7 @@ public class BotRound7DayTests
         public Task<string?> FillSparringPitAsync(bool dryRun, CancellationToken ct) => Task.FromResult<string?>(null);
         public Task<int> ClaimPassRewardsAsync(bool dryRun, CancellationToken ct) { Passes++; return Task.FromResult(0); }
         public Task<int> CollectFreeAsync(bool dryRun, CancellationToken ct) => Task.FromResult(0);
-        public Task<ArtifactOutcome?> UpgradeArtifactAsync(int? minLevel, bool attempts, long keepSilver, bool dryRun, CancellationToken ct) => Task.FromResult<ArtifactOutcome?>(null);
+        public Task<ArtifactOutcome?> UpgradeArtifactAsync(int? minLevel, bool attempts, long keepSilver, bool dryRun, CancellationToken ct, int attemptsLeft = 1) => Task.FromResult<ArtifactOutcome?>(null);
     }
 
     [Fact]

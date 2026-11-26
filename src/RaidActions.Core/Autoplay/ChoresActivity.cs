@@ -72,7 +72,7 @@ public interface IChoresGame : IRefillGame
     /// <param name="minLevel">A quest's level.</param>
     /// <param name="attempts">A quest counting attempts: the next level only.</param>
     /// <param name="keepSilver">No upgrade below this much silver (0 for a quest).</param>
-    Task<ArtifactOutcome?> UpgradeArtifactAsync(int? minLevel, bool attempts, long keepSilver, bool dryRun, CancellationToken ct);
+    Task<ArtifactOutcome?> UpgradeArtifactAsync(int? minLevel, bool attempts, long keepSilver, bool dryRun, CancellationToken ct, int attemptsLeft = 1);
 }
 
 /// <param name="Attempts">Upgrade attempts made.</param>
@@ -455,7 +455,8 @@ public sealed class ChoresActivity(IChoresGame game) : IActivity
                 case "attempts" or "piece" or "advised":
                     var minLevel = job == "piece" ? ctx.QuestNeeds.FirstOrDefault(q => q.Kind == QuestNeedKind.ArtifactLevel)?.MinStage : null;
                     if (job == "advised") _upgradeAt = ctx.Utc + TimeSpan.FromMinutes(Math.Max(5, s.UpgradeEveryMinutes));
-                    var outcome = await game.UpgradeArtifactAsync(minLevel, job == "attempts", job == "advised" ? s.UpgradeKeepSilver : Math.Max(0, ctx.Settings.KeepSilver), ctx.DryRun, ct);
+                    var outcome = await game.UpgradeArtifactAsync(minLevel, job == "attempts", job == "advised" ? s.UpgradeKeepSilver : Math.Max(0, ctx.Settings.KeepSilver), ctx.DryRun, ct,
+                        attemptsLeft: Math.Max(1, ctx.QuestLeft(QuestNeedKind.ArtifactAttempts)));
                     if (outcome is null || ctx.DryRun)
                     {
                         _paused[job] = ctx.Utc + Pause;

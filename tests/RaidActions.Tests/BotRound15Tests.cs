@@ -24,7 +24,7 @@ public class BotRound15Tests
         public Task<string?> FillSparringPitAsync(bool dryRun, CancellationToken ct) => Task.FromResult<string?>(null);
         public Task<int> ClaimPassRewardsAsync(bool dryRun, CancellationToken ct) => Task.FromResult(0);
         public Task<int> CollectFreeAsync(bool dryRun, CancellationToken ct) { Calls.Add("free"); return Task.FromResult(FreeClaims); }
-        public Task<ArtifactOutcome?> UpgradeArtifactAsync(int? minLevel, bool attempts, long keepSilver, bool dryRun, CancellationToken ct) => Task.FromResult<ArtifactOutcome?>(null);
+        public Task<ArtifactOutcome?> UpgradeArtifactAsync(int? minLevel, bool attempts, long keepSilver, bool dryRun, CancellationToken ct, int attemptsLeft = 1) => Task.FromResult<ArtifactOutcome?>(null);
     }
 
     private static AutoplaySettings Settings() => new()

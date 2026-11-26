@@ -323,7 +323,7 @@ public sealed partial class NavigatingDriver(LiveGame game, UnityUi ui, Plan? pl
     /// top view has no back/close element memory can identify, when one is ambiguous, or when a click does not change the screen.
     /// Returns the screens it left, in order.
     /// </summary>
-    public async Task<List<string>> GoHome(UiAction a, CancellationToken ct, string? stopAt = null)
+    public async Task<List<string>> GoHome(UiAction a, CancellationToken ct, string? stopAt = null, IReadOnlySet<string>? stopViews = null)
     {
         var left = new List<string>();
         string? lastPath = null;
@@ -334,6 +334,8 @@ public sealed partial class NavigatingDriver(LiveGame game, UnityUi ui, Plan? pl
             var s = await Settled(ct, afterOwnClose: hop > 0);
             if (AtVillage(s)) return left;
             if (stopAt is not null && s.Top?.Name == stopAt) return left;
+            // Bot round 34 (screen graph): any of the target's screens on top ends the way back (the arena map over a closed Tag Team dialog, a mode's map).
+            if (stopViews is not null && s.Top?.Name is { } topName && stopViews.Contains(topName) && !AtVillage(s)) return left;
             var top = s.Top?.Name ?? throw new StopException("No view is on top.");
             var fresh = await Read(ct);
             var targets = fresh.Targets;

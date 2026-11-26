@@ -1,3 +1,4 @@
+using RaidActions.Game.Navigation;
 using RaidActions.Autoplay;
 using RaidActions.Game.Memory;
 using RaidExtractor.Autoplay;
@@ -39,19 +40,21 @@ public sealed partial class LivePlayGame : ITagArenaGame
             if (Top(s) is { } top && PlayTargets.IsTeamView(top)) { await Back(top, ct); continue; }
             if (targets.Any(t => t.Kind == "arena-tag"))
             {
+                _viaMapShortcut = false;
                 await Click("arena-tag", null, (_, scan) => scan().Targets.Any(t => t.Kind is "tag-opponent" or "tag-refresh"), "the Tag Team Arena opens", ct, within: TimeSpan.FromSeconds(12));
                 await Pause(1000, ct);
                 continue;
             }
             // The Classic Arena (or its HUD) over the map hides the Tag Team Arena's item (seen 2026-10-31): back to the map first.
             if (Top(s) is PlayTargets.ArenaDialogView or PlayTargets.ArenaHudView) { await Back(Top(s)!, ct); continue; }
+            if (_viaMapShortcut) { await MapShortcutFailed("Tag Team Arena", ct); continue; }
             if (Has(s, PlayTargets.ArenaMapView)) throw new PlayStopException($"The arena map is open but its Tag Team Arena is not recognised. Screen dump: {DumpScreen("tag arena")}");
             if (Top(s) == PlayTargets.BattleMenuView)
             {
                 await Click("mode-arena", null, (s2, _) => Has(s2, PlayTargets.ArenaMapView), "the arena map opens", ct);
                 continue;
             }
-            if (Top(s) is { } other && other != PlayTargets.VillageHudView && !Input.NavigatingDriver.AtVillage(s)) { await HomeAsync(Action("to the village"), ct); continue; }
+            if (Top(s) is { } other && other != PlayTargets.VillageHudView && !Input.NavigatingDriver.AtVillage(s)) { await Towards(s, NavScreen.ArenaMap, ct); continue; }
             await Click("village-battle", null, (s2, _) => Has(s2, PlayTargets.BattleMenuView) || Has(s2, PlayTargets.ArenaMapView), "the battle menu opens", ct);
         }
         throw new PlayStopException($"Could not reach the Tag Team Arena in 10 steps. Screen dump: {DumpScreen("tag arena not reached")}");

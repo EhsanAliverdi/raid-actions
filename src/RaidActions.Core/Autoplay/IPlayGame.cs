@@ -46,6 +46,9 @@ public interface IPlayGame : IRefillGame
     /// <summary>Back to the village with back/close elements only (waits out a running battle).</summary>
     Task GoHomeAsync(CancellationToken ct);
 
+    /// <summary>After an area was held or found locked (not an error): leaves its screens for the next step; the live game stops at the Battle menu when it is open (bot round 34), others go home.</summary>
+    Task LeaveAfterHoldAsync(CancellationToken ct) => GoHomeAsync(ct);
+
     /// <summary>The Classic Arena's battle tab, opened from wherever the game is (village → Battle → Arena → Classic), and its board.</summary>
     Task<ArenaBoard> OpenClassicArenaAsync(CancellationToken ct);
 

@@ -404,7 +404,7 @@ public sealed class AutoplayEngine(IReadOnlyList<IActivity> activities, IPlayGam
                 {
                     // Not open on this account yet: tried again later, never counted as an error.
                     ctx.Hold(act.Id, host.UtcNow + LockedHold, "not open yet: " + e.Message);
-                    try { await game.GoHomeAsync(ct); }
+                    try { await game.LeaveAfterHoldAsync(ct); }
                     catch (Exception home) when (home is not OperationCanceledException || !ct.IsCancellationRequested)
                     {
                         Remember(new AutoplayEvent(host.UtcNow, "engine", "error", "going home failed: " + home.Message));
@@ -415,7 +415,7 @@ public sealed class AutoplayEngine(IReadOnlyList<IActivity> activities, IPlayGam
                     // A game message the bot answered no (MessageBoxTable): not an error; the area rests, the full text is logged.
                     if (e.Hold > TimeSpan.Zero) ctx.Hold(act.Id, host.UtcNow + e.Hold, e.Message);
                     Remember(new AutoplayEvent(host.UtcNow, act.Id, "wait", e.Message));
-                    try { await game.GoHomeAsync(ct); }
+                    try { await game.LeaveAfterHoldAsync(ct); }
                     catch (Exception home) when (home is not OperationCanceledException || !ct.IsCancellationRequested)
                     {
                         Remember(new AutoplayEvent(host.UtcNow, "engine", "error", "going home failed: " + home.Message));

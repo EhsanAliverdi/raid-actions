@@ -1,3 +1,4 @@
+using RaidActions.Game.Navigation;
 using RaidActions.App.Input;
 using RaidActions.Autoplay;
 using RaidActions.Execution;
@@ -56,7 +57,9 @@ public sealed partial class LivePlayGame(LiveGame game, UnityUi ui, string folde
         return new GameResources(DateTime.UtcNow, R("Token"), R("Energy"), R("Gem"), timer, null, cap, All: new Dictionary<string, double>(account.Account.Resources), Level: account.Account.Level);
     }
 
-    public async Task GoHomeAsync(CancellationToken ct)
+    public Task GoHomeAsync(CancellationToken ct) => GoHomeCore(ct, keepBattleMenu: false);
+
+    private async Task GoHomeCore(CancellationToken ct, bool keepBattleMenu)
     {
         _nav.FitWindow();
         // A frozen game (2026-11-03: stuck in a Live Arena battle, no longer drawing, its UI unreadable): looked at again after 20 s, then restarted.
@@ -79,6 +82,12 @@ public sealed partial class LivePlayGame(LiveGame game, UnityUi ui, string folde
         {
             var outcome = await FinishLiveMatchAsync(AutoplaySettings.Load(ExtractorOutput).LiveArena, DateTime.UtcNow, ct);
             log($"autoplay: the Live Arena match under way ended: {outcome.Result}");
+        }
+        // After a hold: the Battle menu stays open when it is under the screens (bot round 34); never with a result or a battle up.
+        if (keepBattleMenu && await ReadState(ct) is var left && Has(left, PlayTargets.BattleMenuView) && !left.InBattle && !ScreenGraph.ResultOpen([.. left.Active.Select(v => v.Name)]))
+        {
+            await Towards(left, NavScreen.BattleMenu, ct);
+            return;
         }
         await HomeAsync(Action("go home"), ct);
     }
@@ -104,6 +113,9 @@ public sealed partial class LivePlayGame(LiveGame game, UnityUi ui, string folde
             if (Top(s) == PlayTargets.TeamView) { await Back(PlayTargets.TeamView, ct); continue; }
             if (Has(s, PlayTargets.ArenaMapView) && Top(s) is PlayTargets.ArenaMapView or PlayTargets.ArenaHudView)
             {
+                // Reached by closing another arena's dialog (bot round 34): if the map's Classic item cannot be read, the old way (village, Battle, Arena) follows.
+                if (_viaMapShortcut && !(await Read(ct)).Targets.Any(t => t.Kind == "arena-classic")) { await MapShortcutFailed("Classic Arena", ct); continue; }
+                _viaMapShortcut = false;
                 await Click("arena-classic", null, (s2, _) => OnArena(s2), "the Classic Arena opens", ct);
                 continue;
             }
@@ -112,7 +124,7 @@ public sealed partial class LivePlayGame(LiveGame game, UnityUi ui, string folde
                 await Click("mode-arena", null, (s2, _) => Has(s2, PlayTargets.ArenaMapView), "the arena map opens", ct);
                 continue;
             }
-            if (!NavigatingDriver.AtVillage(s)) { await TowardsBattleMenu(s, ct); continue; }
+            if (!NavigatingDriver.AtVillage(s)) { await Towards(s, NavScreen.ArenaMap, ct); continue; }
             await Click("village-battle", null, (s2, _) => Has(s2, PlayTargets.BattleMenuView) || Has(s2, PlayTargets.ArenaMapView), "the battle menu opens", ct);
         }
         throw new PlayStopException("Could not reach the Classic Arena in 8 steps.");
@@ -199,7 +211,7 @@ public sealed partial class LivePlayGame(LiveGame game, UnityUi ui, string folde
         }
     }
 
-    public string? TakeClickTiming() => ClickTiming.Drain();
+    public string? TakeClickTiming() { LogTravelSummary(); return ClickTiming.Drain(); }
 
     public Task<BattleOutcome> FightArenaOpponentAsync(long userId, bool dryRun, CancellationToken ct) => FightArena(userId, dryRun, TeamVariant.Default, ct);
 
@@ -1666,7 +1678,7 @@ public sealed partial class LivePlayGame(LiveGame game, UnityUi ui, string folde
         }
     }
 
-    private async Task<List<string>> HomeAsync(UiAction a, CancellationToken ct, string? stopAt = null)
+    private async Task<List<string>> HomeAsync(UiAction a, CancellationToken ct, string? stopAt = null, IReadOnlySet<string>? stopViews = null, bool quiet = false)
     {
         await DismissLevelUp(ct);
         await CloseChestWindow(ct);
@@ -1695,10 +1707,10 @@ public sealed partial class LivePlayGame(LiveGame game, UnityUi ui, string folde
             if (Top(s) == result) await LeaveResult(ct, result);
         }
         var sw = System.Diagnostics.Stopwatch.StartNew();
-        var left = await _nav.GoHome(a, ct, stopAt);
+        var left = await _nav.GoHome(a, ct, stopAt, stopViews);
         // The travel measured (plan/navigation.md): screens closed on the way back and the seconds it took.
         if (left.Count > 0) ClickTiming.Screen(sw.ElapsedMilliseconds / left.Count);
-        if (left.Count > 0) log($"{a.Text.Replace("autoplay: ", "autoplay: travel: ", StringComparison.Ordinal)}: {left.Count} screen(s) closed in {sw.Elapsed.TotalSeconds:0.0} s");
+        if (left.Count > 0 && !quiet) log($"{a.Text.Replace("autoplay: ", "autoplay: travel: ", StringComparison.Ordinal)}: {left.Count} screen(s) closed in {sw.Elapsed.TotalSeconds:0.0} s");
         return left;
     }
 
@@ -1706,10 +1718,7 @@ public sealed partial class LivePlayGame(LiveGame game, UnityUi ui, string folde
     /// Towards an area under the Battle menu (Ehsan 2026-11-12: "as I can see you go to the village always before the next"): when the Battle menu is
     /// under the screens open, only the screens above it are closed (no village and Battle again); otherwise the village.
     /// </summary>
-    private async Task<List<string>> TowardsBattleMenu(UiState s, CancellationToken ct) =>
-        s.Active.Any(v => v.Name == PlayTargets.BattleMenuView) && !s.Active.Any(v => v.Name.StartsWith("BattleFinish", StringComparison.Ordinal))
-            ? await HomeAsync(Action("back to the Battle menu"), ct, PlayTargets.BattleMenuView)
-            : await HomeAsync(Action("to the village"), ct);
+    private Task<List<string>> TowardsBattleMenu(UiState s, CancellationToken ct) => Towards(s, NavScreen.BattleMenu, ct);
 
     private static UiAction Action(string text) => new(ActionKind.OpenChampion, 0, "autoplay: " + text);
 }

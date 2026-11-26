@@ -1,3 +1,4 @@
+using RaidActions.Game.Navigation;
 using RaidActions.Autoplay;
 using RaidActions.Game.Memory;
 using RaidExtractor.Autoplay;
@@ -57,7 +58,7 @@ public sealed partial class LivePlayGame : ILiveArenaGame
                 }
                 continue;
             }
-            if (!Input.NavigatingDriver.AtVillage(s)) { await HomeAsync(Action("to the village"), ct); await ToVillage(ct); continue; }
+            if (!Input.NavigatingDriver.AtVillage(s)) { await Towards(s, NavScreen.BattleMenu, ct); continue; }
             await Click("village-battle", null, (s2, _) => Has(s2, PlayTargets.BattleMenuView), "the battle menu opens", ct);
         }
         throw new PlayStopException($"Live Arena was not reached. Screen dump: {DumpScreen("live arena not reached")}");

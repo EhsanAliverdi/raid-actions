@@ -211,3 +211,42 @@ public static class DayQuests
         }).Where(t => t.Total > 0),
     ];
 }
+
+/// <summary>
+/// The quest board kept live between reads (bot round 42; owner 27 Nov: "Use 12 Crypt Keys in Faction Wars" showed 5/12 after more than 18 keys were spent). The board and the needs
+/// were read once, at a quest read; the areas spend the needs down as they fight but the board's progress stayed as read. Found in the logs of 165078741: the 08:44 read said 5/12,
+/// the bot then played 9 more keys and the banner still said 5/12 (the quest id and the counter were right; the read was stale).
+/// </summary>
+public static class QuestProgress
+{
+    /// <summary>"5/12" as (5, 12); null when the text is not a count.</summary>
+    public static (int Done, int Of)? Parse(string? progress)
+    {
+        if (progress is null) return null;
+        var m = System.Text.RegularExpressions.Regex.Match(progress, @"^\s*(\d+)\s*/\s*(\d+)");
+        return m.Success ? (int.Parse(m.Groups[1].Value), int.Parse(m.Groups[2].Value)) : null;
+    }
+
+    /// <summary>
+    /// Brings the board's progress up to what the needs now say: a need that went down (the area spent it) moves its quest's count up by the same amount; a need that is gone
+    /// (spent to nothing) makes its quest done. <paramref name="before"/> are the needs at the last look. Returns whether the board changed.
+    /// </summary>
+    public static bool Sync(List<DayQuestItem> board, IReadOnlyList<QuestNeed> before, IReadOnlyList<QuestNeed> now)
+    {
+        var changed = false;
+        foreach (var b in before)
+        {
+            var current = now.FirstOrDefault(n => n.Tab == b.Tab && n.Text == b.Text);
+            var drop = b.Remaining - (current?.Remaining ?? 0);
+            if (drop <= 0) continue;
+            var at = board.FindIndex(q => q.Tab == b.Tab && q.Text == b.Text && q.State != DayState.Done);
+            if (at < 0) continue;
+            var q = board[at];
+            if (Parse(q.Progress) is not { } p) continue;
+            var done = current is null ? p.Of : Math.Min(p.Of, p.Done + drop);
+            board[at] = q with { Progress = $"{done}/{p.Of}", State = done >= p.Of ? DayState.Done : q.State };
+            changed = true;
+        }
+        return changed;
+    }
+}

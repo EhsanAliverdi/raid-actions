@@ -41,6 +41,16 @@ public static class CryptKeyPlan
         return null;
     }
 
+    /// <summary>
+    /// A crypt's keys in words (bot round 42; owner 27 Nov: a crypt has 12 keys a day and 6 more from the Tag Team quest, up to 18): "6 of 18 keys used". The allowance is the keys used today
+    /// (counted by the bot) plus the keys there are now.
+    /// </summary>
+    public static string KeyWords(int usedToday, int keysNow)
+    {
+        var total = Math.Max(0, usedToday) + Math.Max(0, keysNow);
+        return $"{Math.Max(0, usedToday)} of {total} keys used";
+    }
+
     /// <summary>Whether the result screen's Replay may be pressed: the keys cover the next battle (cost x multiplier).</summary>
     public static bool MayReplay(int keysLeft, int stageCost, int multiplier) => keysLeft >= stageCost * Math.Max(1, multiplier);
 }

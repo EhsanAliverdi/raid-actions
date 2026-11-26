@@ -314,6 +314,9 @@ public sealed class FactionWarsActivity(IFactionWarsGame game) : IActivity
                 {
                     _wins++;
                     _defeatsInARow[c.Name] = 0;
+                    // Bot round 42: "Use 12 Crypt Keys in Faction Wars" counts the keys spent; the need and the board follow each win (a loss costs no key) instead of waiting for a quest read.
+                    ctx.Day.Bump($"{Id}:{c.Faction}:keys", spent);
+                    ctx.QuestNeeds = [.. ctx.QuestNeeds.Select(n => n.Kind == QuestNeedKind.FactionWars ? n with { Remaining = n.Remaining - spent } : n).Where(n => n.Remaining > 0)];
                     // The quest is met for now (the next quest pass reads the real progress).
                     if (stage % 7 == 0) ctx.QuestNeeds.RemoveAll(n => n.Kind == QuestNeedKind.FactionWarsBoss && n.Remaining <= 1);
                 }
@@ -359,11 +362,12 @@ public sealed class FactionWarsActivity(IFactionWarsGame game) : IActivity
     {
         var runs = ctx.Day.Count($"{Id}:{c.Faction}:runs");
         var left = RunsLeft(c, s, out var superRaid);
+        var keys = CryptKeyPlan.KeyWords(ctx.Day.Count($"{Id}:{c.Faction}:keys"), c.Keys);
         var label = $"Faction Wars: {c.Name}" + (superRaid ? " (Super Raid)" : "");
-        if (left > 0) return new DayItem($"{Id}:{c.Faction}", "Keys", label, DayState.Todo, runs, left, null);
+        if (left > 0) return new DayItem($"{Id}:{c.Faction}", "Keys", label, DayState.Todo, runs, left, null, Status: keys);
         var used = c.Keys <= 0;   // the keys come back at the reset: none left is the day's allowance used (bot round 30), whether or not this bot counted the runs
         var why = used ? "all keys used today" : "the keys left are kept back";
-        return new DayItem($"{Id}:{c.Faction}", "Keys", label, runs > 0 || used ? DayState.Done : DayState.Cannot, runs, 0, why);
+        return new DayItem($"{Id}:{c.Faction}", "Keys", label, runs > 0 || used ? DayState.Done : DayState.Cannot, runs, 0, why, Status: keys);
     }
 
     /// <summary>The runs the crypt's keys still pay for at the stage the next run plays (0: none; a Super Raid run costs the multiplier times the stage's keys).</summary>

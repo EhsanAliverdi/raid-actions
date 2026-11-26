@@ -375,6 +375,8 @@ public sealed class LiveAutoplayHost(string dir, Action<string> print, bool watc
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
     }
 
+    public void SaveReview(TurnReviewRecord review) => TurnReview.Append(dir, review with { Account = (RaidExtractor.OutputLayout.GameId(dir) ?? 0).ToString() });
+
     public void SaveEnergyToday(RaidExtractor.Autoplay.EnergyToday plan)
     {
         try { plan.Save(dir); }

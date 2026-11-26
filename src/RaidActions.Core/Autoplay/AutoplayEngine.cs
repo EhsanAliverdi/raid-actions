@@ -83,6 +83,9 @@ public interface IAutoplayHost
     /// <summary>Keeps the day record (today-&lt;date&gt;.json) for the next bot and the banner.</summary>
     void SaveDay(DayRecord day) { }
 
+    /// <summary>Keeps the turn review (review-&lt;game day&gt;.jsonl, bot round 42) for the banner's "Last turn" tab and the owner.</summary>
+    void SaveReview(TurnReviewRecord review) { }
+
     /// <summary>Keeps the energy plan of the day (energy-today.json, bot round 30) for the app's "Energy today" page.</summary>
     void SaveEnergyToday(RaidExtractor.Autoplay.EnergyToday plan) { }
 
@@ -101,6 +104,8 @@ public sealed class AutoplayEngine(IReadOnlyList<IActivity> activities, IPlayGam
 {
     private static readonly TimeSpan Tick = TimeSpan.FromSeconds(5);
     private readonly List<AutoplayEvent> _recent = [];
+    private readonly List<AutoplayEvent> _turnEvents = [];
+    private DateTime _turnStart;
     private const int MaxTurnsInARow = 3;
     private string? _lastArea;
     private int _sameArea;
@@ -209,6 +214,7 @@ public sealed class AutoplayEngine(IReadOnlyList<IActivity> activities, IPlayGam
         if (saved.TryGetValue(PlayedKey, out var played))
             try { _lastPlayedUtc = System.Text.Json.JsonSerializer.Deserialize<Dictionary<string, DateTime>>(played) ?? []; }
             catch (System.Text.Json.JsonException) { }
+        _turnStart = host.UtcNow;
         var errors = 0;
         var sessionEnd = host.UtcNow + Jitter(settings.Pacing.SessionMinutes);
         try
@@ -759,7 +765,12 @@ public sealed class AutoplayEngine(IReadOnlyList<IActivity> activities, IPlayGam
             ctx.Day = host.LoadDay(now) is { } kept && kept.IsDay(now) ? kept : DayRecord.New(now);
             ctx.QuestsStale = true;   // a new game day: new quests
         }
-        if (ctx.Day.QuestsReadUtc is not null) ctx.Day.Needs = [.. ctx.QuestNeeds];
+        if (ctx.Day.QuestsReadUtc is not null)
+        {
+            // Bot round 42: the board's progress follows what the areas spent since the read (the banner showed 5/12 crypt keys after 18 were used).
+            QuestProgress.Sync(ctx.Day.Board, ctx.Day.Needs, ctx.QuestNeeds);
+            ctx.Day.Needs = [.. ctx.QuestNeeds];
+        }
         if (ctx.LastResources?.Level is { } level and > 0) ctx.Day.Level = level;
         // The account read is a daily job too (bot round 28, Daily chores): done once the account has been read today.
         if (ctx.LastResources is { } read && ctx.Day.IsDay(read.Utc))
@@ -812,13 +823,32 @@ public sealed class AutoplayEngine(IReadOnlyList<IActivity> activities, IPlayGam
     {
         SaveStates();
         Remember(new AutoplayEvent(host.UtcNow, "engine", error ? "error" : "stop", "Auto Play stopped: " + why));
+        ReviewTurn(why);
         (_engine, _detail, _next) = (error ? "error" : "stopped", why, null);
         WriteStatus();
         return why;
     }
 
+    /// <summary>
+    /// Bot round 42 (owner 27 Nov): at the end of every turn, what was done, what is left and why, and what would have been better; one line in review-&lt;day&gt;.jsonl and the words in bot.log.
+    /// </summary>
+    private void ReviewTurn(string why)
+    {
+        if (_ctx is not { } ctx || _once || dryRun) return;
+        try
+        {
+            var full = activities.Where(a => a.IsEnabled(ctx.Settings) && a.Full(ctx)).Select(a => a.Id).ToHashSet();
+            var facts = new ReviewFacts(ctx.Resource("Energy"), ctx.Clocks["Energy"].Cap, full);
+            var r = TurnReview.Build("", _turnEvents, _turnStart, host.UtcNow, why, ctx.Day.Items, facts);
+            host.SaveReview(r);
+            foreach (var line in r.Lines) host.Event(new AutoplayEvent(host.UtcNow, "review", "summary", line));
+        }
+        catch (Exception e) when (e is InvalidOperationException or IOException or KeyNotFoundException or ArgumentException) { }
+    }
+
     private void Remember(AutoplayEvent e)
     {
+        if (e.Area != "review") _turnEvents.Add(e);
         _recent.Add(e);
         if (_recent.Count > 50) _recent.RemoveAt(0);
         host.Event(e);

@@ -36,7 +36,7 @@ public sealed partial class LivePlayGame
     /// </summary>
     private async Task<List<string>?> TryQuestGo(UiState s, NavScreen place, CancellationToken ct)
     {
-        var stack = s.Active.Where(v => v.Visible).Select(v => v.Name).ToList();
+        var stack = s.Active.Select(v => v.Name).ToList();
         var gos = ReadSync().Targets.Where(t => t.Kind == "quest-go").ToList();
         if (gos.Count == 0) return null;
         var type = ScreenGraph.GoFor(stack, place, gos.Select(t => t.Note));
@@ -62,7 +62,9 @@ public sealed partial class LivePlayGame
     private async Task<List<string>> Towards(UiState s, NavScreen target, CancellationToken ct, NavScreen? place = null)
     {
         if (place is { } p && await TryQuestGo(s, p, ct) is { } viaGo) return viaGo;
-        var stack = s.Active.Where(v => v.Visible).Select(v => v.Name).ToList();
+        // Bot round 38: every open view, hidden ones too (live 26 Nov: ArenaDialog is the only visible view of a Classic Arena, the HUD and the Battle menu under it are hidden,
+        // so the old count said 2 taps for a trip the village way would have made 4: "saved about 0 s").
+        var stack = s.Active.Select(v => v.Name).ToList();
         var plan = ScreenGraph.Plan(stack, target);
         var from = ScreenGraph.Describe(s.Top?.Name);
         var to = ScreenGraph.Node(target).Label;

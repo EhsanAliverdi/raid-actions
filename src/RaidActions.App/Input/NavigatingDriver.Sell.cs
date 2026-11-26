@@ -332,18 +332,42 @@ public sealed partial class NavigatingDriver
         (s1, _) = await Read(ct);
         if (s1.ChampionScreen?.DetailsTab != 0)
             await Click(a, "gear-tab", 1, null, (s2, _) => s2.ChampionScreen?.DetailsTab == 0, "the gear tab is on", ct);
-        try
+        // Bot round 38 (live 26 Nov 18:20, 163404481, chores gear step): two slot taps came to nothing, then "gear-slot Weapon: not fully visible (outside its scroll viewport)"
+        // and the step failed (the screenshots show a 896x504 window, nothing scrolled: an offers overlay opened over the champion screen and the gear panel slid out
+        // behind it). A lost tap is sent again up to three times; between them the screen settles: an overlay over the champion screen is closed the usual way
+        // (the champion screen opened again), a panel still sliding is waited for until the slot is whole again.
+        for (var attempt = 1; ; attempt++)
         {
-            await Click(a, "gear-slot", null, slot, (_, t) => t.Any(x => x.Kind == "inventory-item" && x.Active), $"the {UiTargets.DisplayName(slot)} picker shows pieces", ct);
-        }
-        catch (StopException e)
-        {
-            // A slot click the game ignored (still loading): once more after a pause, only when nothing else opened.
-            var (s2, t2) = await Read(ct);
-            if (s2.Top?.Name != UiState.ChampionScreenView || s2.ChampionScreen?.InventoryArtifactId is not null || t2.Any(x => x.Kind == "inventory-item" && x.Active)) throw;
-            log($"{e.Message} Clicking the slot once more.");
-            await Task.Delay(2000, ct);
-            await Click(a, "gear-slot", null, slot, (_, t) => t.Any(x => x.Kind == "inventory-item" && x.Active), $"the {UiTargets.DisplayName(slot)} picker shows pieces", ct);
+            try
+            {
+                await Click(a, "gear-slot", null, slot, (_, t) => t.Any(x => x.Kind == "inventory-item" && x.Active), $"the {UiTargets.DisplayName(slot)} picker shows pieces", ct);
+                return;
+            }
+            catch (StopException e) when (attempt < 3)
+            {
+                var (s2, t2) = await Read(ct);
+                // Something else opened (the piece's popup, the picker): not a lost tap.
+                if (s2.ChampionScreen?.InventoryArtifactId is not null || t2.Any(x => x.Kind == "inventory-item" && x.Active)) throw;
+                if (s2.Top?.Name != UiState.ChampionScreenView)
+                {
+                    log($"{e.Message} {s2.Top?.Name ?? "an unknown screen"} is over the champion screen: closing it and opening the champion screen again.");
+                    await GoHome(a, ct);
+                    await OpenChampions(a, ct);
+                    await Task.Delay(3000, ct);
+                    await Settled(ct);
+                    var (s3, t3) = await Read(ct);
+                    if (s3.ChampionScreen?.DetailsTab != 0 && t3.Any(x => x.Kind == "gear-tab" && x.NotClickable is null))
+                        await Click(a, "gear-tab", 1, null, (s4, _) => s4.ChampionScreen?.DetailsTab == 0, "the gear tab is on", ct);
+                    continue;
+                }
+                log($"{e.Message} Waiting for the slot, then clicking it once more.");
+                for (var wait = 0; wait < 8; wait++)
+                {
+                    await Task.Delay(1000, ct);
+                    var (_, t4) = await Read(ct);
+                    if (UiTargets.Resolve(t4, "gear-slot", slot: slot).Target is not null) break;
+                }
+            }
         }
     }
 

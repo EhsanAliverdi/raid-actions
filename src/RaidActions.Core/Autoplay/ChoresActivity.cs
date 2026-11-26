@@ -419,6 +419,8 @@ public sealed class ChoresActivity(IChoresGame game) : IActivity
                     _gemsAt = ctx.Utc + GemsLookEvery;
                     var mine = await game.CollectGemMineAsync(ctx.DryRun, ct);
                     Judge("gems", mine.Gems);
+                    // Bot round 38: the next look follows the Mine's own state (read through VillageContext._gemMine), not only the 3-hour timer; a collect starts it empty.
+                    if (mine.Before is { } seen && !mine.Collected && !ctx.DryRun) _gemsAt = ctx.Utc + seen.NextLook(GemsLookEvery);
                     if (mine.Text == GemMineOutcome.NotSupported.Text) return "";
                     _gems += mine.Gems;
                     if (mine.Collected) return Report(ctx, "gems", mine.Text);

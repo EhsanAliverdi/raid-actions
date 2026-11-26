@@ -1540,6 +1540,19 @@
         }
       }
     },
+    "Client.ViewModel.Contextes.VillageContext": {
+      "kind": "class",
+      "offsetsRelativeTo": "object",
+      "fields": {
+        "_gemMine": {
+          "offset": "0x78",
+          "type": "GemMineBuildingContext",
+          "field": "_gemMine",
+          "source": "field",
+          "status": "direct"
+        }
+      }
+    },
     "Client.ViewModel.Contextes.VillageHUDContext": {
       "kind": "class",
       "offsetsRelativeTo": "object",

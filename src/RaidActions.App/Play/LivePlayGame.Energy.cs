@@ -467,6 +467,30 @@ public sealed partial class LivePlayGame : IEnergyGame
                 _closedOnMap.Regions.Add(p.Region);
     }
 
+    /// <summary>
+    /// Bot round 38: a dungeon result on top and the next stop is a dungeon: the result's WorldMapButton opens the Dungeons map (one tap), where OpenDungeon reads the tiles,
+    /// instead of Lobby (village, an offer, Battle, Dungeons). False when the button is not there or the map did not open (the Lobby way follows).
+    /// </summary>
+    private async Task<bool> TryResultToMap(UiState s, CancellationToken ct)
+    {
+        if (Top(s) != PlayTargets.DungeonResultView) return false;
+        if (!(await Read(ct)).Item2.Any(t => t.Kind == "result-map" && t.NotClickable is null)) return false;
+        try
+        {
+            await Click("result-map", null, (s2, _) => !Has(s2, PlayTargets.DungeonResultView), "the dungeon result's map button opens the Dungeons map", ct, view: PlayTargets.DungeonResultView, within: TimeSpan.FromSeconds(8));
+        }
+        catch (PlayStopException e) when (!ct.IsCancellationRequested)
+        {
+            log($"autoplay: travel: the result's map button did not work ({Short(e.Message)}): the Lobby way");
+            return false;
+        }
+        _openDungeon = null;
+        await Settled(ct);
+        log("autoplay: travel: from the dungeon result to the Dungeons map by its map button (1 tap)");
+        _trips.Add(new NavTrip("the dungeon result", "the Dungeons map", "the result's map button", 1, 2.2, 4));
+        return true;
+    }
+
     /// <summary>The dungeon's stage list on top, from wherever the game is (village → Battle → Dungeons → the dungeon's tile).</summary>
     private async Task OpenDungeon(string region, CancellationToken ct)
     {
@@ -475,7 +499,7 @@ public sealed partial class LivePlayGame : IEnergyGame
         {
             var s = await Settled(ct);
             if (s.InBattle && !Has(s, PlayTargets.DungeonResultView)) { await WaitBattle(ct, PlayTargets.DungeonResultView); continue; }
-            if (Has(s, PlayTargets.DungeonResultView)) { await LeaveResult(ct, PlayTargets.DungeonResultView); continue; }
+            if (Has(s, PlayTargets.DungeonResultView)) { if (!await TryResultToMap(s, ct)) await LeaveResult(ct, PlayTargets.DungeonResultView); continue; }
             if (Has(s, PlayTargets.TwinsResultView)) { await LeaveResult(ct, PlayTargets.TwinsResultView); continue; }
             if (Top(s) is { } top && PlayTargets.IsTeamView(top)) { await Back(top, ct); continue; }
             var (_, targets, _) = await Read(ct);

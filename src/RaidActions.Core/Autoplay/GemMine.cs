@@ -9,6 +9,21 @@ public sealed record GemMineState(bool? Locked, bool? Full, bool? CollectAvailab
     /// <summary>Gems wait: the game's own collect flag, or (flag not read) a mined count above zero. A locked mine has none.</summary>
     public bool Waiting => Locked != true && (CollectAvailable ?? (Mined ?? 0) > 0);
 
+    /// <summary>
+    /// Bot round 38: when to look again, from what the game says instead of a fixed timer: a nearly full mine (the cap stops it mining) soon, a collect flag that is up now, an
+    /// empty one at the longest. <paramref name="longest"/> is the old fixed look; never under 20 minutes.
+    /// </summary>
+    public TimeSpan NextLook(TimeSpan longest)
+    {
+        var shortest = TimeSpan.FromMinutes(20);
+        if (Locked == true) return longest;
+        if (Full == true || CollectAvailable == true) return shortest;
+        if (Mined is not { } m || Max is not { } x || x <= 0) return longest;
+        var left = Math.Clamp((x - m) / (double)x, 0, 1);
+        var wait = TimeSpan.FromTicks((long)(longest.Ticks * left));
+        return wait < shortest ? shortest : wait > longest ? longest : wait;
+    }
+
     public string Describe() =>
         Locked == true ? "locked"
         : $"{(Mined is { } m ? m.ToString("N0") : "?")} of {(Max is { } x ? x.ToString("N0") : "?")} gems mined{(Full == true ? ", full" : "")}, collect {(CollectAvailable is { } c ? (c ? "available" : "not available") : "not read")}";

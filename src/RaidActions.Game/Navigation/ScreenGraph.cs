@@ -79,7 +79,7 @@ public static class ScreenGraph
     /// </summary>
     public static readonly IReadOnlyDictionary<string, IReadOnlyList<(string Button, NavScreen? Lands)>> ResultExits = new Dictionary<string, IReadOnlyList<(string, NavScreen?)>>
     {
-        ["BattleFinishDungeonDialog"] = [("Replay", null), ("Next stage", null), ("Lobby", NavScreen.Village)],
+        ["BattleFinishDungeonDialog"] = [("Replay", null), ("Next stage", null), ("WorldMap", NavScreen.Dungeons), ("Lobby", NavScreen.Village)],
         ["BattleFinishArenaDialog"] = [("Return to Arena", NavScreen.ClassicArena)],
         ["BattleFinishArena3x3Dialog"] = [("Continue", NavScreen.TagArena)],
         ["BattleFinishLiveArenaDialog"] = [("Continue", NavScreen.LiveArena)],

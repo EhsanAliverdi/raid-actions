@@ -241,6 +241,36 @@ public class PlayTargetsTests
         Assert.EndsWith("GemsCounter_h", t.Path);
     }
 
+    [Fact]
+    public void The_gem_Mine_state_is_read_through_the_village_context_when_no_node_carries_the_buildings()
+    {
+        // Live 26 Nov 18:19: "collected 2 gems from the Mine (state not read)". VillageView carries VillageContext, whose _gemMine (0x78) is the building's context.
+        var g = new Objects();
+        var mine = g.Add(new() { ["_locked"] = g.Prop(false), ["_isFull"] = g.Prop(false), ["_collectAvailable"] = g.Prop(true), ["_minedGems"] = g.Prop(420), ["_maxMinedGems"] = g.Prop(1500) });
+        var village = g.Ctx("Client.ViewModel.Contextes.VillageContext", new() { ["_gemMine"] = mine });
+        var scan = PlayTargets.Scan(Tree("VillageHUD",
+            N("Village", 1, ctx: village),
+            N("Village/BuildingUI", 10, binding: "GemMine"),
+            N("Village/BuildingUI/GemsCounter_h", 20, interactable: true)), g);
+        Assert.NotNull(scan.GemMine);
+        Assert.True(scan.GemMine!.Waiting);
+        Assert.Equal(420, scan.GemMine.Mined);
+        Assert.Equal(1500, scan.GemMine.Max);
+        Assert.Contains("420", scan.Targets.Single(x => x.Kind == "village-gems").Note);
+    }
+
+    [Fact]
+    public void The_dungeon_result_gets_a_map_target_from_its_one_WorldMapButton()
+    {
+        var g = new Objects();
+        var scan = PlayTargets.Scan(Tree("BattleFinishDungeonDialog",
+            N("Dlg/LobbyButton", 10, interactable: true),
+            N("Dlg/WorldMapButton", 20, interactable: true),
+            N("Dlg/ReplayButton", 30, interactable: true)), g);
+        Assert.EndsWith("WorldMapButton", scan.Targets.Single(t => t.Kind == "result-map").Path);
+        Assert.Contains("result-map", PlayTargets.Kinds);
+    }
+
     [Theory]
     [InlineData("Arena Tokens", "x5 Arena Tokens for you", true)]
     [InlineData("Compensation", "Tokens", true)]

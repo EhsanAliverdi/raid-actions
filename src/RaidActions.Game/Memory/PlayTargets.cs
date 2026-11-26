@@ -321,11 +321,20 @@ public static partial class PlayTargets
     private const string BoolProperty = "Client.MVVM.Base.ViewModel.Properties.BoolProperty";
     private const string StringProperty = "Client.MVVM.Base.ViewModel.Properties.StringProperty";
     private const string GemMineBuilding = "Client.ViewModel.Contextes.Village.GemMineBuildingContext";
+    private const string VillageContextClass = "Client.ViewModel.Contextes.VillageContext";
+
+    /// <summary>The Mine's state from its building context (bot round 29 fields; round 38 reaches the context through VillageContext._gemMine).</summary>
+    internal static RaidActions.Autoplay.GemMineState ReadGemMine(IGameObjects g, ulong cx, List<string> notes) => new(
+        Try(() => BoolValue(g, g.Ref(cx, GemMineBuilding, "_locked")), null, notes, "GemMineBuildingContext._locked"),
+        Try(() => BoolValue(g, g.Ref(cx, GemMineBuilding, "_isFull")), null, notes, "GemMineBuildingContext._isFull"),
+        Try(() => BoolValue(g, g.Ref(cx, GemMineBuilding, "_collectAvailable")), null, notes, "GemMineBuildingContext._collectAvailable"),
+        Try(() => IntValue(g, g.Ref(cx, GemMineBuilding, "_minedGems")), null, notes, "GemMineBuildingContext._minedGems"),
+        Try(() => IntValue(g, g.Ref(cx, GemMineBuilding, "_maxMinedGems")), null, notes, "GemMineBuildingContext._maxMinedGems"));
 
     /// <summary>The kinds Auto Play may click (each flow narrows it further; the spending ones only in a real run).</summary>
     public static readonly IReadOnlySet<string> Kinds = new HashSet<string>
     {
-        "result-replay", "result-next", "result-team",
+        "result-replay", "result-next", "result-team", "result-map",
         "village-battle", "village-inbox", "mode-arena", "arena-classic", "arena-tab", "arena-opponent", "arena-refresh", "team-start",
         "battle-auto", "battle-speed", "inbox-collect", "result-close", "mode-fw", "fw-crypt", "fw-stage", "mode-cc", "cc-level", "team-pick", "team-slot",
         "cc-difficulty", "cc-difficulty-item", "team-filter", "team-filter-vault", "filter-hide",
@@ -1454,6 +1463,14 @@ public static partial class PlayTargets
                 if (hits.Count == 1) targets.Add(Make(kind, $"{t.View}: {label}", hits[0], hits[0], hits[0].Name));
             }
 
+        // Bot round 38: the dungeon result's WorldMapButton opens the Dungeons map (BattleFinishDungeonDialogContext.WorldMapViewKey = DungeonsMap in the 11.95 dump),
+        // so the next dungeon is one tap from the result instead of Lobby, village, Battle, Dungeons. Only on the dungeon result, only when exactly one such button.
+        if (t.View == DungeonResultView)
+        {
+            var maps = nodes.Where(x => x.Name == "WorldMapButton" && x.Interactable is not null && x.ActiveInHierarchy && x.Screen is not null).ToList();
+            if (maps.Count == 1) targets.Add(Make("result-map", $"{t.View}: Dungeons map", maps[0], maps[0], maps[0].Name));
+        }
+
         // The Tag Team Arena's result screens (BattleFinishArena3x3RewardDialog, seen 2026-10-31: prizes and the league bar, no button) close
         // on a tap: the target is the empty strip near the bottom.
         // Live Arena's result (2026-11-03) too: its RETURN TO ARENA bar at the bottom is no element.
@@ -1985,26 +2002,30 @@ public static partial class PlayTargets
         for (var i = 0; i < nodes.Count; i++)
         {
             if (nodes[i].Context?.Class != GemMineBuilding) continue;
-            var cx = nodes[i].Context!.Address;
-            gemMine = new RaidActions.Autoplay.GemMineState(
-                Try(() => BoolValue(g, g.Ref(cx, GemMineBuilding, "_locked")), null, notes, "GemMineBuildingContext._locked"),
-                Try(() => BoolValue(g, g.Ref(cx, GemMineBuilding, "_isFull")), null, notes, "GemMineBuildingContext._isFull"),
-                Try(() => BoolValue(g, g.Ref(cx, GemMineBuilding, "_collectAvailable")), null, notes, "GemMineBuildingContext._collectAvailable"),
-                Try(() => IntValue(g, g.Ref(cx, GemMineBuilding, "_minedGems")), null, notes, "GemMineBuildingContext._minedGems"),
-                Try(() => IntValue(g, g.Ref(cx, GemMineBuilding, "_maxMinedGems")), null, notes, "GemMineBuildingContext._maxMinedGems"));
+            gemMine = ReadGemMine(g, nodes[i].Context!.Address, notes);
             // The bubble: the building's own button (or the node itself), where it is on screen now.
             if (SelfAndBelow(i).FirstOrDefault(c => c.Interactable is not null && c.ActiveInHierarchy && c.Screen is not null) is { } bubble)
                 targets.Add(Make("village-gems", "village: the Mine's gem bubble", nodes[i], bubble, gemMine.Describe()));
             break;
         }
+        // Bot round 38 (live 26 Nov 18:19: "collected 2 gems from the Mine (state not read)"): no node carries the building's context (the BuildingUI 'GemMine' view has none),
+        // but the village's own context (VillageView, VillageContext) holds it: VillageContext._gemMine (0x78 in the 11.95 dump). Read the state from there.
+        if (gemMine is null)
+            for (var i = 0; i < nodes.Count; i++)
+            {
+                if (nodes[i].Context?.Class != VillageContextClass) continue;
+                var mineCx = Try(() => g.Ref(nodes[i].Context!.Address, VillageContextClass, "_gemMine"), 0UL, notes, "VillageContext._gemMine");
+                if (mineCx != 0) gemMine = ReadGemMine(g, mineCx, notes);
+                break;
+            }
         // Live 26 Nov 14:06 and 14:20 (both "state not read"): no node carries a GemMineBuildingContext. The village scene binds the Mine as BuildingUI 'GemMine' with no
         // context of its own (2 Nov dump: its child GemsCounter_h is the clickable bubble), so the bubble is found by that binding and the fixed spot stays a last resort.
-        if (gemMine is null)
+        if (!targets.Any(x => x.Kind == "village-gems"))
             for (var i = 0; i < nodes.Count; i++)
             {
                 if (nodes[i].Name != "BuildingUI" || nodes[i].BindingPath != "GemMine") continue;
                 if (SelfAndBelow(i).FirstOrDefault(c => c.Interactable is not null && c.ActiveInHierarchy && c.Screen is not null) is { } bubble)
-                    targets.Add(Make("village-gems", "village: the Mine's gem bubble (by the building's binding)", nodes[i], bubble, "state not read"));
+                    targets.Add(Make("village-gems", "village: the Mine's gem bubble (by the building's binding)", nodes[i], bubble, gemMine?.Describe() ?? "state not read"));
                 break;
             }
 

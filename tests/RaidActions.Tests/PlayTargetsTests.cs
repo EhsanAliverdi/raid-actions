@@ -227,6 +227,20 @@ public class PlayTargetsTests
         Assert.EndsWith("/AutoButton", battle.Targets.Single(t => t.Kind == "battle-auto").Path);
     }
 
+    [Fact]
+    public void The_gem_Mine_bubble_is_found_by_the_buildings_binding_when_no_node_carries_its_context()
+    {
+        // Live 26 Nov 14:06 and 14:20: "state not read"; the 2 Nov village dump has BuildingUI 'GemMine' (no context) with the clickable GemsCounter_h under it.
+        var g = new Objects();
+        var scan = PlayTargets.Scan(Tree("VillageHUD",
+            N("Village/BuildingUI", 10, binding: "GemMine"),
+            N("Village/BuildingUI/GemsCounter_h", 20, interactable: true),
+            N("Village/BuildingUI2", 60, binding: "Market")), g);
+        Assert.Null(scan.GemMine);
+        var t = scan.Targets.Single(x => x.Kind == "village-gems");
+        Assert.EndsWith("GemsCounter_h", t.Path);
+    }
+
     [Theory]
     [InlineData("Arena Tokens", "x5 Arena Tokens for you", true)]
     [InlineData("Compensation", "Tokens", true)]

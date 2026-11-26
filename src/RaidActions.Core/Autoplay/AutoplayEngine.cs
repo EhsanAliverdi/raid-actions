@@ -259,7 +259,7 @@ public sealed class AutoplayEngine(IReadOnlyList<IActivity> activities, IPlayGam
                     await Idle("waiting", "no input reaches the game: " + blocked, now + TimeSpan.FromMinutes(1), ct, untilOnly: true);
                     continue;
                 }
-                if (host.PersonLastInputUtc() is { } person && now - person < TimeSpan.FromMinutes(Math.Max(0, p.YieldToPersonMinutes)) && now >= _noYieldUntil)
+                if (p.YieldToPersonMinutes > 0 && host.PersonLastInputUtc() is { } person && now - person < TimeSpan.FromMinutes(p.YieldToPersonMinutes) && now >= _noYieldUntil)
                 {
                     // "Resume now" on the banner (not the app's pause): the person's input is ignored for a while, so the bot goes on at once.
                     if (host.TakeResumeNow())

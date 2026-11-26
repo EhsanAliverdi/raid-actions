@@ -1997,6 +1997,16 @@ public static partial class PlayTargets
                 targets.Add(Make("village-gems", "village: the Mine's gem bubble", nodes[i], bubble, gemMine.Describe()));
             break;
         }
+        // Live 26 Nov 14:06 and 14:20 (both "state not read"): no node carries a GemMineBuildingContext. The village scene binds the Mine as BuildingUI 'GemMine' with no
+        // context of its own (2 Nov dump: its child GemsCounter_h is the clickable bubble), so the bubble is found by that binding and the fixed spot stays a last resort.
+        if (gemMine is null)
+            for (var i = 0; i < nodes.Count; i++)
+            {
+                if (nodes[i].Name != "BuildingUI" || nodes[i].BindingPath != "GemMine") continue;
+                if (SelfAndBelow(i).FirstOrDefault(c => c.Interactable is not null && c.ActiveInHierarchy && c.Screen is not null) is { } bubble)
+                    targets.Add(Make("village-gems", "village: the Mine's gem bubble (by the building's binding)", nodes[i], bubble, "state not read"));
+                break;
+            }
 
         if (rows is not null || free is not null || tab is not null) arena = new ArenaBoardRead(rows ?? [], free, freeText, loading, tab);
         return new PlayScan(targets, arena, auto, result, hud, inbox, notes.Distinct().ToList(), crypts, stages, team?.Distinct().ToList(), pve, ccLevels, picks, ccDifficulty,

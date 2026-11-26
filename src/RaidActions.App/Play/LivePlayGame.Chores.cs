@@ -1134,8 +1134,16 @@ public sealed partial class LivePlayGame : IChoresGame
         else
         {
             // The context could not be read (offsets, or the village scene was not among the views read): the old fixed spot, confirmed by the gem count all the same.
-            log("autoplay: the gem Mine's context was not read; its old spot is tapped and the gem count decides");
-            kind = "village-gems-spot";
+            if (bubble is not null)
+            {
+                log("autoplay: the gem Mine's context was not read; its bubble is tapped (found by the building's binding) and the gem count decides");
+                kind = "village-gems";
+            }
+            else
+            {
+                log("autoplay: the gem Mine's context and bubble were not read; its old spot is tapped and the gem count decides");
+                kind = "village-gems-spot";
+            }
         }
         if (dryRun) return new GemMineOutcome($"dry run: the Mine would be tapped ({mine?.Describe() ?? "state not read"})", 0, mine is not null, false, mine);
         var before = await GemCount(ct);

@@ -167,6 +167,11 @@ public static class ScreenGraph
             var closes = stack.Skip((top >= 0 ? top : LastIndex(stack, node.Views)) + 1).Count(v => !Ignored(v));
             return new NavPlan(target, node.Id, new HashSet<string>(node.TopViews), closes, [.. chain.Skip(i + 1).Select(n => new NavHop(n.OpenKind!, n.Id))], viaVillage, false);
         }
+        // Bot round 37 (live 26 Nov: 10 of 10 trips after 14:18 went "by the village", saved 0 s): the target's own view is not among the visible views (the game hides the Battle
+        // menu under the arena screens, yet the walk closes down to it: "step 0: clicked BattleModeSelectionDialog: CloseButton"), but a screen below the target in the tree is
+        // open: its backs lead up to the target, so closing down to the target is the way (its stop view ends the walk; if it never shows, the caller falls back to the village).
+        if (stack.Any(v => !Ignored(v) && Nodes.Any(n => n.Id != target && n.Id != NavScreen.Village && n.Views.Contains(v) && Chain(n.Id).Any(c => c.Id == target))))
+            return new NavPlan(target, target, new HashSet<string>(Node(target).TopViews), above, [], viaVillage, false);
         return ViaVillage();
     }
 

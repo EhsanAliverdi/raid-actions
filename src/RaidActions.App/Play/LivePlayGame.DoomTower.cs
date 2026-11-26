@@ -376,9 +376,10 @@ public sealed partial class LivePlayGame : IDoomTowerGame
                 log($"autoplay: the {tower} floor {openFloor} opened at ({at.X:0},{at.Y:0}) (stage {stage?.ToString() ?? "not read"})");
                 // A plain floor: the game's own auto-climb plays it and the floors after it in the background (Ehsan 2026-11-23); a boss floor: one battle,
                 // its team simulated and prepared above.
-                // Normal: the game's auto-climb from a boss floor too (Ehsan 2026-11-26: "gold keys are for opening new levels: enable auto climb on Normal and let it
+                // A boss floor has no auto-climb box (2026-11-26 12:32 live, floor 70: "autoclimb-checkbox not on screen"): one battle with the simulated team; the plain
+                // floors after it go to the game's auto-climb. (Earlier note: Ehsan 2026-11-26 "gold keys are for opening new levels: enable auto climb on Normal and let it
                 // fight"; BlackLord65's 10/10 gold keys sat unused behind the floor 60 boss), with the simulated team set above; Hard keeps one battle per boss.
-                return await PlayTowerTeam(floorBoss is null ? $"{tower} floor {openFloor}" : $"{tower} boss floor {openFloor}", started, dryRun, ct, floorBoss, autoClimb: floorBoss is null || !hard, simulated: simulatedTeam);
+                return await PlayTowerTeam(floorBoss is null ? $"{tower} floor {openFloor}" : $"{tower} boss floor {openFloor}", started, dryRun, ct, floorBoss, autoClimb: floorBoss is null, simulated: simulatedTeam);
             }
         }
         try { await SelectTowerDifficulty("Normal", ct); }

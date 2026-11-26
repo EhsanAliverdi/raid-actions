@@ -317,6 +317,11 @@ public sealed class DoomTowerActivity(IDoomTowerGame game) : IActivity
         _battles++;
         if (outcome.Result == BattleResult.Victory) _wins++;
         else if (outcome.Result == BattleResult.Defeat) _losses++;
+        if (outcome.Result != BattleResult.Victory && game.TakeStall() is { } stuck)
+        {
+            _skip.Add(stage.Id);
+            ctx.Hold($"{AreaId}:stage:{stage.Id}", ClanBossRules.NextReset(ctx.Utc), $"{name}: the battle made no progress and was ended ({stuck}): held until the reset");
+        }
         // A lost room or boss is not tried again today (the planner only picks beaten ones, so a loss means the team is not set).
         if (outcome.Result == BattleResult.Defeat && !BotChooses(ctx))
         {

@@ -718,6 +718,24 @@ public sealed partial class LivePlayGame(LiveGame game, UnityUi ui, string folde
             var s3 = await Settled(ct);
             if (Top(s3) == "MissingResourceOverlay")
             {
+                // An entry in its last two hours is claimed anyway (bot round 32, owner 26 Nov: "losing 1 is better than it expiring"): the overlay's OK runs the claim.
+                if (InboxLoss.Accept(entry))
+                {
+                    var had = resources.GetValueOrDefault(InboxCaps.TokenResource(entry)!.Value.Resource);
+                    try
+                    {
+                        await Click("inbox-accept-loss", null, (s2, _) => Top(s2) != "MissingResourceOverlay", "the claim with the loss is accepted", ct, within: TimeSpan.FromSeconds(8));
+                        resources = new Dictionary<string, double>((await game.Account.ReadAsync(ct)).Account.Resources);
+                        _inboxTaken++;
+                        log($"autoplay: inbox: claimed [{entry.Title}|{entry.Message}|{entry.Icon}|{entry.Expires}] with the loss (it expires in {entry.Expires}): "
+                            + InboxLoss.Lost(entry, had, resources.GetValueOrDefault(InboxCaps.TokenResource(entry)!.Value.Resource)));
+                        continue;
+                    }
+                    catch (PlayStopException e)
+                    {
+                        log($"autoplay: inbox: the OK of the cap warning was not pressed ({e.Message}); the entry is left. Screen dump: {DumpScreen("missing resource overlay")}");
+                    }
+                }
                 await Back("MissingResourceOverlay", ct);
                 log($"autoplay: inbox: [{entry.Title}|{entry.Message}] would go over the cap (the game warns some would be lost): left in the inbox, the next one");
                 left.Add(KeyOf(entry));
@@ -849,7 +867,10 @@ public sealed partial class LivePlayGame(LiveGame game, UnityUi ui, string folde
     }
 
     /// <summary>A battle (other than an arena round or a long boss fight) that runs this long has stalled: skipped. Dungeon runs took 9-10 minutes at x1.</summary>
-    private static readonly TimeSpan StallMinutes = TimeSpan.FromMinutes(15);
+    private string? _stall;
+
+    /// <summary>The last battle that was ended as stuck (BattleStall): its note, once; the area holds the stage for the day.</summary>
+    public string? TakeStall() { var s = _stall; _stall = null; return s; }
 
     /// <summary>Waits for the battle to end (no input but the Auto button, once, when auto is off); the result screen's read, if any.</summary>
     private async Task<PlayScan?> WaitBattle(CancellationToken ct, string resultView = PlayTargets.ArenaResultView)
@@ -870,6 +891,7 @@ public sealed partial class LivePlayGame(LiveGame game, UnityUi ui, string folde
         // between tries, the battle never stopped for it.
         var autoCheckAt = DateTime.MinValue;
         var speedTries = 0;
+        var atX2 = false;
         // Any other battle that never ends (2026-11-24, Ehsan: "we are not handling infinite loops in the game when the enemy and our team have similar
         // power and can not eliminate each other"): each battle of a run (Super Raid counts them) gets StallMinutes; the long boss fights (Clan Boss,
         // Hydra, Chimera) are left alone. The skip is a defeat; the run goes on with the next battle or area.
@@ -938,9 +960,10 @@ public sealed partial class LivePlayGame(LiveGame game, UnityUi ui, string folde
                         until = DateTime.UtcNow + TimeSpan.FromMinutes(20);
                     }
                     // The count not read: a Super Raid run cannot be told from one long battle, so nothing is skipped.
-                    else if (!info.StartsWith("count ?", StringComparison.Ordinal) && DateTime.UtcNow - battleStart >= StallMinutes)
+                    else if (BattleStall.Stalled(info, battleStart, DateTime.UtcNow, atX2))
                     {
-                        log($"autoplay: this battle has run {StallMinutes.TotalMinutes:0} minutes without ending (neither side can win): skipping it");
+                        log($"autoplay: this battle ({info}) has made no progress for {BattleStall.Limit(atX2).TotalMinutes:0} minutes (neither side can win): ended through Pause, Skip Battle, Yes; the stage is held for the day");
+                        _stall = info;
                         try
                         {
                             await Click("battle-pause", null, (s2, _) => Top(s2) == "BattlePauseDialog", "the pause menu", ct, within: TimeSpan.FromSeconds(6));
@@ -984,7 +1007,7 @@ public sealed partial class LivePlayGame(LiveGame game, UnityUi ui, string folde
             {
                 var (_, targets, _) = await Read(ct);
                 var speed = targets.FirstOrDefault(t => t.Kind == "battle-speed");
-                if (speed is null || AtX2(speed.Note)) speedTries = 2;
+                if (speed is null || AtX2(speed.Note)) { speedTries = 2; atX2 = speed is not null; }
                 else if (speed.NotClickable is not null) { speedTries = 2; log($"autoplay: the speed button is not identified ({speed.Note}; {speed.NotClickable})"); }
                 else
                 {
@@ -994,6 +1017,7 @@ public sealed partial class LivePlayGame(LiveGame game, UnityUi ui, string folde
                         await Click("battle-speed", null, (_, lazy) => AtX2(lazy().Targets.FirstOrDefault(t => t.Kind == "battle-speed")?.Note), "speed x2", ct,
                             view: PlayTargets.BattleHudView, within: TimeSpan.FromSeconds(4));
                         log("autoplay: speed x2");
+                        atX2 = true;
                         speedTries = 2;
                     }
                     catch (PlayStopException e) { log($"autoplay: speed not set to x2 ({e.Message})"); }

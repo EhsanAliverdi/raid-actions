@@ -16,6 +16,9 @@ public interface IPlayGame : IRefillGame
     /// <summary>Bot round 20: the one-line summary of the clicks since the last call (count, median, p90 of each part); null: none or not recorded.</summary>
     string? TakeClickTiming() => null;
 
+    /// <summary>The battle just fought was ended as stuck (<see cref="BattleStall"/>, bot round 32): its note, once; null: it ended by itself.</summary>
+    string? TakeStall() => null;
+
     /// <summary>Whether the last arena fight really used the 4-affinity team (read once, then reset).</summary>
     bool TookAffinityTeam() => true;
 

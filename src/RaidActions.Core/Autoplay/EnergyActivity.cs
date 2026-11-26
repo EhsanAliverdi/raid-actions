@@ -20,6 +20,9 @@ public sealed record RefillResult(bool Bought, int Gems, double Got, string Why)
 public interface IGearDropGame
 {
     Task<int> GearAfterBattleAsync(string? area, GearSellSettings settings, bool dryRun, CancellationToken ct) => Task.FromResult(0);
+
+    /// <summary>The battle just fought was ended as stuck (<see cref="BattleStall"/>, bot round 32): its note, once; null: it ended by itself. The area holds that stage for the day.</summary>
+    string? TakeStall() => null;
 }
 
 /// <summary>The drops' note and sale from an area's turn (the option off: nothing read).</summary>
@@ -861,6 +864,12 @@ public sealed class EnergyActivity(IEnergyGame game) : IActivity
                     if (outcome.Result == BattleResult.Defeat) losses[lossKey] = new PushLoss(ctx.Utc, powerNow);
                     else losses.Remove(lossKey);
                     game.SavePushLosses(losses);
+                }
+                // A battle ended as stuck (bot round 32): the row's stage waits until the reset, whatever the row's own wait (a team that cannot finish it today).
+                if (game.TakeStall() is { } stuck)
+                {
+                    ctx.Hold(PushKey(run.Target), ClanBossRules.NextReset(ctx.Utc), $"{where}: the battle made no progress and was ended ({stuck}): held until the reset");
+                    ctx.Event(AreaId, "hold", $"{where}: stuck battle ended; the row waits until the reset");
                 }
                 if (outcome.Result == BattleResult.Defeat && run.Target.Progress)
                 {

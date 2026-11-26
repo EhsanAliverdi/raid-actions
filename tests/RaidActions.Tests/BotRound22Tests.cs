@@ -1,4 +1,4 @@
-﻿using RaidActions.Autoplay;
+using RaidActions.Autoplay;
 using RaidActions.Autoplay.Fake;
 using RaidActions.Game.Memory;
 using RaidExtractor.Autoplay;
@@ -59,8 +59,7 @@ public class BotRound22Tests
         Assert.True(RefillGate.Pending(ctx.Day, "Token"));
         Assert.False(RefillGate.Pending(ctx.Day, "Arena3x3Token"));
         Assert.True(RefillGate.Wants(ctx.Day, "Token", 10));
-        Assert.True(RefillGate.Wants(ctx.Day, "Token", 9));    // a refill is taken only with none left: the arena keeps its turns
-        Assert.False(RefillGate.Wants(ctx.Day, "Token", 0));
+        Assert.False(RefillGate.Wants(ctx.Day, "Token", 9));
         ChoresActivity.NoteCappedRefills(ctx, []);
         Assert.False(RefillGate.Pending(ctx.Day, "Token"));
         Assert.True(ctx.Day.IsDone(RefillGate.Id("Token")));
@@ -124,8 +123,8 @@ public class BotRound22Tests
         Assert.Equal(10, game.Tokens);
         await arena.RunTurnAsync(ctx, CancellationToken.None);
         Assert.Equal(1, game.Calls.Count(c => c.StartsWith("fight ", StringComparison.Ordinal)));
-        // Tokens are still left after one fight: no inbox visit yet (a refill is taken only with none left; 2026-11-26 live).
-        Assert.DoesNotContain(host.Events, e => e.Kind == "refill" && e.Text.Contains("gave nothing", StringComparison.Ordinal));
+        // The fake inbox gives nothing: the visit was made once and said so (the tokens were below the cap).
+        Assert.Single(host.Events, e => e.Kind == "refill" && e.Text.Contains("gave nothing", StringComparison.Ordinal));
         Assert.True(game.Tokens < 10);
     }
 
@@ -144,13 +143,11 @@ public class BotRound22Tests
         var taker = new RefillTaker("Token");
         Assert.False(await taker.TryAsync(ctx, inbox, _ => Task.FromResult(10.0), CancellationToken.None));   // at the cap: the game would refuse
         Assert.Equal(0, inbox.Visits);
-        Assert.False(await taker.TryAsync(ctx, inbox, _ => Task.FromResult(9.0), CancellationToken.None));   // tokens left: it would go over the cap
-        Assert.Equal(0, inbox.Visits);
-        Assert.True(await taker.TryAsync(ctx, inbox, _ => Task.FromResult(0.0), CancellationToken.None));
+        Assert.True(await taker.TryAsync(ctx, inbox, _ => Task.FromResult(9.0), CancellationToken.None));
         Assert.Equal(1, inbox.Visits);
         Assert.True(ctx.Day.IsDone(RefillGate.Id("Token")));
         Assert.Contains(host.Events, e => e.Kind == "refill" && e.Text.Contains("was taken", StringComparison.Ordinal));
-        Assert.False(await taker.TryAsync(ctx, inbox, _ => Task.FromResult(0.0), CancellationToken.None));   // done: nothing more
+        Assert.False(await taker.TryAsync(ctx, inbox, _ => Task.FromResult(9.0), CancellationToken.None));   // done: nothing more
     }
 
     [Fact]
@@ -160,11 +157,11 @@ public class BotRound22Tests
         ChoresActivity.NoteCappedRefills(ctx, ["Token"]);
         var inbox = new Inbox(() => 0);
         var taker = new RefillTaker("Token");
-        Assert.True(await taker.TryAsync(ctx, inbox, _ => Task.FromResult(0.0), CancellationToken.None));
-        Assert.False(await taker.TryAsync(ctx, inbox, _ => Task.FromResult(0.0), CancellationToken.None));
+        Assert.True(await taker.TryAsync(ctx, inbox, _ => Task.FromResult(8.0), CancellationToken.None));
+        Assert.False(await taker.TryAsync(ctx, inbox, _ => Task.FromResult(8.0), CancellationToken.None));
         Assert.Equal(1, inbox.Visits);
         host.UtcNow += RefillTaker.Gap + TimeSpan.FromMinutes(1);
-        Assert.True(await taker.TryAsync(ctx, inbox, _ => Task.FromResult(0.0), CancellationToken.None));
+        Assert.True(await taker.TryAsync(ctx, inbox, _ => Task.FromResult(8.0), CancellationToken.None));
         Assert.Equal(2, inbox.Visits);
     }
 

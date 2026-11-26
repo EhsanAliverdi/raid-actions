@@ -76,13 +76,8 @@ public static partial class InboxCaps
     };
 
     /// <summary>Why the game would refuse this entry now (its resource is at the cap), or null when it may be pressed.</summary>
-    public static string? AtCap(InboxEntry e, IReadOnlyDictionary<string, double> resources)
-    {
-        if (TokenResource(e) is not { } r || !resources.TryGetValue(r.Resource, out var have)) return null;
-        // A refill fills to the cap: the game takes it only with no token left (2026-11-26 live, Ehsan: "the bot keeps going to the inbox trying to claim
-        // the arena token that expires in 1 hr and it does not, as it would surpass": below the cap but not empty, the game answered MissingResourceOverlay).
-        if (IsRefill(e))
-            return have > 0 ? $"{r.Resource}: {have:0.#} of {r.Cap} left; a refill is taken only with none left (it would go over the cap)" : null;
-        return have >= r.Cap ? $"{r.Resource} are at the cap ({have:0.#} of {r.Cap}): the game refuses a token Collect then" : null;
-    }
+    public static string? AtCap(InboxEntry e, IReadOnlyDictionary<string, double> resources) =>
+        TokenResource(e) is { } r && resources.TryGetValue(r.Resource, out var have) && have >= r.Cap
+            ? $"{r.Resource} are at the cap ({have:0.#} of {r.Cap}): the game refuses a token Collect then"
+            : null;
 }

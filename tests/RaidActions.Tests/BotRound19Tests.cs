@@ -63,8 +63,7 @@ public class BotRound19Tests
     {
         var tag = E("Quest Reward", "Token item 3/0 UI/Icons/Bmi/ResourceArena3X3TokensMax");
         Assert.Equal(("Arena3x3Token", 10), InboxCaps.TokenResource(tag));
-        Assert.Null(InboxCaps.AtCap(tag, new Dictionary<string, double> { ["Token"] = 10, ["Arena3x3Token"] = 0 }));
-        Assert.NotNull(InboxCaps.AtCap(tag, new Dictionary<string, double> { ["Arena3x3Token"] = 9 }));   // a refill only with none left
+        Assert.Null(InboxCaps.AtCap(tag, new Dictionary<string, double> { ["Token"] = 10, ["Arena3x3Token"] = 9 }));
         Assert.NotNull(InboxCaps.AtCap(tag, new Dictionary<string, double> { ["Arena3x3Token"] = 10 }));
         var live = E("Reward", "LiveArenaToken");
         Assert.Equal(("LiveArenaToken", 5), InboxCaps.TokenResource(live));

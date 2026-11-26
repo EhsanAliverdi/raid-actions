@@ -27,8 +27,7 @@ public static class RefillGate
     public static bool Pending(DayRecord day, string resource) => day.Get(Id(resource)) is { State: DayState.Todo or DayState.Cannot };
 
     /// <summary>Pending and the tokens sit at the cap: the arena should spend one first.</summary>
-    // A refill fills to the cap and the game takes it only with no token left (2026-11-26 live): the arena keeps its turns while any token is left.
-    public static bool Wants(DayRecord day, string resource, double tokens) => Pending(day, resource) && tokens > 0;
+    public static bool Wants(DayRecord day, string resource, double tokens) => Pending(day, resource) && tokens >= Cap(resource);
 
     /// <summary>The last-day entry is waiting and the game refuses it at the cap. Reopens a Cannot or Done item.</summary>
     public static void Mark(PlayContext ctx, string resource, string why)
@@ -68,7 +67,7 @@ public sealed class RefillTaker(string resource)
     public async Task<bool> TryAsync(PlayContext ctx, IRefillGame game, Func<CancellationToken, Task<double>> tokens, CancellationToken ct)
     {
         if (ctx.DryRun || !RefillGate.Pending(ctx.Day, resource) || ctx.Utc - _triedAt < Gap) return false;
-        if (await tokens(ct) > 0) return false;   // only with none left: a refill over the cap is refused (2026-11-26 live)
+        if (await tokens(ct) >= RefillGate.Cap(resource)) return false;
         _triedAt = ctx.Utc;
         var got = await game.CollectRefillAsync(resource, false, ct);
         var k = RefillGate.Kinds.First(x => x.Resource == resource);
@@ -77,7 +76,7 @@ public sealed class RefillTaker(string resource)
             RefillGate.Done(ctx, resource);
             ctx.Event(k.Area, "refill", $"a {k.Label} token refill in its last day was taken after the arena spent a token ({got} entr{(got == 1 ? "y" : "ies")})");
         }
-        else ctx.Event(k.Area, "refill", $"a {k.Label} token refill is in its last day; no token is left but the inbox gave nothing; tried again in {Gap.TotalMinutes:0} min at the earliest");
+        else ctx.Event(k.Area, "refill", $"a {k.Label} token refill is in its last day; the tokens are below the cap but the inbox gave nothing; tried again in {Gap.TotalMinutes:0} min at the earliest");
         return true;
     }
 }

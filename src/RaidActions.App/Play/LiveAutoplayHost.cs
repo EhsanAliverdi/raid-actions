@@ -371,7 +371,7 @@ public sealed class LiveAutoplayHost(string dir, Action<string> print, bool watc
 
     public void SaveDay(DayRecord day)
     {
-        try { day.Save(dir); }
+        try { day.Save(dir, UtcNow); }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
     }
 

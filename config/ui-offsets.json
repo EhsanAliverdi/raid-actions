@@ -1479,10 +1479,30 @@
         }
       }
     },
+    "Client.ViewModel.Contextes.IndicatorContext": {
+      "kind": "class",
+      "offsetsRelativeTo": "object",
+      "fields": {
+        "_isActive": {
+          "offset": "0x50",
+          "type": "BoolProperty",
+          "field": "_isActive",
+          "source": "field",
+          "status": "direct"
+        }
+      }
+    },
     "Client.ViewModel.Contextes.HourlyGiftsButtonContext": {
       "kind": "class",
       "offsetsRelativeTo": "object",
       "fields": {
+        "_indicator": {
+          "offset": "0x60",
+          "type": "IndicatorContext",
+          "field": "_indicator",
+          "source": "field",
+          "status": "direct"
+        },
         "_timerEnded": {
           "offset": "0x70",
           "type": "BoolProperty",

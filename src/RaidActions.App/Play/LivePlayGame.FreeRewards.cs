@@ -20,14 +20,17 @@ public sealed partial class LivePlayGame : IFreeRewardsGame
             throw new PlayStopException($"The village's playtime gifts button is not recognised. Screen dump: {DumpScreen("village gifts")}");
         // The button's own state (2026-11-24, Ehsan: "fix playtime gifts too"): a countdown means no gift is ready, so the gifts are not opened.
         // When the state cannot be read the gifts are opened as before.
+        NextGiftIn = null;
         if (targets.FirstOrDefault(t => t.Kind == "gifts-status") is { } status)
         {
-            if (status.Note != "ready")
+            // Bot round 41: id 1 = a gift is ready (the button's red dot), 0 = none, 2 = not known (opened to look).
+            if (status.Id == 0)
             {
+                NextGiftIn = GiftTimer.Parse(status.Note);
                 log($"autoplay: playtime gifts: none ready ({status.Note}): not opened");
                 return 0;
             }
-            log("autoplay: playtime gifts: one is ready");
+            log(status.Id == 1 ? "autoplay: playtime gifts: one is ready" : $"autoplay: playtime gifts: ready state not read ({status.Note}): opening the gifts to look");
         }
         else log("autoplay: playtime gifts: the button's state was not read: opening the gifts to look");
         await Click("village-gifts", null, (_, scan) => scan().Targets.Any(t => t.Kind == "gift-prize"), "the playtime gifts open", ct, within: TimeSpan.FromSeconds(8));
@@ -54,8 +57,13 @@ public sealed partial class LivePlayGame : IFreeRewardsGame
             if (Top(after) is { } t3 && t3 != top) await Back(t3, ct);
         }
         await HomeAsync(Action("from the playtime gifts"), ct);
+        // The timer to the next gift, read on the village after the collect: the next check is at its end (bot round 41).
+        if (!dryRun && (await Read(ct)).Targets.FirstOrDefault(t => t.Kind == "gifts-status") is { Id: 0 } left) NextGiftIn = GiftTimer.Parse(left.Note);
         return got;
     }
+
+    /// <summary>The time to the next playtime gift as the village's button showed it at the last check (null: not read or a gift is ready).</summary>
+    public TimeSpan? NextGiftIn { get; private set; }
 
     public async Task<bool> QuestDotAsync(CancellationToken ct)
     {

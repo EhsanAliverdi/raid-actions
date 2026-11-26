@@ -8,6 +8,12 @@ public interface IFreeRewardsGame
     Task<int> CollectPlaytimeGiftsAsync(bool dryRun, CancellationToken ct);
 
     /// <summary>
+    /// The countdown to the next playtime gift as the last look read it (bot round 41): the next check is at its end. Null when it was not read
+    /// (the fixed check interval then applies).
+    /// </summary>
+    TimeSpan? NextGiftIn => null;
+
+    /// <summary>
     /// The quests window: every tab read (the quests, their progress) and, when <paramref name="claim"/>, its Claim all pressed where the
     /// game says a reward waits. How many tabs were claimed, and the quests read.
     /// </summary>
@@ -31,6 +37,7 @@ public sealed class FreeRewardsActivity(IFreeRewardsGame game) : IActivity
     public string Name => "Free rewards";
 
     private DateTime _checkedAt = DateTime.MinValue;
+    private DateTime? _giftsAt;
     private DateTime _questAt = DateTime.MinValue;
     private string? _lastQuestText;
     private int _collected;
@@ -39,20 +46,23 @@ public sealed class FreeRewardsActivity(IFreeRewardsGame game) : IActivity
     public bool IsEnabled(AutoplaySettings settings) => settings.FreeRewards.Enabled;
 
     public void Restore(IEnumerable<AutoplayEvent> events, DateOnly localDay) =>
-        _collected = events.Where(e => e.Area == AreaId && e.Kind == "collect" && DateOnly.FromDateTime(e.Utc) == localDay)
+        _collected = events.Where(e => e.Area == AreaId && e.Kind == "collect" && ClanBossRules.Day(e.Utc) == localDay)
             .Sum(e => int.TryParse(e.Text.Split(' ').ElementAtOrDefault(1), out var n) ? n : 0);
 
     private TimeSpan Every(PlayContext ctx) => TimeSpan.FromMinutes(Math.Max(5, ctx.Settings.FreeRewards.CheckEveryMinutes));
 
-    private sealed record Saved(DateTime CheckedAt, DateTime QuestAt, string? LastQuestText);
+    /// <summary>When the gifts are next looked at: the end of the button's countdown when the last look read one (bot round 41), else the fixed interval.</summary>
+    private DateTime GiftsNext(PlayContext ctx) => _giftsAt ?? _checkedAt + Every(ctx);
+
+    private sealed record Saved(DateTime CheckedAt, DateTime QuestAt, string? LastQuestText, DateTime? GiftsAt = null);
 
     // Kept for the next bot on the account: a rotation's restart does not open the reward pages again.
-    public string? SaveState() => System.Text.Json.JsonSerializer.Serialize(new Saved(_checkedAt, _questAt, _lastQuestText), AutoplayJson.Options);
+    public string? SaveState() => System.Text.Json.JsonSerializer.Serialize(new Saved(_checkedAt, _questAt, _lastQuestText, _giftsAt), AutoplayJson.Options);
 
     public void LoadState(string json, DateTime utc)
     {
         if (System.Text.Json.JsonSerializer.Deserialize<Saved>(json, AutoplayJson.Options) is not { } s) return;
-        (_checkedAt, _questAt, _lastQuestText) = (s.CheckedAt, s.QuestAt, s.LastQuestText);
+        (_checkedAt, _questAt, _lastQuestText, _giftsAt) = (s.CheckedAt, s.QuestAt, s.LastQuestText, s.GiftsAt);
     }
 
     /// <summary>Quests not read since the bot started on this account (or since a quest fight): read before any area acts on them.</summary>
@@ -62,7 +72,7 @@ public sealed class FreeRewardsActivity(IFreeRewardsGame game) : IActivity
     {
         if (_dryShown) return Decision.Off("shown in this dry run");
         if (!ctx.Settings.FreeRewards.PlaytimeGifts && !ctx.Settings.FreeRewards.Quests && !ctx.Settings.Quests.Enabled) return Decision.Off("nothing switched on");
-        var next = _checkedAt + Every(ctx);
+        var next = GiftsNext(ctx);
         if (ctx.QuestsStale && (ctx.Settings.FreeRewards.Quests || ctx.Settings.Quests.Enabled)) return Decision.Now("reading the quests (new run, or after a quest fight)");
         return ctx.Utc >= next ? Decision.Now("checking the free rewards") : Decision.Wait(next, "next check of the free rewards");
     }
@@ -71,8 +81,8 @@ public sealed class FreeRewardsActivity(IFreeRewardsGame game) : IActivity
     {
         // A turn only for the quests (a new bot on the account, or after a quest fight) leaves the gifts to their own interval (2026-11-06:
         // each rotation's new bot opened the reward pages at once).
-        var giftsDue = ctx.Utc >= _checkedAt + Every(ctx);
-        if (giftsDue) _checkedAt = ctx.Utc;
+        var giftsDue = ctx.Utc >= GiftsNext(ctx);
+        if (giftsDue) { _checkedAt = ctx.Utc; _giftsAt = null; }
         var s = ctx.Settings.FreeRewards;
         var done = new List<string>();
         if (s.PlaytimeGifts && giftsDue)
@@ -80,6 +90,12 @@ public sealed class FreeRewardsActivity(IFreeRewardsGame game) : IActivity
             try
             {
                 var got = await game.CollectPlaytimeGiftsAsync(ctx.DryRun, ct);
+                // Next look at the countdown's end (bot round 41: the log showed checks at fixed intervals that found a gift past its time).
+                if (!ctx.DryRun && game.NextGiftIn is { } wait)
+                {
+                    _giftsAt = GiftTimer.NextCheck(ctx.Utc, wait);
+                    ctx.Event(AreaId, "info", $"next playtime gift in {(int)wait.TotalMinutes}m {wait.Seconds}s: next look at its end");
+                }
                 if (got > 0 && !ctx.DryRun)
                 {
                     _collected += got;

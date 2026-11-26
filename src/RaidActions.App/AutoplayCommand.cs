@@ -190,7 +190,7 @@ public static class AutoplayCommand
             cbActivity.Restore(LiveAutoplayHost.Recent(dir), DateTime.UtcNow);
             // Clan Boss (plan/clan-boss.md) after the arena: its keys come slowly, so a key waiting is spent before the energy places.
             var giftsActivity = new FreeRewardsActivity(game);
-            giftsActivity.Restore(LiveAutoplayHost.Recent(dir), DateOnly.FromDateTime(DateTime.UtcNow));
+            giftsActivity.Restore(LiveAutoplayHost.Recent(dir), ClanBossRules.Day(DateTime.UtcNow));
             // Free rewards first: a check is a few clicks every 20 minutes (plan/free-rewards.md).
             var hydraActivity = new HydraActivity(game);
             var chimeraActivity = new ChimeraActivity(game);

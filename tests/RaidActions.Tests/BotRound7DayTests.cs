@@ -7,7 +7,7 @@ namespace RaidActions.Tests;
 /// <summary>Bot round 7: the per-account day record (updates, carry-on across a restart, a new game day) and what a new bot no longer redoes.</summary>
 public class BotRound7DayTests
 {
-    private static readonly DateTime Start = new(2026, 11, 25, 1, 0, 0, DateTimeKind.Utc);
+    private static readonly DateTime Start = new(2026, 11, 25, 11, 0, 0, DateTimeKind.Utc);   // after the 10:00 UTC reset (bot round 41: the game day rolls there)
 
     private static CancellationToken Limit() => new CancellationTokenSource(TimeSpan.FromSeconds(20)).Token;
 
@@ -57,7 +57,7 @@ public class BotRound7DayTests
         Assert.True(day1.Get(ClassicArenaActivity.AreaId)!.Done > 0);
 
         host.Stop = false;
-        host.UtcNow = new DateTime(2026, 11, 26, 0, 5, 0, DateTimeKind.Utc);   // the game's day (UTC) turned
+        host.UtcNow = new DateTime(2026, 11, 26, 10, 5, 0, DateTimeKind.Utc);   // the game day turned (the 10:00 UTC reset)
         var start = host.UtcNow;
         host.OnDelay = h => { if (h.UtcNow - start >= TimeSpan.FromMinutes(1)) h.Stop = true; };
         game.Tokens = 0;

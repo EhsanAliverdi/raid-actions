@@ -64,7 +64,14 @@ public sealed class DayRecord
     /// <summary>Counts kept by key (battles per area today): added to as the bot acts, never lost across a restart.</summary>
     public Dictionary<string, int> Counts { get; set; } = [];
 
-    public static string DateOf(DateTime utc) => utc.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
+    /// <summary>
+    /// The game day a moment belongs to, as the record's date (bot round 41): the day runs from the daily reset at 10:00 UTC (<see cref="ClanBossRules.ResetHourUtc"/>),
+    /// not from UTC midnight. Before this the record rolled at 00:00 UTC, so the gifts of the hours before the reset were counted in the next day's record.
+    /// </summary>
+    public static string DateOf(DateTime utc) => ClanBossRules.Day(utc).ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
+
+    /// <summary>The record's file name date for a viewer that names the day by the UTC calendar (the banner of raid-extractor, which this repo does not edit).</summary>
+    public static string UtcDateOf(DateTime utc) => utc.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
 
     public static DayRecord New(DateTime utc) => new() { Date = DateOf(utc), UpdatedUtc = utc };
 
@@ -83,7 +90,16 @@ public sealed class DayRecord
         return New(utc);
     }
 
-    public void Save(string accountDir) => AutoplayJson.WriteAtomic(PathIn(accountDir, Date), this);
+    /// <summary>
+    /// Writes the record. With <paramref name="nowUtc"/> (bot round 41): between UTC midnight and the 10:00 reset the game day is yesterday's, and the banner
+    /// (raid-extractor's BannerToday, read only here) opens today-&lt;UTC date&gt;.json; a copy under that name keeps the banner on the current game day. At the reset
+    /// the two names are the same again and the real record replaces the copy (a copy's own date is the old day, so the bot never loads it as the new one).
+    /// </summary>
+    public void Save(string accountDir, DateTime? nowUtc = null)
+    {
+        AutoplayJson.WriteAtomic(PathIn(accountDir, Date), this);
+        if (nowUtc is { } now && UtcDateOf(now) != Date) AutoplayJson.WriteAtomic(PathIn(accountDir, UtcDateOf(now)), this);
+    }
 
     /// <summary>Whether this record is for the game day of <paramref name="utc"/>.</summary>
     public bool IsDay(DateTime utc) => Date == DateOf(utc);

@@ -381,4 +381,45 @@ public class PlayTargetsTests
         var other = PlayTargets.Scan(Tree("HeroesSelectionDialog", N("D/Checkbox_h", 360, interactable: true)), new Objects());
         Assert.DoesNotContain(other.Targets, t => t.Kind == "autoclimb-checkbox");
     }
+
+    // Bot round 41: the playtime gifts button.
+    private static UiTarget GiftsStatus(bool? dot, bool ended, string timer)
+    {
+        var g = new Objects();
+        var button = new Dictionary<string, object> { ["_timerEnded"] = g.Prop(ended), ["_timer"] = g.Prop(timer) };
+        if (dot is { } d) button["_indicator"] = g.Add(new() { ["_isActive"] = g.Prop(d) });
+        var hud = g.Ctx("Client.ViewModel.Contextes.VillageHUDContext", new() { ["_hourlyGiftsButtonContext"] = g.Add(button) });
+        var scan = PlayTargets.Scan(Tree("VillageHUD", N("VillageHUD", ctx: hud)), g);
+        return scan.Targets.Single(t => t.Kind == "gifts-status");
+    }
+
+    [Fact]
+    public void A_gift_is_ready_when_the_button_shows_its_red_dot_even_while_the_countdown_runs_to_the_next_one()
+    {
+        var t = GiftsStatus(dot: true, ended: false, timer: "45m 1s");
+        Assert.Equal(1, t.Id);
+        Assert.Equal("ready", t.Note);
+    }
+
+    [Fact]
+    public void No_gift_is_ready_when_the_dot_is_off_and_the_countdown_is_kept()
+    {
+        var t = GiftsStatus(dot: false, ended: false, timer: "4m 9s");
+        Assert.Equal(0, t.Id);
+        Assert.Equal("timer 4m 9s", t.Note);
+    }
+
+    [Fact]
+    public void An_unread_dot_opens_the_gifts_to_look_instead_of_trusting_the_countdown()
+    {
+        var t = GiftsStatus(dot: null, ended: false, timer: "4m 9s");
+        Assert.Equal(2, t.Id);
+        Assert.Contains("ready not read", t.Note);
+    }
+
+    [Fact]
+    public void The_last_gift_reached_is_ready_without_the_dot_too()
+    {
+        Assert.Equal(1, GiftsStatus(dot: null, ended: true, timer: "").Id);
+    }
 }

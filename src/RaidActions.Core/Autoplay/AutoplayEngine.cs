@@ -189,6 +189,7 @@ public sealed class AutoplayEngine(IReadOnlyList<IActivity> activities, IPlayGam
 
     public async Task<string> RunAsync(bool once, CancellationToken ct)
     {
+        _once = once;
         var settings = host.LoadSettings();
         // The quests read first in every run (Ehsan 2026-11-09: the player may finish a mission on another device while the bot is away, e.g. the
         // Spirit Keep potions on Monday at 11:10; the bot coming at 14:00 must not act on the old read): the read closes the tasks of quests gone.
@@ -241,7 +242,7 @@ public sealed class AutoplayEngine(IReadOnlyList<IActivity> activities, IPlayGam
                 {
                     var until = now + Jitter(p.BreakMinutes);
                     Remember(new AutoplayEvent(now, "engine", "break", $"a break until {until.ToLocalTime():HH:mm}"));
-                    while (host.UtcNow < until && !host.StopRequested() && host.LoadSettings().Enabled && host.PausedSince() is null) await Idle("resting", "taking a break, like a person", until, ct);
+                    while (host.UtcNow < until && !host.StopRequested() && host.LoadSettings().Enabled && host.PausedSince() is null && !NextAsked()) await Idle("resting", "taking a break, like a person", until, ct);
                     sessionEnd = host.UtcNow + Jitter(p.SessionMinutes);
                     continue;
                 }
@@ -301,52 +302,50 @@ public sealed class AutoplayEngine(IReadOnlyList<IActivity> activities, IPlayGam
                     await Idle("waiting", "no area is switched on", null, ct);
                     continue;
                 }
-                // Priority decides who goes first, but an area with many turns in hand (Faction Wars, 24 keys: two hours) steps aside after three in a row,
-                // so full energy and short-lived chances (Live Arena's hours) do not wait for it (2026-11-01).
-                var act = enabled.FirstOrDefault(a => _decisions[a.Id].Act);
-                var stepAside = act is not null && _sameArea >= MaxTurnsInARow;
+                // The step plan (bot round 32; owner 26 Nov: "the bot should handle these like a dynamic graph which is constantly changing, one step to the next"):
+                // rebuilt before every step from the areas that want to act now. A step that advances an open quest goes first (energy ones first), a producer of keys
+                // or energy before its consumer, a capped resource, a resource that expires at a fixed time, then the rest by value (the page's order).
+                var wanting = enabled.Where(a => _decisions[a.Id].Act).ToList();
+                var plan = StepPlan.Build(wanting, a => _decisions[a.Id], ctx.QuestLeft, PlanFirst(settings.Planner, enabled, now), a => a.Full(ctx), a => a.KeysExpiring(ctx));
+                _plan = plan;
+                var top = plan.FirstOrDefault();
+                var act = top?.Area;
+                var reason = top?.Why;
+                // The low tiers (capped, expiring, the rest) step aside after three turns in a row so short-lived chances do not wait for a long area (2026-11-01); a quest
+                // step may go twice as long (its work is bounded by the quest) before the next step of the plan gets a turn.
+                var lowTier = top is not null && top.Tier >= StepTier.Expiring;
+                var stepAside = act is not null && _sameArea >= (lowTier ? MaxTurnsInARow : 2 * MaxTurnsInARow);
                 if (stepAside)
-                    // The one waiting longest, not the next in line: that one and the leader would take turns and the rest never play (2026-11-02: Chores waited 25 minutes).
-                    act = enabled.Where(a => _decisions[a.Id].Act && a.Id != _lastArea).OrderBy(a => _playedAt.GetValueOrDefault(a.Id)).FirstOrDefault() ?? act;
-                // The plan (raid-extractor plan/todo-list.md): an area with an open follow-up (champions to put back in a vault) first, then one with a
-                // daily quest close to the reset; a full resource and an urgent chance still come before them.
-                if (!stepAside && PlanFirst(settings.Planner, enabled, now) is { } planned) act = planned;
-                // A full resource stops regenerating: its area first, whatever the order; but after three turns in a row another area gets one, or long runs with
-                // energy near its cap starve the rest (2026-11-02: only Energy played for 30 minutes).
-                if (!stepAside && enabled.FirstOrDefault(a => _decisions[a.Id].Act && a.Full(ctx)) is { } full) act = full;
+                {
+                    // The one waiting longest among the low tiers, not the next in line: that one and the leader would take turns and the rest never play (2026-11-02);
+                    // after a long quest chain, the plan's next step.
+                    act = (lowTier ? plan.Where(s => s.Area.Id != _lastArea).OrderBy(s => _playedAt.GetValueOrDefault(s.Area.Id)).FirstOrDefault()
+                        : plan.FirstOrDefault(s => s.Area.Id != _lastArea)) is { } other ? other.Area : act;
+                    reason = plan.FirstOrDefault(s => s.Area == act)?.Why ?? reason;
+                }
                 // Every fourth turn the area that has waited longest (never played in this run first, in the order): each account's turn is a new bot of
-                // 30 minutes, and the areas at the end of the order never came (2026-11-10: BlackLord65's Doom Tower, 10 gold and 15 silver keys, wanted
-                // to play all day behind the arenas, Clan Boss, Faction Wars and full energy).
-                // A fair turn taken by an urgent one is owed, not lost (2026-11-10: an arena refresh or full energy fell on every fourth turn and Doom
-                // Tower still never came).
+                // 30 minutes, and the areas at the end of the order never came (2026-11-10). A fair turn taken by an urgent one is owed, not lost.
                 if (_turnNumber % 4 == 3) _fairOwed = true;
-                // Longest by the clock, across this account's bots (2026-11-10: with the turn numbers of one bot, the fair turns went to Clan Boss, Faction
-                // Wars and Cursed City in every 30 minutes, and Doom Tower, after them in the order, never came).
-                var waited = !stepAside && _fairOwed ? enabled.Where(a => _decisions[a.Id].Act).OrderBy(a => _lastPlayedUtc.GetValueOrDefault(a.Id)).FirstOrDefault() : null;
-                if (waited is not null) act = waited;
+                // Longest by the clock, across this account's bots; only over the low tiers (a quest step, a producer and the rest of the plan's top come first).
+                var waited = !stepAside && lowTier && _fairOwed ? wanting.OrderBy(a => _lastPlayedUtc.GetValueOrDefault(a.Id)).FirstOrDefault() : null;
+                if (waited is not null) { act = waited; reason = "it has waited longest (a fair turn)"; }
                 // The Chores window: Chores with a job due play before full areas (an urgent one still goes first, below).
-                if (!stepAside && ChoresMayPlay(now) && enabled.FirstOrDefault(a => a.Id == ChoresActivity.AreaId && _decisions[a.Id].Act) is { } chores) act = chores;
-                // Keys lost at the reset (Faction Wars, bot round 25): that area before the plain order, after the Chores window and below the urgent ones.
-                if (!stepAside && enabled.FirstOrDefault(a => _decisions[a.Id].Act && a.KeysExpiring(ctx)) is { } expiring && !(act?.Id == ChoresActivity.AreaId && ChoresMayPlay(now))) act = expiring;
+                if (!stepAside && ChoresMayPlay(now) && enabled.FirstOrDefault(a => a.Id == ChoresActivity.AreaId && _decisions[a.Id].Act) is { } chores) { act = chores; reason = "its window is open: " + _decisions[chores.Id].Why; }
                 // An urgent one (a free arena refresh due with nobody to fight) before anything: what a chain of runs was broken for.
-                if (!stepAside && enabled.FirstOrDefault(a => _decisions[a.Id].Act && a.Urgent(ctx)) is { } urgent) act = urgent;
+                if (!stepAside && enabled.FirstOrDefault(a => _decisions[a.Id].Act && a.Urgent(ctx)) is { } urgent) { act = urgent; reason = "a chance that comes and goes is here: " + _decisions[urgent.Id].Why; }
                 if (waited is not null && act == waited) _fairOwed = false;
-                // Chores never hold back resources that sit (2026-11-20: 149 energy and a 28-energy run waiting 11 minutes while chores and arenas took every turn),
-                // but they get a window (2026-11-23: "once per run" spent each run's one Chores turn on the gear clean-up, and for three days no Pass, Challenges,
-                // free offers, inbox, check-in or red dot was claimed on any account; Ehsan: "many rewards are missed"): inside it only an urgent area goes first,
+                // Chores never hold back resources that sit (2026-11-20), but they get a window (2026-11-23): inside it only an urgent area goes first,
                 // outside it every area with something to do does.
-                // The rewards a village red dot brought go before everything else (Ehsan 2026-11-25: "lots of red dots in the village means a lot of things to
-                // claim, and that is priority over everything"), the urgent areas and a full resource included; a battle is never cut (turns end first).
+                // The rewards a village red dot brought go before everything else (Ehsan 2026-11-25), the urgent areas and a full resource included.
                 var dotChores = enabled.OfType<ChoresActivity>().FirstOrDefault(c => _decisions[c.Id].Act && c.RewardsBrought(ctx));
-                if (dotChores is not null) act = dotChores;
+                if (dotChores is not null) { act = dotChores; reason = "village red dots bring rewards to claim"; }
                 if (act?.Id == ChoresActivity.AreaId && dotChores is null && !enabled.OfType<ChoresActivity>().Any(c => c.MasteryAsked))
                 {
                     var spender = enabled.FirstOrDefault(a => a.Id != ChoresActivity.AreaId && _decisions[a.Id].Act && a.Urgent(ctx))
-                        ?? (ChoresMayPlay(now) ? null
-                            : enabled.FirstOrDefault(a => a.Id != ChoresActivity.AreaId && _decisions[a.Id].Act && a.Full(ctx))
-                              ?? enabled.FirstOrDefault(a => a.Id != ChoresActivity.AreaId && _decisions[a.Id].Act));
-                    if (spender is not null) act = spender;
+                        ?? (ChoresMayPlay(now) ? null : plan.FirstOrDefault(s => s.Area.Id != ChoresActivity.AreaId)?.Area);
+                    if (spender is not null) { act = spender; reason = plan.FirstOrDefault(s => s.Area == spender)?.Why ?? _decisions[spender.Id].Why; }
                 }
+                if (act is not null) SayChoice(act, reason ?? _decisions[act.Id].Why);
                 if (act?.Id == ChoresActivity.AreaId) ChoresPlayed(now);
                 if (act is not null)
                 {
@@ -381,6 +380,8 @@ public sealed class AutoplayEngine(IReadOnlyList<IActivity> activities, IPlayGam
                     _lastHoldings = null;
                     var battlesBefore = BattlesOf(act, ctx);
                     var done = await act.RunTurnAsync(ctx, ct);
+                    // A battle ended as stuck that the area did not take (bot round 32): logged, so a stalemate is never silent.
+                    if (game.TakeStall() is { } stalled) Remember(new AutoplayEvent(host.UtcNow, act.Id, "stall", $"a battle made no progress and was ended ({stalled})"));
                     // The day record counts the area's battles whatever bot fights them (bot round 7); the area's own counter starts at 0 in each bot.
                     ctx.Day.Bump(act.Id + ":battles", BattlesOf(act, ctx) - battlesBefore);
                     // What the turn brought in, and from where (the rewards log; nothing in a dry run).
@@ -487,6 +488,18 @@ public sealed class AutoplayEngine(IReadOnlyList<IActivity> activities, IPlayGam
         {
             return Stop("aborted (Ctrl+Alt+Esc or Ctrl+C)");
         }
+    }
+
+    private List<PlanStep> _plan = [];
+    private string? _choiceSaid;
+
+    /// <summary>One line per choice, with its reason ("next: Faction Wars because it advances an open quest"); the same choice again in a row is not repeated.</summary>
+    private void SayChoice(IActivity act, string why)
+    {
+        var line = $"next: {Say(act.Name)} because {why}";
+        if (line == _choiceSaid) return;
+        _choiceSaid = line;
+        Remember(new AutoplayEvent(host.UtcNow, "engine", "order", line));
     }
 
     private DateTime _dotPeekAt = DateTime.MinValue;
@@ -627,7 +640,16 @@ public sealed class AutoplayEngine(IReadOnlyList<IActivity> activities, IPlayGam
         }
     }
 
-    /// <summary>Waits (in short slices, re-checking stop and settings) until <paramref name="until"/>, at most one tick unless untilOnly.</summary>
+    private bool _once;
+
+    /// <summary>
+    /// The banner's "Next account" stands and another account can be played (bot round 32, owner 26 Nov: "it takes forever to take effect"): the request was read only
+    /// at the top of the loop, so every wait that loops inside itself (a break, "no input reaches the game", the error back-off, a hold until a time) ignored it for
+    /// up to the whole wait. Every wait now looks at it each second.
+    /// </summary>
+    private bool NextAsked() => !_once && host.NextAccountAsked() && host.CanRotate();
+
+    /// <summary>Waits (in short slices, re-checking stop, settings and the "Next account" request) until <paramref name="until"/>, at most one tick unless untilOnly.</summary>
     private async Task Idle(string engine, string detail, DateTime? until, CancellationToken ct, bool untilOnly = false)
     {
         (_engine, _detail, _next) = (engine, detail, until);
@@ -636,15 +658,19 @@ public sealed class AutoplayEngine(IReadOnlyList<IActivity> activities, IPlayGam
         if (!untilOnly && end - host.UtcNow > Tick) end = host.UtcNow + Tick;
         // A time already past (a clock's estimate): still a short wait, never a busy loop.
         if (end - host.UtcNow < TimeSpan.FromSeconds(1)) end = host.UtcNow + TimeSpan.FromSeconds(1);
+        var lastStatus = host.UtcNow;
         while (host.UtcNow < end)
         {
-            var slice = end - host.UtcNow < Tick ? end - host.UtcNow : Tick;
+            var slice = end - host.UtcNow < OneSecond ? end - host.UtcNow : OneSecond;
             await host.DelayAsync(slice, ct);
-            if (!untilOnly) break;
+            if (NextAsked()) break;
+            if (!untilOnly) continue;
             if (host.StopRequested() || !host.LoadSettings().Enabled || host.PausedSince() is not null) break;
-            WriteStatus();
+            if (host.UtcNow - lastStatus >= Tick) { lastStatus = host.UtcNow; WriteStatus(); }
         }
     }
+
+    private static readonly TimeSpan OneSecond = TimeSpan.FromSeconds(1);
 
     /// <summary>
     /// Holds while the app's pause stands: no input, status "paused", every state kept. After it the host moves the slice clock and re-reads the game
@@ -816,12 +842,13 @@ public sealed class AutoplayEngine(IReadOnlyList<IActivity> activities, IPlayGam
         return $"{Say(waiting.Name)} at {d0.UntilUtc!.Value.ToLocalTime():HH:mm}: {d0.Why}";
     }
 
-    /// <summary>The ordered plan after the current task: the areas due now in priority order, then the ones waiting by their time (the banner shows two).</summary>
+    /// <summary>The plan after the current step: the steps due now in the plan's order with their reasons (the banner's Today tab shows three), then the areas waiting by their time.</summary>
     internal List<string>? NextTasks()
     {
         if (_ctx is null || _enabledOrder.Count == 0) return null;
-        var rest = _enabledOrder.Where(a => a != (_engine == "playing" ? _current : null) && _decisions.ContainsKey(a.Id)).ToList();
-        var due = rest.Where(a => _decisions[a.Id].Act).Select(a => $"{Say(a.Name)}: {_decisions[a.Id].Why}");
+        var current = _engine == "playing" ? _current : null;
+        var due = _plan.Where(s => s.Area != current && _decisions.ContainsKey(s.Area.Id)).Select(s => $"{Say(s.Area.Name)}: {s.Why}").ToList();
+        var rest = _enabledOrder.Where(a => a != current && _decisions.ContainsKey(a.Id) && !_plan.Any(s => s.Area == a)).ToList();
         var later = rest.Where(a => !_decisions[a.Id].Act && _decisions[a.Id].UntilUtc is not null).OrderBy(a => _decisions[a.Id].UntilUtc)
             .Select(a => $"{Say(a.Name)} at {_decisions[a.Id].UntilUtc!.Value.ToLocalTime():HH:mm}");
         return [.. due.Concat(later).Take(3)];

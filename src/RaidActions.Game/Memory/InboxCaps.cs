@@ -81,3 +81,29 @@ public static partial class InboxCaps
             ? $"{r.Resource} are at the cap ({have:0.#} of {r.Cap}): the game refuses a token Collect then"
             : null;
 }
+
+/// <summary>
+/// An inbox token entry about to expire is claimed even when it goes over the cap (bot round 32, owner 26 Nov: "if you have 1 of 10 arena tokens and a token item
+/// that gives 10 expires in 1 hr, claim it: losing 1 is better than it expiring"). Below the cap the game shows MissingResourceOverlay ("the most is 10: claiming
+/// loses the rest") with an OK button that runs the claim; at the cap it refuses outright (<see cref="InboxCaps.AtCap"/>, kept).
+/// </summary>
+public static class InboxLoss
+{
+    /// <summary>An entry with this many minutes left or fewer is claimed with the loss.</summary>
+    public const double AcceptWithinMinutes = 120;
+
+    /// <summary>The entry is a token item in its last <see cref="AcceptWithinMinutes"/> minutes: the overlay's OK is pressed.</summary>
+    public static bool Accept(InboxEntry e) =>
+        InboxCaps.TokenResource(e) is not null && RaidExtractor.Autoplay.ChoreRules.MinutesLeft(e.Expires) is { } m && m <= AcceptWithinMinutes;
+
+    /// <summary>"Token 9 of 10 before, 10 after: the rest of the item (about 9) was lost" for the log; the amount is what the item gave minus what fitted.</summary>
+    public static string Lost(InboxEntry e, double before, double after)
+    {
+        var cap = InboxCaps.TokenResource(e)?.Cap ?? 0;
+        return $"{InboxCaps.TokenResource(e)?.Resource ?? "tokens"} {before:0.#} before, {after:0.#} after (cap {cap}): the part over the cap was lost";
+    }
+
+    /// <summary>The overlay's confirming button by its node name (OK, Apply, Confirm, Accept; the live name is not dumped yet, so the match is by word).</summary>
+    public static bool IsOkButton(string? nodeName) =>
+        nodeName is { Length: > 0 } && System.Text.RegularExpressions.Regex.IsMatch(nodeName, @"^(ok|apply|confirm|accept)(button)?(_h)?$", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+}

@@ -21,6 +21,8 @@ public interface IBackgroundNative
     /// <summary>A real wheel event (mouse_event), for the moment the game has the focus and the cursor is over it (2026-11-26 trial: posted wheel messages
     /// were ignored even with the focus; 80 turns of the gear list never moved it).</summary>
     void RealWheel(int delta) { }
+    /// <summary>A real key press (keybd_event) for the moment the game has the focus (2026-11-26: the Shop's bank page ignored a posted Esc).</summary>
+    void RealKey(int vk) { }
     void PostKey(IntPtr hwnd, int vk, bool up);
     /// <summary>ShowWindow(SW_SHOWNOACTIVATE): restores a minimized window without taking the focus.</summary>
     void ShowNoActivate(IntPtr hwnd);
@@ -162,6 +164,14 @@ public sealed class BackgroundInput(IBackgroundNative n)
         });
     }
 
+    /// <summary>A real Esc inside a focus flick, for screens that ignore a posted one (the Shop's bank page, BankOverlay).</summary>
+    public string? EscapeFocused(GameWindowInfo w)
+    {
+        var (win, why) = Prepare(w);
+        if (win is null) return why;
+        return WithFocus(w.Handle, win.Client.X + win.Client.Width / 2, win.Client.Y + win.Client.Height / 2, () => { n.RealKey(0x1B); n.Sleep(150); });
+    }
+
     /// <summary>Esc posted as a key: no cursor, so no still-mouse wait.</summary>
     public string? Escape(GameWindowInfo w)
     {
@@ -258,6 +268,8 @@ public sealed class Win32Background : IBackgroundNative
 
     [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern void mouse_event(uint flags, int dx, int dy, int data, IntPtr extra);
     public void RealWheel(int delta) => mouse_event(0x0800, 0, 0, delta, IntPtr.Zero);
+    [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern void keybd_event(byte vk, byte scan, uint flags, IntPtr extra);
+    public void RealKey(int vk) { keybd_event((byte)vk, 0, 0, IntPtr.Zero); System.Threading.Thread.Sleep(60); keybd_event((byte)vk, 0, 2, IntPtr.Zero); }
 
     public void PostWheel(IntPtr hwnd, int delta, int sx, int sy) =>
         PostMessage(hwnd, WmMouseWheel, (UIntPtr)(uint)((delta & 0xFFFF) << 16), (IntPtr)(((sy & 0xFFFF) << 16) | (sx & 0xFFFF)));

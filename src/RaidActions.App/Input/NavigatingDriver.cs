@@ -357,6 +357,14 @@ public sealed partial class NavigatingDriver(LiveGame game, UnityUi ui, Plan? pl
                 }
             }
             var kind = BackKinds.FirstOrDefault(k => mine.Any(t => t.Kind == k && t.NotClickable is null && !t.Forbidden));
+            // The gem bank (BankOverlay): too big to read, a posted Esc ignored (2026-11-26 18:06): one real Esc, nothing on it pressed.
+            if (kind is null && top == "BankOverlay" && !left.Contains("BankOverlay via Esc"))
+            {
+                if (GameWindow.Find().Window is { } bw) MouseInput.SendRealEscape(bw);
+                await Task.Delay(1200, ct);
+                left.Add("BankOverlay via Esc");
+                continue;
+            }
             if (kind is null)
             {
                 var seen = mine.Where(t => t.NotClickable is null).Select(t => t.Name).Distinct().Take(12);

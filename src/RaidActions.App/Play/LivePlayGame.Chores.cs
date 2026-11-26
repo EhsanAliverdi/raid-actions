@@ -1206,6 +1206,15 @@ public sealed partial class LivePlayGame : IChoresGame
                 try { await Click("shop-subtab", t => t.Id == tab, (_, _) => true, $"{section} tab {tab}", ct); }
                 catch (PlayStopException e) when (e.Message.Contains("not on screen", StringComparison.Ordinal)) { log($"autoplay: the Shop's {section} tab {tab}: {e.Message}"); continue; }
                 await Pause(1200, ct);
+                // A tab that opens the gem bank (2026-11-26 18:06, 165001576: tab 7 opened BankOverlay, too big to read, its close not found, a posted Esc
+                // ignored; every area then stopped on it): a real Esc, the walk ends here, nothing on the bank is ever pressed.
+                if (Top(await ReadState(ct)) == "BankOverlay")
+                {
+                    if (Game.Window.GameWindow.Find().Window is { } bw) Input.MouseInput.SendRealEscape(bw);
+                    await Pause(1200, ct);
+                    log($"autoplay: the Shop's {section} tab {tab} opened the gem bank: closed with Esc, the tab walk ends");
+                    break;
+                }
                 claimed += await ClaimShopFree(dryRun, ct);
             }
         }

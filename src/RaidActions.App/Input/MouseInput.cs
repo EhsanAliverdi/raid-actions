@@ -121,6 +121,10 @@ public static class MouseInput
         LastSentUtc = DateTime.UtcNow;   // Windows counts these as input: the bot's own, not the person's
     }
 
+    /// <summary>A real Esc even in "Use the PC" mode (a focus flick there): for screens that ignore a posted Esc (BankOverlay, 2026-11-26).</summary>
+    public static string? SendRealEscape(GameWindowInfo w) =>
+        TryBackground(Gesture.Escape, w, () => Background.EscapeFocused(w), out var bg) ? bg : SendEscape(w);
+
     public static string? SendEscape(GameWindowInfo w)
     {
         if (RaidActions.Autoplay.PauseGate.Check() is { } paused) return paused;

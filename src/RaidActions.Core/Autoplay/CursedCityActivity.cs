@@ -176,6 +176,19 @@ public sealed class CursedCityActivity(ICursedCityGame game) : IActivity
                 return "";
             }
         }
+        if (gearNow.Count > 0 && !ctx.DryRun)
+        {
+            // Bot round 43 (22 min of gear moves, 0 battles on 163404481): only when the turn has time for the move and the battles it serves.
+            var recent = ctx.Host.RecentEvents();
+            var (go, why) = GearBudget.Decide(gearNow.Count * 6, (int)Math.Max(0, Spendable(s)), ctx.TurnLeft, GearBudget.PieceSeconds(recent.Where(e => e.Kind == "timing").Select(e => e.Text)),
+                GearBudget.BattleSeconds(recent, AreaId));
+            if (!go)
+            {
+                ctx.Event(AreaId, "skip", $"gear move put off: {why}");
+                ctx.Hold(AreaId, ctx.Utc + GearBudget.Defer, "a gear move was put off: no time for it and its battles in this turn", record: false);
+                return "";
+            }
+        }
         if (gearNow.Count > 0)
         {
             await ctx.ThinkAsync(ct);

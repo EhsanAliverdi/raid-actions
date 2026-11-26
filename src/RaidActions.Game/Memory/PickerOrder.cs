@@ -100,6 +100,14 @@ public static class PickerFilterRule
     /// <summary>The kinds are all ticked when the champion has several pieces to place and the list order is readable (so a long list is no longer a long search).</summary>
     public static bool AllKinds(int stepsOnChampion, bool orderReadable) => orderReadable && stepsOnChampion >= 3;
 
+    /// <summary>
+    /// Bot round 43 (27 Nov 09:48, 165181897, Shield step: "kind 2 ticked" never took, three clicks): the selected piece's popup (Upgrade / Manage) opens over the picker's left side
+    /// again after the Equipped tick refreshes the list, and it covers the kind boxes' first row (a click there hits the popup). A popup's close button that can be clicked means
+    /// the kind boxes must not be clicked yet.
+    /// </summary>
+    public static bool PopupCoversKinds(IEnumerable<(string Kind, bool Clickable)> targets) =>
+        targets.Any(t => t.Clickable && t.Kind is "popup-close-selected" or "popup-close-worn");
+
     /// <summary>The filter needs no clicks: the piece is listed, Storage and Equipped read on, and (in all-kinds mode) every kind box reads on.</summary>
     public static bool AlreadySet(bool listed, bool storageOn, bool equippedOn, IReadOnlyList<bool?> kindTicks, bool allKinds) =>
         listed && storageOn && equippedOn && (!allKinds || (kindTicks.Count > 0 && kindTicks.All(k => k == true)));

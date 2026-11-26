@@ -813,6 +813,8 @@ public sealed partial class NavigatingDriver(LiveGame game, UnityUi ui, Plan? pl
             }
         }
         var want = Array.IndexOf(FilterKinds, a.Slot);
+        // Bot round 43: the Equipped tick refreshes the list and the game opens the selected piece's popup again, over the kind boxes' first row: closed before any kind is clicked.
+        targets = [.. await CloseCoverOverFilter(a, targets, ct)];
         var kinds = targets.Where(x => x.Kind == "picker-filter-kind" && x.Id is not null).ToList();
         if (want >= 0 && kinds.Count == FilterKinds.Length && kinds.Any(k => k.Note is null))
             log($"step {a.Step}: the kind boxes' ticks cannot be read: kinds left as they are");
@@ -822,6 +824,8 @@ public sealed partial class NavigatingDriver(LiveGame game, UnityUi ui, Plan? pl
                 var on = allKinds || k.Id == want;
                 if ((k.Note == "on") == on) continue;
                 var id = k.Id;
+                targets = [.. await CloseCoverOverFilter(a, null, ct)];   // a kind's tick refreshes the list too: the popup can come back
+                if (!targets.Any(x => x.Kind == "picker-filter-kind" && x.Id == id)) throw new StopException($"The picker's filter lost its kind {id} box after a popup was closed.");
                 await Click(a, "picker-filter-kind", id, null, (_, t) => t.Any(x => x.Kind == "picker-filter-kind" && x.Id == id && (x.Note == "on") == on),
                     $"kind {id} {(on ? "ticked" : "unticked")}", ct);
             }
@@ -834,6 +838,19 @@ public sealed partial class NavigatingDriver(LiveGame game, UnityUi ui, Plan? pl
         await Ready(ct, floorMs: 200);
         _filteredFor = a.Slot;
         _allKindsChampion = allKinds ? a.ChampionId : null;
+    }
+
+    /// <summary>The picker's filter panel, read fresh (or from <paramref name="read"/>); a piece popup over it is closed first and the panel read again. Returns the targets to use.</summary>
+    private async Task<IReadOnlyList<UiTarget>> CloseCoverOverFilter(UiAction a, IReadOnlyList<UiTarget>? read, CancellationToken ct)
+    {
+        var targets = read ?? (await Read(ct)).Item2;
+        for (var i = 0; i < 2 && PickerFilterRule.PopupCoversKinds(targets.Select(x => (x.Kind, x.NotClickable is null))); i++)
+        {
+            log($"step {a.Step}: a piece popup is over the filter's kind boxes: closing it first");
+            targets = (await ClosePiecePanels(a, ct, picker: false) ?? await Read(ct)).Targets;
+            if (PickerFilterRule.PopupCoversKinds(targets.Select(x => (x.Kind, x.NotClickable is null)))) targets = (await Read(ct)).Item2;
+        }
+        return targets;
     }
 
     private async Task<UiTarget> Scrolled(UiAction a, string kind, int? id, string areaKind, CancellationToken ct, Func<IReadOnlyList<UiTarget>, float, float?>? estimate = null)

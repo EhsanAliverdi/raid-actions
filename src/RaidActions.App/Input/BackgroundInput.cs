@@ -109,7 +109,7 @@ public sealed class BackgroundInput(IBackgroundNative n)
         {
             n.PostMouse(w.Handle, WmMouseMove, 0, cx, cy);
             n.PostMouse(w.Handle, WmLButtonDown, MkLButton, cx, cy);
-            n.Sleep(random.Next(70, 100));
+            n.Sleep(random.Next(100, 140));   // bot round 43: a press shorter than a slow frame can be missed
             n.PostMouse(w.Handle, WmLButtonUp, 0, cx, cy);
         });
     }

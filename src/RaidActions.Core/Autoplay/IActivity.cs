@@ -58,6 +58,9 @@ public sealed class PlayContext(AutoplaySettings settings, IPlayGame game, IAuto
     public AutoplaySettings Settings { get; internal set; } = settings;
     public IPlayGame Game => game;
     public IAutoplayHost Host => host;
+
+    /// <summary>Time left in this account's turn (bot round 43); null: no limit known.</summary>
+    public TimeSpan? TurnLeft => host.TurnLeft();
     public bool DryRun => dryRun;
     public DateTime Utc => host.UtcNow;
     public DateTime Local => host.UtcNow.ToLocalTime();
@@ -70,6 +73,9 @@ public sealed class PlayContext(AutoplaySettings settings, IPlayGame game, IAuto
     };
 
     public GameResources? LastResources { get; private set; }
+
+    /// <summary>The first account read of this turn (bot round 43): the resources "at the turn's start" in the turn review.</summary>
+    public GameResources? StartResources { get; private set; }
 
     /// <summary>
     /// The open quests as needs (plan/quests.md), read by Free rewards' quest pass; the other areas play them first. Empty when quests are
@@ -102,6 +108,7 @@ public sealed class PlayContext(AutoplaySettings settings, IPlayGame game, IAuto
         Clocks["Token"].Observe(r.Utc, r.Tokens, r.TokenTimer, r.TokenCap);
         Clocks["Energy"].Observe(r.Utc, r.Energy, r.EnergyTimer, r.EnergyCap);
         LastResources = r;
+        StartResources ??= r;
         return r;
     }
 

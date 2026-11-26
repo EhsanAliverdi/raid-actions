@@ -75,14 +75,17 @@ public class BotRound6Tests
     }
 
     [Fact]
-    public async Task A_left_dot_is_tried_again_after_the_hours()
+    public async Task A_left_dot_is_not_tried_again_after_the_hours_only_when_it_changes()
     {
         var (ctx, host, chores, jobs) = Make();
         jobs.FreeClaims = 0;
         chores.LookAtDots(ctx, Shop, true);
         await chores.RunTurnAsync(ctx, CancellationToken.None);
         chores.LookAtDots(ctx, Shop, true);
-        host.UtcNow += ChoresActivity.NotClaimableFor + TimeSpan.FromMinutes(1);
+        host.UtcNow += TimeSpan.FromHours(13);   // bot round 43: hours no longer bring it back; only the dot going out and returning does
+        chores.LookAtDots(ctx, Shop, true);
+        Assert.False(chores.RewardsBrought(ctx));
+        chores.LookAtDots(ctx, [], true);
         chores.LookAtDots(ctx, Shop, true);
         Assert.True(chores.RewardsBrought(ctx));
     }

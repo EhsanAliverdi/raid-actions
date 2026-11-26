@@ -129,7 +129,8 @@ public sealed class FactionWarsActivity(IFactionWarsGame game) : IActivity
         Sync(ctx);
         if (NeedCvcRead(ctx)) return Decision.Now("reading Clan vs Clan's start");
         return Next(ctx.Settings.FactionWars, ctx.DryRun, ctx.Settings.Teams) is { } step ? Decision.Now(step.Why)
-            : HoldDecision(ctx) ?? Decision.Wait(NextUtcDay(ctx.Utc), _day.Open.Count == 0 ? "no crypt open today" : "today's keys are used: next crypts at the new day (UTC)");
+            : HoldDecision(ctx) ?? (_gearDeferred.Values.Where(d => d > ctx.Utc).DefaultIfEmpty().Min() is var back && back != default ? Decision.Wait(back, "a gear move was put off: no time for it and its battles in this turn")
+            : Decision.Wait(NextUtcDay(ctx.Utc), _day.Open.Count == 0 ? "no crypt open today" : "today's keys are used: next crypts at the new day (UTC)"));
     }
 
     public async Task<string> RunTurnAsync(PlayContext ctx, CancellationToken ct)
@@ -217,6 +218,7 @@ public sealed class FactionWarsActivity(IFactionWarsGame game) : IActivity
             }
             case "gear":
             {
+                if (!ctx.DryRun && await GearWorthStartingAsync(ctx, step.Crypt!, s, ct) is { } skip) return skip;
                 var book = ctx.DryRun ? null : ctx.Host.Tasks;
                 var day = DateOnly.FromDateTime(ctx.Utc);
                 var gearKey = $"fw-gear:{step.Crypt!.Name}:{day:yyyy-MM-dd}";
@@ -304,7 +306,7 @@ public sealed class FactionWarsActivity(IFactionWarsGame game) : IActivity
                     return "";
                 }
                 _battles++;
-                ctx.Day.Bump($"{Id}:{c.Faction}:runs", 1);
+                ctx.Day.Bump(KeyCount(ctx.Utc, c.Faction, "runs"), 1);
                 // The keys the battle used and the stage beaten, for the next battle of this turn (the next turn plans the day again).
                 var keysBefore = c.Keys;
                 var spent = c.Cost(stage) * (super && !outcome.Text.Contains(", normal run", StringComparison.Ordinal) ? SuperRaidMultiplier : 1);
@@ -315,7 +317,7 @@ public sealed class FactionWarsActivity(IFactionWarsGame game) : IActivity
                     _wins++;
                     _defeatsInARow[c.Name] = 0;
                     // Bot round 42: "Use 12 Crypt Keys in Faction Wars" counts the keys spent; the need and the board follow each win (a loss costs no key) instead of waiting for a quest read.
-                    ctx.Day.Bump($"{Id}:{c.Faction}:keys", spent);
+                    ctx.Day.Bump(KeyCount(ctx.Utc, c.Faction, "keys"), spent);
                     ctx.QuestNeeds = [.. ctx.QuestNeeds.Select(n => n.Kind == QuestNeedKind.FactionWars ? n with { Remaining = n.Remaining - spent } : n).Where(n => n.Remaining > 0)];
                     // The quest is met for now (the next quest pass reads the real progress).
                     if (stage % 7 == 0) ctx.QuestNeeds.RemoveAll(n => n.Kind == QuestNeedKind.FactionWarsBoss && n.Remaining <= 1);
@@ -360,9 +362,9 @@ public sealed class FactionWarsActivity(IFactionWarsGame game) : IActivity
     /// </summary>
     public DayItem CryptItem(PlayContext ctx, CryptPlan c, FactionWarsSettings s)
     {
-        var runs = ctx.Day.Count($"{Id}:{c.Faction}:runs");
+        var runs = ctx.Day.Count(KeyCount(ctx.Utc, c.Faction, "runs"));
         var left = RunsLeft(c, s, out var superRaid);
-        var keys = CryptKeyPlan.KeyWords(ctx.Day.Count($"{Id}:{c.Faction}:keys"), c.Keys);
+        var keys = CryptKeyPlan.KeyWords(ctx.Day.Count(KeyCount(ctx.Utc, c.Faction, "keys")), c.Keys);
         var label = $"Faction Wars: {c.Name}" + (superRaid ? " (Super Raid)" : "");
         if (left > 0) return new DayItem($"{Id}:{c.Faction}", "Keys", label, DayState.Todo, runs, left, null, Status: keys);
         var used = c.Keys <= 0;   // the keys come back at the reset: none left is the day's allowance used (bot round 30), whether or not this bot counted the runs
@@ -409,6 +411,7 @@ public sealed class FactionWarsActivity(IFactionWarsGame game) : IActivity
     {
         if (_day is null) return null;
         var playable = _day.Open.Where(c => c.Keys > KeepFor(c, s) && Run(c, s) is not null && c.Team.Count > 0 && !_dryShown.Contains(c.Name)
+            && !(_gearDeferred.TryGetValue(c.Name, out var deferred) && deferred > _now)
             && _defeatsInARow.GetValueOrDefault(c.Name) < 6).OrderByDescending(c => _bossPick?.Crypt == c.Name).ToList();
         if (s.StripYesterdaysTeams && !_stripped && _day.Strip.Count > 0 && playable.Count > 0)
             return new("strip", null, $"freeing yesterday's gear: {_day.Strip.Count} champion(s) to the Reserve Vault");
@@ -422,7 +425,7 @@ public sealed class FactionWarsActivity(IFactionWarsGame game) : IActivity
             return new("fight", c, $"{c.Name}: stage {Run(c, s)!.Value.Stage}{(Run(c, s)!.Value.SuperRaid ? " Super Raid" : "")} ({c.Keys} keys)");
         }
         if (s.RemoveGearAfter && !dryRun)
-            foreach (var c in _day.Open.Where(c => _geared.Contains(c.Name) && !_removed.Contains(c.Name) && (c.Keys <= KeepFor(c, s) || Run(c, s) is null || _dryShown.Contains(c.Name))))
+            foreach (var c in _day.Open.Where(c => _geared.Contains(c.Name) && !_gearSkipped.Contains(c.Name) && !_removed.Contains(c.Name) && (c.Keys <= KeepFor(c, s) || Run(c, s) is null || _dryShown.Contains(c.Name))))
                 return new("remove", c, $"{c.Name}: keys used, removing the team's gear");
         return null;
     }
@@ -443,6 +446,32 @@ public sealed class FactionWarsActivity(IFactionWarsGame game) : IActivity
     private bool _bossGaveUp;
 
     /// <summary>The simulated win rate of a crypt's team at a stage, asked once a day for each pair.</summary>
+    /// <summary>Crypts whose gear move was left out today because the forecast already wins (they fight with what the team wears; nothing was lent, nothing to take back).</summary>
+    private readonly HashSet<string> _gearSkipped = [];
+
+    /// <summary>Crypts whose gear move was put off to a later turn: the turn had no time for it and the battles it serves (bot round 43), and until when.</summary>
+    private readonly Dictionary<string, DateTime> _gearDeferred = [];
+
+    /// <summary>
+    /// Bot round 43 (round 42's review: 16 min of gear moves for 1 battle): a gear move starts only when the turn's time left holds it and the battles it serves (<see cref="GearBudget"/>,
+    /// pieces from the logged per-piece timing), and not when the forecast already wins with the current gear. Null: go on and gear; else the reason it was left out (logged).
+    /// </summary>
+    private async Task<string?> GearWorthStartingAsync(PlayContext ctx, CryptPlan c, FactionWarsSettings s, CancellationToken ct)
+    {
+        var stage = Run(c, s)?.Stage ?? Stage(c, s);
+        var fc = c.HighestPassed >= 1 ? await ForecastAsync(c, stage, ct) : null;
+        var winsNow = fc is { WinRate: >= GearBudget.ForecastWins };
+        var pieces = Math.Max(1, c.Team.Count) * 6;
+        var recent = ctx.Host.RecentEvents();
+        var (go, why) = GearBudget.Decide(pieces, RunsLeft(c, s, out _), ctx.TurnLeft, GearBudget.PieceSeconds(recent.Where(e => e.Kind == "timing").Select(e => e.Text)),
+            GearBudget.BattleSeconds(recent, AreaId), winsNow);
+        if (go) return null;
+        if (winsNow) { _gearSkipped.Add(c.Name); _geared.Add(c.Name); }
+        else _gearDeferred[c.Name] = ctx.Utc + GearBudget.Defer;
+        ctx.Event(AreaId, "skip", $"{c.Name}: gear move " + (winsNow ? "left out: " : "put off: ") + why);
+        return "";
+    }
+
     private async Task<StageForecast?> ForecastAsync(CryptPlan c, int stage, CancellationToken ct)
     {
         var key = $"{c.Name}|{stage}";
@@ -487,7 +516,7 @@ public sealed class FactionWarsActivity(IFactionWarsGame game) : IActivity
         if (today == _date) return;
         _date = today;
         _stripped = false;
-        _geared.Clear(); _removed.Clear(); _forecast.Clear(); _farmAt.Clear(); _noSuper.Clear(); _rates.Clear(); _bossPick = null; _bossGaveUp = false; _dryShown.Clear(); _defeatsInARow.Clear();
+        _geared.Clear(); _gearSkipped.Clear(); _gearDeferred.Clear(); _removed.Clear(); _forecast.Clear(); _farmAt.Clear(); _noSuper.Clear(); _rates.Clear(); _bossPick = null; _bossGaveUp = false; _dryShown.Clear(); _defeatsInARow.Clear();
         _battles = _wins = _losses = 0;
         _day = null;
     }
@@ -535,6 +564,15 @@ public sealed class FactionWarsActivity(IFactionWarsGame game) : IActivity
         var until = start + TimeSpan.FromMinutes(1);
         return Decision.Wait(until < ctx.Utc + TimeSpan.FromMinutes(31) ? until : ctx.Utc + TimeSpan.FromMinutes(31), why);
     }
+
+    /// <summary>
+    /// Bot round 43: the crypt keys come back at 00:00 UTC (the account snapshots: 0 to 12 at 11:00:17 local, UTC+11, on three accounts and several crypts), not at the day record's 10:00 UTC
+    /// reset. The runs and keys used today are counted per UTC date (the day record spans 00:00 to 10:00 UTC of the previous key day, which showed "6 of 18 keys used" after the keys were back).
+    /// </summary>
+    public static string KeyCount(DateTime utc, string faction, string what) => $"{AreaId}:{faction}:{what}@{utc:yyyyMMdd}";
+
+    /// <summary>The moment the crypt keys next come back (00:00 UTC plus the bot's margin).</summary>
+    public static DateTime NextKeyReset(DateTime utc) => NextUtcDay(utc);
 
     private static DateTime NextUtcDay(DateTime utc) => utc.Date.AddDays(1).AddMinutes(3);
 }

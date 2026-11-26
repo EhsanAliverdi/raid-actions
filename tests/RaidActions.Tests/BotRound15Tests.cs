@@ -61,70 +61,33 @@ public class BotRound15Tests
         return true;
     }
 
+    // Bot round 43: the 4 / 8 / 12-hour back-off tests of round 15 are replaced: a dot that stays lit with nothing to claim is left until it goes out and comes back.
     [Fact]
-    public async Task A_dot_that_stays_lit_empty_is_left_4_then_8_then_12_hours()
+    public async Task A_dot_that_stays_lit_empty_is_left_until_it_changes()
     {
         var (ctx, host, chores, jobs) = Make();
         Assert.True(await LookAndRun(ctx, chores));                       // run 1: nothing claimed
-        Assert.False(await LookAndRun(ctx, chores));                      // judged: left 4 h
-        host.UtcNow += TimeSpan.FromHours(4) + TimeSpan.FromMinutes(1);
-        Assert.True(await LookAndRun(ctx, chores));                       // run 2: nothing again
-        Assert.False(await LookAndRun(ctx, chores));                      // left 8 h now
-        host.UtcNow += TimeSpan.FromHours(4) + TimeSpan.FromMinutes(1);
-        Assert.False(await LookAndRun(ctx, chores));                      // 4 h would have been enough before
-        host.UtcNow += TimeSpan.FromHours(4);
-        Assert.True(await LookAndRun(ctx, chores));                       // run 3
-        Assert.False(await LookAndRun(ctx, chores));
-        host.UtcNow += TimeSpan.FromHours(11);
-        Assert.False(await LookAndRun(ctx, chores));
-        host.UtcNow += TimeSpan.FromHours(1.5);
-        Assert.True(await LookAndRun(ctx, chores));                       // capped at 12 h
-        Assert.Equal(4, jobs.Calls.Count);
-    }
-
-    [Fact]
-    public async Task A_claim_or_a_dot_that_goes_out_starts_the_wait_again_at_4_hours()
-    {
-        var (ctx, host, chores, jobs) = Make();
-        await LookAndRun(ctx, chores);
-        await LookAndRun(ctx, chores);
-        host.UtcNow += TimeSpan.FromHours(4) + TimeSpan.FromMinutes(1);
-        await LookAndRun(ctx, chores);
-        await LookAndRun(ctx, chores);                                    // 8 h now
+        Assert.False(await LookAndRun(ctx, chores));                      // judged: left
+        host.UtcNow += TimeSpan.FromHours(30);
+        Assert.False(await LookAndRun(ctx, chores));                      // no visit however long it stays lit
         chores.LookAtDots(ctx, [], true);                                 // the dot went out
-        chores.LookAtDots(ctx, Shop, true);                               // and came back: a new dot
-        Assert.True(chores.RewardsBrought(ctx));
-        await chores.RunTurnAsync(ctx, CancellationToken.None);           // nothing again: the first empty run after a new dot
-        Assert.False(await LookAndRun(ctx, chores));
-        host.UtcNow += TimeSpan.FromHours(4) + TimeSpan.FromMinutes(1);
-        Assert.True(await LookAndRun(ctx, chores));                       // 4 h, not 8: the streak went with the dot
-
-        jobs.FreeClaims = 1;
-        await chores.RunTurnAsync(ctx, CancellationToken.None);           // a claim ends the streak too
-        jobs.FreeClaims = 0;
-        await LookAndRun(ctx, chores);
+        Assert.True(await LookAndRun(ctx, chores));                       // and came back: a new dot, looked at once
+        Assert.Equal(2, jobs.Calls.Count);
     }
 
     [Fact]
-    public async Task The_empty_runs_in_a_row_are_kept_for_the_next_bot()
+    public async Task The_left_dot_is_kept_for_the_next_bot()
     {
         var (ctx, host, chores, _) = Make();
         await LookAndRun(ctx, chores);
         await LookAndRun(ctx, chores);
-        host.UtcNow += TimeSpan.FromHours(4) + TimeSpan.FromMinutes(1);
-        await LookAndRun(ctx, chores);
-        await LookAndRun(ctx, chores);                                    // 8 h
         var saved = chores.SaveState()!;
-
         var (ctx2, host2, chores2, _) = Make();
         host2.UtcNow = host.UtcNow;
         chores2.LoadState(saved, host.UtcNow);
-        host2.UtcNow += TimeSpan.FromHours(5);                            // past 4 h, inside 8 h
+        host2.UtcNow += TimeSpan.FromHours(13);
         chores2.LookAtDots(ctx2, Shop, true);
         Assert.False(chores2.RewardsBrought(ctx2));
-        host2.UtcNow += TimeSpan.FromHours(4);
-        chores2.LookAtDots(ctx2, Shop, true);
-        Assert.True(chores2.RewardsBrought(ctx2));
     }
 
     [Fact]

@@ -54,7 +54,9 @@ public sealed partial class LivePlayGame(LiveGame game, UnityUi ui, string folde
             timer = GameText.TimeLeft(hud.Timer);
             cap = GameText.Amount(hud.Value)?.Max;
         }
-        return new GameResources(DateTime.UtcNow, R("Token"), R("Energy"), R("Gem"), timer, null, cap, All: new Dictionary<string, double>(account.Account.Resources), Level: account.Account.Level);
+        var all = new Dictionary<string, double>(account.Account.Resources);
+        foreach (var (kind, n) in account.Inventory?.Shards ?? []) all[$"Shard_{kind}"] = n;   // bot round 43: shards are in the turn review's resource table
+        return new GameResources(DateTime.UtcNow, R("Token"), R("Energy"), R("Gem"), timer, null, cap, All: all, Level: account.Account.Level);
     }
 
     public Task GoHomeAsync(CancellationToken ct) => GoHomeCore(ct, keepBattleMenu: false);

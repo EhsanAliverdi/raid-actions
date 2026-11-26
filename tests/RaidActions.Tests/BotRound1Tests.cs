@@ -47,7 +47,7 @@ public class BotRound1Tests
     [InlineData("village-battle", "VillageHUD", "VillageHUD", true, false)]        // only once
     [InlineData("village-battle", "VillageHUD", "MessageBox", false, false)]       // something else came up: never tap over it
     [InlineData("village-battle", "VillageHUD", "ArenaDialog", false, false)]      // it opened (late): no second tap
-    [InlineData("team-start", "HeroesSelectionDialogToDungeons", "HeroesSelectionDialogToDungeons", false, false)]   // a battle's Start is never repeated
+    [InlineData("team-start", "HeroesSelectionDialogToDungeons", "HeroesSelectionDialogToDungeons", false, true)]   // bot round 43: a Start that changed nothing is sent once more (the screen is the same, so no battle began)
     [InlineData("powerup-level", "ArtifactPowerUpOverlay", "ArtifactPowerUpOverlay", false, false)]                    // spends silver: its own rule
     [InlineData("village-battle", null, "VillageHUD", false, false)]
     public void An_opening_tap_is_repeated_only_when_nothing_changed(string kind, string? before, string? now, bool repeated, bool expected) =>

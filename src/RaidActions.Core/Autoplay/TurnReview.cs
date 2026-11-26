@@ -16,10 +16,14 @@ public sealed record ReviewLeft(string Item, string Left, string Why, string Cau
 /// "Last turn" tab shows.
 /// </summary>
 public sealed record TurnReviewRecord(string Day, string Account, DateTime StartUtc, DateTime EndUtc, string EndedBy, Dictionary<string, double> Minutes,
-    List<ReviewArea> Done, List<ReviewLeft> Left, List<string> Better, List<string> Lines);
+    List<ReviewArea> Done, List<ReviewLeft> Left, List<string> Better, List<string> Lines,
+    List<ResourceRow>? Resources = null, List<ResourceRow>? DayResources = null, DateTime? StartReadUtc = null, DateTime? EndReadUtc = null, Dictionary<string, double>? EndValues = null);
 
 /// <summary>What the review needs besides the events: the resources at the turn's end and the areas whose resource is capped.</summary>
-public sealed record ReviewFacts(double? Energy = null, int EnergyCap = 130, IReadOnlySet<string>? FullAreas = null);
+/// <param name="Start">The account read at the turn's start, <paramref name="End"/> the last read at its end (bot round 43), <paramref name="Previous"/> the previous turn's end read, <paramref name="Regen"/> the caps and periods of the
+/// regenerating resources, <paramref name="EarlierToday"/> the game day's earlier turns (for the day's totals).</param>
+public sealed record ReviewFacts(double? Energy = null, int EnergyCap = 130, IReadOnlySet<string>? FullAreas = null, ResourceReading? Start = null, ResourceReading? End = null,
+    ResourceReading? Previous = null, IReadOnlyDictionary<string, Regen>? Regen = null, IReadOnlyList<TurnReviewRecord>? EarlierToday = null);
 
 /// <summary>
 /// Builds the turn review (bot round 42) from the turn's events, the day record's items at the turn's end and the resources. Pure: the engine feeds it, a test or the
@@ -217,7 +221,44 @@ public static class TurnReview
         var done = DoneBy(own);
         var left = LeftOf(items, own, timeEnded);
         var better = BetterOf(own, minutes, items, facts, timeEnded);
-        return new TurnReviewRecord(DayRecord.DateOf(endUtc), account, startUtc, endUtc, endedBy, minutes, done, left, better, Words(account, startUtc, endUtc, endedBy, minutes, done, left, better));
+        var rows = ResourceLedger.Build(facts.Start, facts.End, own, facts.Previous, facts.Regen ?? new Dictionary<string, Regen>());
+        var record = new TurnReviewRecord(DayRecord.DateOf(endUtc), account, startUtc, endUtc, endedBy, minutes, done, left, better, [], rows, null, facts.Start?.Utc, facts.End?.Utc, facts.End?.Values);
+        var dayRows = ResourceLedger.DayTotals([.. (facts.EarlierToday ?? []).Where(t => t.Day == record.Day), record]);
+        var lines = Words(account, startUtc, endUtc, endedBy, minutes, done, left, better);
+        lines.InsertRange(2, ResourceLedger.Words($"Resources at the turn's start and end (read {facts.Start?.Utc.ToLocalTime():HH:mm} and {facts.End?.Utc.ToLocalTime():HH:mm}):", rows));
+        if (rows.Count == 0) lines.Insert(2, "Resources: not read this turn");
+        lines.AddRange(ResourceLedger.Words($"Game day {record.Day} so far (this account):", dayRows));
+        return record with { Lines = lines, DayResources = dayRows };
+    }
+
+    /// <summary>The turns already reviewed for a game day (the review file), oldest first; empty when none.</summary>
+    public static List<TurnReviewRecord> Load(string accountDir, string day)
+    {
+        var list = new List<TurnReviewRecord>();
+        try
+        {
+            var path = PathIn(accountDir, day);
+            if (!File.Exists(path)) return list;
+            foreach (var line in File.ReadAllLines(path))
+                try { if (System.Text.Json.JsonSerializer.Deserialize<TurnReviewRecord>(line) is { } r) list.Add(r); }
+                catch (System.Text.Json.JsonException) { }
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+        return list;
+    }
+
+    /// <summary>The last reviewed turn of the account (today's file, else the newest earlier file): the end reads it left, for what was lost while the account waited.</summary>
+    public static TurnReviewRecord? Last(string accountDir, string today)
+    {
+        try
+        {
+            var folder = Path.Combine(accountDir, AutoplaySettings.Folder);
+            if (!Directory.Exists(folder)) return null;
+            foreach (var f in Directory.GetFiles(folder, "review-*.jsonl").OrderByDescending(x => x, StringComparer.Ordinal))
+                if (Load(accountDir, Path.GetFileNameWithoutExtension(f)["review-".Length..]).LastOrDefault(r => r.EndValues is not null) is { } r) return r;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+        return null;
     }
 
     public static string PathIn(string accountDir, string day) => Path.Combine(accountDir, AutoplaySettings.Folder, $"review-{day}.jsonl");

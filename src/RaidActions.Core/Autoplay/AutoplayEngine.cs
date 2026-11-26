@@ -59,6 +59,9 @@ public interface IAutoplayHost
     /// <summary>Another account of the pool can be played now, whatever this turn's time or hold (the account taken by another device).</summary>
     bool CanRotate() => false;
 
+    /// <summary>Bot round 43: the time left in this account's turn (a gear move is started only when it fits); null: no rotation or not known (no limit).</summary>
+    TimeSpan? TurnLeft() => null;
+
     /// <summary>What each area knew when the last bot on this account stopped (<see cref="IActivity.SaveState"/>), by area id; empty: nothing saved.</summary>
     IReadOnlyDictionary<string, string> LoadActivityState() => new Dictionary<string, string>();
 
@@ -86,6 +89,12 @@ public interface IAutoplayHost
     /// <summary>Keeps the turn review (review-&lt;game day&gt;.jsonl, bot round 42) for the banner's "Last turn" tab and the owner.</summary>
     void SaveReview(TurnReviewRecord review) { }
 
+    /// <summary>The turns already reviewed for a game day (bot round 43: the day's resource totals add to them); empty when none.</summary>
+    List<TurnReviewRecord> ReviewsOf(string day) => [];
+
+    /// <summary>The account's last reviewed turn from before this one (its end read: what regenerated and was lost while the account waited); null when none.</summary>
+    TurnReviewRecord? LastReview() => null;
+
     /// <summary>Keeps the energy plan of the day (energy-today.json, bot round 30) for the app's "Energy today" page.</summary>
     void SaveEnergyToday(RaidExtractor.Autoplay.EnergyToday plan) { }
 
@@ -106,6 +115,7 @@ public sealed class AutoplayEngine(IReadOnlyList<IActivity> activities, IPlayGam
     private readonly List<AutoplayEvent> _recent = [];
     private readonly List<AutoplayEvent> _turnEvents = [];
     private DateTime _turnStart;
+    private TurnReviewRecord? _lastReview;
     private const int MaxTurnsInARow = 3;
     private string? _lastArea;
     private int _sameArea;
@@ -215,6 +225,7 @@ public sealed class AutoplayEngine(IReadOnlyList<IActivity> activities, IPlayGam
             try { _lastPlayedUtc = System.Text.Json.JsonSerializer.Deserialize<Dictionary<string, DateTime>>(played) ?? []; }
             catch (System.Text.Json.JsonException) { }
         _turnStart = host.UtcNow;
+        _lastReview = host.LastReview();   // before this turn's own line is written
         var errors = 0;
         var sessionEnd = host.UtcNow + Jitter(settings.Pacing.SessionMinutes);
         try
@@ -838,7 +849,10 @@ public sealed class AutoplayEngine(IReadOnlyList<IActivity> activities, IPlayGam
         try
         {
             var full = activities.Where(a => a.IsEnabled(ctx.Settings) && a.Full(ctx)).Select(a => a.Id).ToHashSet();
-            var facts = new ReviewFacts(ctx.Resource("Energy"), ctx.Clocks["Energy"].Cap, full);
+            var regen = ctx.Clocks.ToDictionary(c => c.Key, c => new Regen(c.Value.Cap, c.Value.Period.TotalSeconds));
+            var previous = _lastReview is { EndReadUtc: { } at, EndValues: { } vals } ? new ResourceReading(at, vals) : null;
+            var facts = new ReviewFacts(ctx.Resource("Energy"), ctx.Clocks["Energy"].Cap, full, ResourceReading.From(ctx.StartResources), ResourceReading.From(ctx.LastResources), previous, regen,
+                host.ReviewsOf(DayRecord.DateOf(host.UtcNow)));
             var r = TurnReview.Build("", _turnEvents, _turnStart, host.UtcNow, why, ctx.Day.Items, facts);
             host.SaveReview(r);
             foreach (var line in r.Lines) host.Event(new AutoplayEvent(host.UtcNow, "review", "summary", line));

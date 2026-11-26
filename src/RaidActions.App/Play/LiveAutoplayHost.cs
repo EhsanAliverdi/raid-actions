@@ -78,6 +78,10 @@ public sealed class LiveAutoplayHost(string dir, Action<string> print, bool watc
         return HeldTurns.Remaining(turn, RaidExtractor.AccountPool.Load(dir).SliceOf(current), DateTime.UtcNow);
     }
 
+    public TimeSpan? TurnLeft() =>
+        RaidExtractor.OutputLayout.GameId(dir) is not { } current || RaidExtractor.AccountTurn.Load(dir) is not { } turn || turn.Id != current || !CanRotate() ? null
+        : TimeSpan.FromMinutes(HeldTurns.Remaining(turn, RaidExtractor.AccountPool.Load(dir).SliceOf(current), DateTime.UtcNow));
+
     private bool _heldApplied;
 
     /// <summary>Round 12: at the first look of a bot on an account whose held minutes are owed, the turn is exactly those minutes.</summary>
@@ -374,6 +378,10 @@ public sealed class LiveAutoplayHost(string dir, Action<string> print, bool watc
         try { day.Save(dir, UtcNow); }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
     }
+
+    public List<TurnReviewRecord> ReviewsOf(string day) => TurnReview.Load(dir, day);
+
+    public TurnReviewRecord? LastReview() => TurnReview.Last(dir, DayRecord.DateOf(UtcNow));
 
     public void SaveReview(TurnReviewRecord review) => TurnReview.Append(dir, review with { Account = (RaidExtractor.OutputLayout.GameId(dir) ?? 0).ToString() });
 

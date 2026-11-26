@@ -156,6 +156,13 @@ public sealed class ChoresActivity(IChoresGame game) : IActivity
     private readonly HashSet<string> _notedStuck = [];
 
     public const int MaxDotRepeats = 3;
+
+    /// <summary>
+    /// Bot round 43 (round 42's review: Free Shop, Sparring Pit and Pass dots that stay lit with nothing to claim: 24 item-days, each a visit again after 4 to 12 hours): the screen's own state is the
+    /// proof (the job ran for the dot and claimed nothing, or claimed <see cref="MaxDotRepeats"/> times and the dot is still lit), so the dot is not visited again until it goes out and comes back
+    /// (a changed dot). This is the safety net only, for a dot that never goes out.
+    /// </summary>
+    public static readonly TimeSpan NotClaimableUntilChange = TimeSpan.FromDays(3);
     public static readonly TimeSpan NotClaimableFor = TimeSpan.FromHours(4);
 
     /// <summary>
@@ -519,9 +526,8 @@ public sealed class ChoresActivity(IChoresGame game) : IActivity
                 : _dotClaims.GetValueOrDefault(job) >= MaxDotRepeats ? $"the {JobLabel(job)} job claimed {_dotClaims[job]} times and it is still lit" : null;
             if (stuck is not null)
             {
-                var wait = NotClaimableAfter(Math.Max(1, _emptyStreak.GetValueOrDefault(job)));
-                _notClaimable[job] = ctx.Utc + wait;
-                if (_notedStuck.Add(job)) ctx.Event(AreaId, "reddot", $"{buttons} dot stays lit but {stuck}: not opened again until the dot goes out (or {wait.TotalHours:0} hours)");
+                _notClaimable[job] = ctx.Utc + NotClaimableUntilChange;
+                if (_notedStuck.Add(job)) ctx.Event(AreaId, "reddot", $"{buttons} dot stays lit but {stuck}: not opened again until the dot goes out and comes back");
                 continue;
             }
             // Its job now: the timer that would have waited is cleared.

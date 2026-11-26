@@ -36,7 +36,7 @@ public sealed class FakeFactionWarsGame(Func<DateTime> now) : IFactionWarsGame
     public Func<TimeSpan, CancellationToken, Task>? Delay { get; set; }
 
     /// <summary>The simulated win rate the push gate sees (null: no forecast, which is no push). Default: a sure win.</summary>
-    public double? Forecast { get; set; } = 1.0;
+    public double? Forecast { get; set; } = 0.8;   // bot round 43: under GearBudget.ForecastWins (0.9), so a fake team is still geared
     /// <summary>A rate per crypt and stage (overrides Forecast): faction, stage.</summary>
     public Func<string, int, double?>? ForecastFor { get; set; }
     public List<string> Forecasts { get; } = [];

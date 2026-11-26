@@ -190,7 +190,11 @@ public static class MouseInput
     public static string? Wheel(GameWindowInfo w, float x, float y, int notches, bool single = false, int gapMs = 35)
     {
         if (RaidActions.Autoplay.PauseGate.Check() is { } paused) return paused;
-        if (TryBackground(Gesture.Wheel, w, () => Background.Wheel(w, x, y, notches, single, gapMs), out var bg)) return bg;
+        if (TryBackground(Gesture.Wheel, w, () => Background.Wheel(w, x, y, notches, single, gapMs), out var bg))
+        {
+            if (bg is null) BackgroundMode.NoteWheel(notches);
+            return bg;
+        }
         if (Prepare(w, x, y) is { } problem) return problem;
         if (single)
         {

@@ -1,3 +1,4 @@
+using RaidActions.Game.Navigation;
 using RaidActions.App.Input;
 using RaidActions.Autoplay;
 using RaidActions.Game.Memory;
@@ -470,7 +471,7 @@ public sealed partial class LivePlayGame : ICursedCityGame
                 }
                 continue;
             }
-            if (!NavigatingDriver.AtVillage(s)) { await TowardsBattleMenu(s, ct); continue; }
+            if (!NavigatingDriver.AtVillage(s)) { await TowardsBattleMenu(s, ct, NavScreen.CursedCity); continue; }
             await Click("village-battle", null, (s2, _) => Has(s2, PlayTargets.BattleMenuView), "the battle menu opens", ct);
         }
         throw new PlayStopException($"Could not bring {CursedCityPlanner.Where(level.Stage)} into view in 16 steps. Screen dump: {DumpScreen("cc level not reached")}");

@@ -1718,7 +1718,7 @@ public sealed partial class LivePlayGame(LiveGame game, UnityUi ui, string folde
     /// Towards an area under the Battle menu (Ehsan 2026-11-12: "as I can see you go to the village always before the next"): when the Battle menu is
     /// under the screens open, only the screens above it are closed (no village and Battle again); otherwise the village.
     /// </summary>
-    private Task<List<string>> TowardsBattleMenu(UiState s, CancellationToken ct) => Towards(s, NavScreen.BattleMenu, ct);
+    private Task<List<string>> TowardsBattleMenu(UiState s, CancellationToken ct, NavScreen? place = null) => Towards(s, NavScreen.BattleMenu, ct, place);
 
     private static UiAction Action(string text) => new(ActionKind.OpenChampion, 0, "autoplay: " + text);
 }

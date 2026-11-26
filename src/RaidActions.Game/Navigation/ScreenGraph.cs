@@ -88,6 +88,51 @@ public static class ScreenGraph
         ["BattleFinishStoryDialog"] = [("Replay", null), ("Next", null), ("WorldMap", NavScreen.Campaign), ("Lobby", NavScreen.Village)],
     };
 
+    /// <summary>
+    /// Bot round 36: the quest rows' Go button (the game's QuestTransition of the row, read as the quest's Type: the class name). From the decompiled UI
+    /// (Client.ViewModel.Contextes.Quests.Transitions): the transitions that land on a screen of this graph. A Go from the quests screen jumps straight there (one tap),
+    /// whatever the stack under it. Transitions that land elsewhere (hero selection, level up, summon, the forge, the shop pages, the clan pages) are not in the graph.
+    /// The mission tiles have no Go node in the dumps (a tile opens RecommendedQuestItemOverlay): missions are not covered.
+    /// </summary>
+    public static readonly IReadOnlyDictionary<string, NavScreen> GoTransitions = new Dictionary<string, NavScreen>(StringComparer.Ordinal)
+    {
+        ["BattleModeSelectionTransition"] = NavScreen.BattleMenu,
+        ["CampaignMapTransition"] = NavScreen.Campaign,
+        ["CampaignRegionTransition"] = NavScreen.Campaign,
+        ["DungeonMapTransition"] = NavScreen.Dungeons,
+        ["DungeonRegionTransition"] = NavScreen.Dungeons,
+        ["ArenaMapTransition"] = NavScreen.ArenaMap,
+        ["ArenaTransition"] = NavScreen.ClassicArena,
+        ["Arena3x3Transition"] = NavScreen.TagArena,
+        ["LiveArenaTransition"] = NavScreen.LiveArena,
+        ["FractionWarsMapTransition"] = NavScreen.FactionWars,
+        ["FractionWarsRegionTransition"] = NavScreen.FactionWars,
+        ["CursedCityTransition"] = NavScreen.CursedCity,
+        ["DoomTowerMapTransition"] = NavScreen.DoomTower,
+        ["AllianceBossesTransition"] = NavScreen.ClanBoss,
+        ["MarketTransition"] = NavScreen.Market,
+        ["HourlyGiftsTransition"] = NavScreen.PlaytimeGifts,
+        ["HeroesInfoTransition"] = NavScreen.Champions,
+    };
+
+    /// <summary>The screens whose rows carry a Go button the bot uses (the quests; the Go is a tap on the row's GoButton_h, target kind quest-go).</summary>
+    public static readonly IReadOnlySet<string> GoScreenViews = new HashSet<string> { "QuestsDialog" };
+
+    /// <summary>Where a quest row's Go lands (its transition's class name), null when it lands outside the graph.</summary>
+    public static NavScreen? GoTarget(string? transition) => transition is not null && GoTransitions.TryGetValue(transition, out var n) ? n : null;
+
+    /// <summary>
+    /// The quest screen is on top and a row's Go goes to <paramref name="place"/>: one tap beats any plan with more taps. <paramref name="goTransitions"/> are the transitions of the
+    /// quest-go targets on screen. Returns the transition to press, or null.
+    /// </summary>
+    public static string? GoFor(IReadOnlyList<string> stack, NavScreen place, IEnumerable<string?> goTransitions)
+    {
+        var top = stack.LastOrDefault(v => !Ignored(v));
+        if (top is null || !GoScreenViews.Contains(top)) return null;
+        if (Plan(stack, place).Taps <= 1) return null;
+        return goTransitions.FirstOrDefault(t => GoTarget(t) == place);
+    }
+
     /// <summary>The target and its ancestors, village first.</summary>
     public static IReadOnlyList<NavNode> Chain(NavScreen target)
     {

@@ -170,6 +170,7 @@ public sealed class DoomTowerActivity(IDoomTowerGame game) : IActivity
     public static readonly TimeSpan RefusedRest = TimeSpan.FromMinutes(15);
 
     /// <summary>The outcome text while the boss floor's team search runs beside the bot (bot round 3): the climb is tried again in <see cref="SimPendingRest"/>.</summary>
+    public const string StageUnknownText = "auto-climb not started without a forecast";
     public const string SimPending = "team search running in the background";
     public static readonly TimeSpan SimPendingRest = TimeSpan.FromMinutes(3);
 
@@ -193,7 +194,10 @@ public sealed class DoomTowerActivity(IDoomTowerGame game) : IActivity
             // 10 gold keys unused) is tried again in 15 minutes, not after hours: the team is chosen again then.
             var refused = outcome.Text.Contains("refused here", StringComparison.Ordinal);
             var searching = outcome.Text.Contains(SimPending, StringComparison.Ordinal);
-            Rest(ctx.Utc + (searching ? SimPendingRest : refused ? RefusedRest : TimeSpan.FromHours(hard ? 6 : 12)), $"{tower} tower: {outcome.Text}");
+            var unknown = outcome.Text.Contains(StageUnknownText, StringComparison.Ordinal);
+            // Bot round 36: a plain floor the engine forecasts at 50% or less (or a boss floor) is held until the reset, with the reason.
+            var notWin = outcome.Text.Contains(DoomTowerRoles.NotWinText, StringComparison.Ordinal);
+            Rest(notWin ? ClanBossRules.NextReset(ctx.Utc) : ctx.Utc + (searching ? SimPendingRest : refused || unknown ? RefusedRest : TimeSpan.FromHours(hard ? 6 : 12)), $"{tower} tower: {outcome.Text}");
             ctx.Event(AreaId, ctx.DryRun ? "dry-run" : "skip", $"{tower} tower: {outcome.Text}");
             return "";
         }

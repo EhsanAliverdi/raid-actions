@@ -58,6 +58,32 @@ public static class BackgroundMode
     /// <summary>The result of a background gesture means "do it the foreground way".</summary>
     public static bool IsFallback(string? result) => result == FallbackSignal;
 
+    private static DateTime _wheelLoggedAt = DateTime.MinValue;
+    private static int _wheelPending, _wheelNotchesPending;
+
+    /// <summary>Bot round 36: the line for a wheel turn sent in "Use the PC" mode (one real wheel event per notch inside the focus flick, round 31), so a live check is a grep.</summary>
+    public static string WheelLine(int turns, int notches) => $"autoplay: scrolled (use the PC): {turns} turn(s), {notches} notch(es) as real wheel events inside the focus flick";
+
+    /// <summary>A wheel turn went the "Use the PC" way: logged at most every 5 seconds (the turns and notches since the last line are summed).</summary>
+    public static void NoteWheel(int notches, DateTime? now = null)
+    {
+        string? line = null;
+        lock (_said)
+        {
+            _wheelPending++;
+            _wheelNotchesPending += Math.Abs(notches);
+            var t = now ?? DateTime.UtcNow;
+            if (t - _wheelLoggedAt < TimeSpan.FromSeconds(5)) return;
+            _wheelLoggedAt = t;
+            line = WheelLine(_wheelPending, _wheelNotchesPending);
+            _wheelPending = _wheelNotchesPending = 0;
+        }
+        Log?.Invoke(line);
+    }
+
+    /// <summary>Test hook: forget the throttle.</summary>
+    public static void ResetWheelLog() { lock (_said) { _wheelLoggedAt = DateTime.MinValue; _wheelPending = _wheelNotchesPending = 0; } }
+
     private static readonly HashSet<Gesture> _said = [];
 
     /// <summary>Logs, once per gesture kind, that it used the normal input.</summary>

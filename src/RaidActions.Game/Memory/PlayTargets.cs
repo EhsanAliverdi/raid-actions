@@ -335,7 +335,7 @@ public static partial class PlayTargets
         "mode-clan", "clan-quickjoin", "clan-demonlord", "clan-hydra", "clan-chimera", "clan-difficulty", "clan-battle", "clan-collect", "clan-continue", "clan-chests", "clan-score", "clan-chest", "live-open", "live-find", "live-register", "live-reward", "resource-add", "refill-use", "live-state", "live-phase", "live-slot", "live-confirm",
         "mode-dt", "dt-stage", "dt-final-boss", "live-badge", "pass-card", "menu-open", "menu-item", "menu-close", "reward-claim", "reward-tab", "event-card", "event-claimall", "event-close", "challenge-confirm", "wizard-next", "wizard-arrow", "mastery-tab", "mastery-open", "mastery-node", "mastery-learn", "mastery-getmax", "mastery-buy", "mastery-unlock", "village-academy", "pit-slot", "pit-hero", "pit-confirm", "dt-difficulty", "dt-difficulty-item", "battle-pause", "battle-giveup", "battle-giveup-yes", "inbox-accept-loss", "village-market", "village-gems", "village-gems-spot", "village-shop", "shop-free", "shop-gift", "shop-claim", "shop-section", "shop-subtab", "village-pass", "village-challenges", "village-clan", "clan-tab", "clan-checkin", "pass-tab", "challenge-tab", "pass-claim", "market-item", "market-get", "tavern-level-tab", "tavern-hero", "tavern-deselect", "tavern-levelup",
         "village-referral", "referral-getlink", "village-cvc", "cvc-tab", "cvc-claim", "cvc-reward", "cvc-status", "loyalty-claim",
-        "village-gifts", "gifts-status", "battle-info", "gift-prize", "village-quests", "quest-tab", "quest-claim-all", "quest-claim", "quest-tab-reward", "challenge-prize", "event-reward", "event-tab", "village-missions", "mission-item",
+        "village-gifts", "gifts-status", "battle-info", "gift-prize", "village-quests", "quest-tab", "quest-claim-all", "quest-claim", "quest-go", "quest-tab-reward", "challenge-prize", "event-reward", "event-tab", "village-missions", "mission-item",
         "arena-tag", "tag-opponent", "tag-refresh", "arena-defence-slot", "defence-save", "noaura-confirm", "tag-tab", "pit-levelup", "brew-open", "brew-grade", "brew-item", "brew-hero", "brew-upgrade", "brew-close", "ascend-tab", "ascend-max", "ascend-go", "bg-result", "bg-running", "autoclimb-checkbox",
     };
 
@@ -872,6 +872,9 @@ public static partial class PlayTargets
                         type = tr == 0 ? null : Try(() => g.ClassName(tr), null, notes, "the transition's class")?.Split('.')[^1];
                     }
                     quests.Add(new RaidExtractor.Autoplay.QuestRead(id, c.Class == AdvancedQuest ? "Advanced" : "?", text.Trim(), type, progress, done, false));
+                    // Bot round 36: the row's Go button (seen 2026-11-01: GoButton_h under the row) with the row's transition as its note: a jump to the place.
+                    if (!done && SelfAndBelow(i).FirstOrDefault(x => x.Name == "GoButton_h" && x.Interactable is not null && x.ActiveInHierarchy && x.Screen is not null) is { } go)
+                        targets.Add(Make("quest-go", $"quests: Go ({text.Trim()})", go, go, type ?? "", id: id));
                     break;
                 }
                 case TagResult:

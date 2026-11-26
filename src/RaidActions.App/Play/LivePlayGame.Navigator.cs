@@ -30,8 +30,38 @@ public sealed partial class LivePlayGame
 
     public sealed record NavTrip(string From, string To, string By, int Taps, double Seconds, int OldTaps);
 
-    private async Task<List<string>> Towards(UiState s, NavScreen target, CancellationToken ct)
+    /// <summary>
+    /// Bot round 36: the quests screen is open and the area to play is the place of a quest row's Go (the game's own jump, one tap): press it. Null when no Go applies or it did not
+    /// land (the normal path goes on from wherever the game is).
+    /// </summary>
+    private async Task<List<string>?> TryQuestGo(UiState s, NavScreen place, CancellationToken ct)
     {
+        var stack = s.Active.Where(v => v.Visible).Select(v => v.Name).ToList();
+        var gos = ReadSync().Targets.Where(t => t.Kind == "quest-go").ToList();
+        if (gos.Count == 0) return null;
+        var type = ScreenGraph.GoFor(stack, place, gos.Select(t => t.Note));
+        if (type is null) return null;
+        var node = ScreenGraph.Node(place);
+        var sw = Stopwatch.StartNew();
+        try
+        {
+            await Click("quest-go", t => t.Note == type, (s2, _) => s2.Active.Any(v => v.Visible && node.Views.Contains(v.Name)), $"the quest's Go opens {node.Label}", ct, within: TimeSpan.FromSeconds(15));
+        }
+        catch (PlayStopException e) when (!ct.IsCancellationRequested)
+        {
+            log($"autoplay: travel: the quest's Go to {node.Label} did not land ({Short(e.Message)}): the normal path");
+            return null;
+        }
+        var seconds = sw.Elapsed.TotalSeconds;
+        var plan = ScreenGraph.Plan(stack, place);
+        log($"autoplay: travel: from the quests to {node.Label} by the quest's Go ({type}; 1 tap, {seconds:0.0} s; the path was {plan.Taps} taps)");
+        _trips.Add(new NavTrip("the quests", node.Label, "the quest's Go", 1, seconds, Math.Max(1, plan.ViaVillageTaps)));
+        return [];
+    }
+
+    private async Task<List<string>> Towards(UiState s, NavScreen target, CancellationToken ct, NavScreen? place = null)
+    {
+        if (place is { } p && await TryQuestGo(s, p, ct) is { } viaGo) return viaGo;
         var stack = s.Active.Where(v => v.Visible).Select(v => v.Name).ToList();
         var plan = ScreenGraph.Plan(stack, target);
         var from = ScreenGraph.Describe(s.Top?.Name);

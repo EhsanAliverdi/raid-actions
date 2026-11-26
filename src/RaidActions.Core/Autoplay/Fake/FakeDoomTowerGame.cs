@@ -30,11 +30,17 @@ public sealed class FakeDoomTowerGame : IDoomTowerGame
     /// <summary>The Normal climb's team is refused (a champion busy).</summary>
     public bool NormalRefused { get; set; }
 
+    /// <summary>The Normal climb is not started with this text (bot round 36: the forecast gate's reason).</summary>
+    public string? NormalNotStartedText { get; set; }
+    public int NormalAttempts { get; private set; }
+
     public Task<BattleOutcome> ClimbDoomTowerAsync(bool hard, bool dryRun, CancellationToken ct)
     {
         if (dryRun) return Task.FromResult(new BattleOutcome(BattleResult.NotStarted, "Start shown"));
         if (!hard)
         {
+            NormalAttempts++;
+            if (NormalNotStartedText is { } text) return Task.FromResult(new BattleOutcome(BattleResult.NotStarted, text));
             if (NormalRefused) return Task.FromResult(new BattleOutcome(BattleResult.NotStarted, "the Teams card's team was refused here"));
             if (NormalDone) return Task.FromResult(new BattleOutcome(BattleResult.NotStarted, "no gold floor on the Normal map"));
             NormalClimbs++;

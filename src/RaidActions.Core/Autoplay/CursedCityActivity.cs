@@ -151,6 +151,11 @@ public sealed class CursedCityActivity(ICursedCityGame game) : IActivity
 
         // Gear this bot added that the next level does not use (or all of it when no level is played now): off again.
         var keep = playable ? level!.Team.Members.Select(m => m.Id).ToHashSet() : [];
+        // Ehsan 2026-11-27 (22 min gear-up): gear came off Fleshmonger after level 3 and went back on 5 minutes later for level 4. While keys
+        // remain, champions in any other level's winning team found today keep their gear too; all of it comes off when the keys run out.
+        if (Spendable(s) >= 1)
+            foreach (var r in _sim.Values)
+                if (r is not null && r.WinRate > PushThreshold) keep.UnionWith(r.Ids);
         var strip = _geared.Where(id => !keep.Contains(id)).ToList();
         if (s.RemoveGearAfter && strip.Count > 0 && !ctx.DryRun)
         {

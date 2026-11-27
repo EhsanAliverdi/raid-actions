@@ -196,6 +196,8 @@ public sealed partial class NavigatingDriver(LiveGame game, UnityUi ui, Plan? pl
                 await PickerFilter(a, ct);
                 // Bot round 39: the list's order from the game's own data (after the filter, which changes the list); null: blind search as before.
                 var order = a.ArtifactId is null ? null : game.ReadPickerOrder();
+                if (order is null && a.ArtifactId is not null)
+                    log($"step {a.Step}: picker list order not read ({RaidActions.Game.Memory.UiStateReader.PickerWhy ?? "no reason"}): scrolling without it");
                 if (order is not null && a.ArtifactId is { } want)
                     log($"step {a.Step}: picker list order read: {order.Groups.Count} set group(s), {order.Count} piece(s), #{want} {(order.Groups.Any(g => g.Ids.Contains(want)) ? "listed" : "not in it")}");
                 var t = await Scrolled(a, "inventory-item", a.ArtifactId, "scroll-picker", ct,

@@ -65,10 +65,11 @@ public sealed class DayRecord
     public Dictionary<string, int> Counts { get; set; } = [];
 
     /// <summary>
-    /// The game day a moment belongs to, as the record's date (bot round 41): the day runs from the daily reset at 10:00 UTC (<see cref="ClanBossRules.ResetHourUtc"/>),
-    /// not from UTC midnight. Before this the record rolled at 00:00 UTC, so the gifts of the hours before the reset were counted in the next day's record.
+    /// The game day a moment belongs to, as the record's date: the UTC calendar day. Ehsan 2026-11-27: "the banner's data should refresh at UTC time even in the
+    /// middle of an account"; the logs agree (the first daily-quest claims and the first playtime gift of each day just after 00:00 UTC). Round 41 had moved the
+    /// day to the Clan Boss reset (10:00 UTC), which is the Clan Boss's own day only (ClanBossActivity keeps it).
     /// </summary>
-    public static string DateOf(DateTime utc) => ClanBossRules.Day(utc).ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
+    public static string DateOf(DateTime utc) => utc.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
 
     /// <summary>The record's file name date for a viewer that names the day by the UTC calendar (the banner of raid-extractor, which this repo does not edit).</summary>
     public static string UtcDateOf(DateTime utc) => utc.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);

@@ -1011,6 +1011,11 @@ public sealed partial class NavigatingDriver(LiveGame game, UnityUi ui, Plan? pl
                 throw new StopException("the account is open on another device; waiting (Re-log in is never pressed: it would log you out there)");
             // Pressing Retry on the connection error box over a battle (see RetryConnection): the box is on top, the battle waits behind it.
             if (_retryingConnection && s.Top?.Name is UiState.MessageBoxView or "AlwaysVisibleMessageBox") return;
+            // Any other wait behind the connection error box (2026-11-28 08:31 BlackLord: an arena turn sat in this wait; the host's Retry comes only after
+            // the turn): the turn ends now, so the host presses Retry within a minute instead of 30 minutes.
+            if (s.Top?.Name is UiState.MessageBoxView or "AlwaysVisibleMessageBox"
+                && RaidActions.Autoplay.MessageBoxTable.Classify(s.MessageBox?.Title, s.MessageBox?.Message)?.Key == "finish-battle/error-manager/connect-error")
+                throw new StopException("the game cannot reach its server (connection error over the battle): Retry is the host's");
             var running = resultScreenOk ? s.BattleRunning : s.InBattle;
             if (!running && !s.UiBlocked) return;
             if (DateTime.Now > until) throw new StopException("A battle (or its result screen) stayed open for 30 minutes.");

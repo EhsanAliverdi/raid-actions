@@ -233,6 +233,17 @@ public sealed partial class NavigatingDriver
     /// </summary>
     public async Task<string?> RetryConnection(UiAction a, CancellationToken ct)
     {
+        // 2026-11-27 20:46 to 2026-11-28 05:18 (165181897): a connection error over a running battle; the battle wait before each read and click
+        // waited 30 minutes, again and again, and Retry was never pressed. The box over the battle is what the Retry press is for: no wait for it.
+        _retryingConnection = true;
+        try { return await RetryConnectionCore(a, ct); }
+        finally { _retryingConnection = false; }
+    }
+
+    private bool _retryingConnection;
+
+    private async Task<string?> RetryConnectionCore(UiAction a, CancellationToken ct)
+    {
         var (s, t) = await Read(ct);
         var boxView = s.Top?.Name;   // the plain message box, or AlwaysVisibleMessageBox over a battle (2026-11-27)
         if (boxView is not (UiState.MessageBoxView or "AlwaysVisibleMessageBox")) return "no message box is open";

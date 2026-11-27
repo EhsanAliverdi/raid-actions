@@ -1009,6 +1009,8 @@ public sealed partial class NavigatingDriver(LiveGame game, UnityUi ui, Plan? pl
             if (s.Top?.Name == UiState.MessageBoxView && $"{s.MessageBox?.Title} {s.MessageBox?.Message}" is var box
                 && (box.Contains("another device", StringComparison.OrdinalIgnoreCase) || box.Contains("AnotherUserSession", StringComparison.OrdinalIgnoreCase)))
                 throw new StopException("the account is open on another device; waiting (Re-log in is never pressed: it would log you out there)");
+            // Pressing Retry on the connection error box over a battle (see RetryConnection): the box is on top, the battle waits behind it.
+            if (_retryingConnection && s.Top?.Name is UiState.MessageBoxView or "AlwaysVisibleMessageBox") return;
             var running = resultScreenOk ? s.BattleRunning : s.InBattle;
             if (!running && !s.UiBlocked) return;
             if (DateTime.Now > until) throw new StopException("A battle (or its result screen) stayed open for 30 minutes.");

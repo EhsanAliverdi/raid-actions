@@ -24,7 +24,10 @@ public static class RestartGameCommand
                 try
                 {
                     var (state, _) = game.ReadUi();
-                    if (state?.BattleRunning == true) { output.WriteLine("A battle is running: not restarting the game."); return Cli.Refused; }
+                    // 2026-11-28: a connection error box over the battle (Retry not taking) is a stuck game, not a battle in play: restarted.
+                    var connectionBox = state?.Top?.Name is UiState.MessageBoxView or "AlwaysVisibleMessageBox"
+                        && RaidActions.Autoplay.MessageBoxTable.Classify(state.MessageBox?.Title, state.MessageBox?.Message)?.Key == "finish-battle/error-manager/connect-error";
+                    if (state?.BattleRunning == true && !connectionBox) { output.WriteLine("A battle is running: not restarting the game."); return Cli.Refused; }
                 }
                 catch (UiReadException) { }   // unreadable UI is one of the ways a game is stuck
 

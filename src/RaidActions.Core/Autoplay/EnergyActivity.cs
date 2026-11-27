@@ -481,13 +481,15 @@ public sealed class EnergyActivity(IEnergyGame game) : IActivity
     {
         if (!campaignWinsAsked && energy < cap) return null;
         var story = targets.Where(t => t.Enabled && t.Area == "Story" && t.Region.StartsWith("Region", StringComparison.Ordinal) && t.Stage is not null).ToList();
-        if (story.Count == 0 || story.Any(t => !t.Progress && t.RunsPerDay is null && !t.ThreeStars)) return null;
+        // A food farm does not count as the farm (Ehsan 2026-11-28, 165001576: the only unlimited row was the food farm; out of food it stopped, the turn
+        // said "every row is done for today" with 547 of 130 Energy): only a farm without food keeps the surplus row away.
+        if (story.Count == 0 || story.Any(t => !t.Progress && t.RunsPerDay is null && !t.ThreeStars && !t.Food)) return null;
         // Never a 3-star sweep as the basis (its stop on a defeat must hold: CampaignActivityTests caught the surplus farm replaying a stopped Hard sweep).
         var basis = story.FirstOrDefault(t => t.Progress && !t.ThreeStars) ?? story.FirstOrDefault(t => !t.ThreeStars);
         if (basis is null) return null;
         return basis with
         {
-            Id = basis.Id + "-surplus", Progress = false, RunsPerDay = null, ThreeStars = false, ThreeStarsSince = null, StopAfterMisses = 0, StopOnDefeat = false,
+            Id = basis.Id + "-surplus", Food = false, Progress = false, RunsPerDay = null, ThreeStars = false, ThreeStarsSince = null, StopAfterMisses = 0, StopOnDefeat = false,
             LossWaitHours = null, RetryPowerPercent = null, BestFarm = false, StepDown = null, GearUp = false, PutBack = false, GearEveryHours = null,
         };
     }

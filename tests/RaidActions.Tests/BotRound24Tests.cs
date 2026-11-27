@@ -23,7 +23,7 @@ public class BotRound24Tests
         Assert.False(row.Progress);
         Assert.Null(row.RunsPerDay);
         Assert.Null(row.LossWaitHours);
-        Assert.True(row.Food);
+        Assert.False(row.Food);   // 28 Nov: a food copy stops again when the food runs out
         Assert.Equal(new[] { 1 }, row.Team);
         Assert.Equal(("Region12", "Brutal", 3), (row.Region, row.Difficulty, row.Stage ?? 0));
     }
@@ -39,8 +39,19 @@ public class BotRound24Tests
     [Fact]
     public void An_account_that_already_farms_gets_nothing_extra()
     {
-        var farm = Climb("farm-12-3") with { Progress = false };
+        var farm = Climb("farm-12-3") with { Progress = false, Food = false };
         Assert.Null(EnergyActivity.SurplusFarmRow([Climb(), farm], energy: 400, cap: 130, campaignWinsAsked: true));
+    }
+
+    [Fact]
+    public void A_food_farm_out_of_food_does_not_keep_the_surplus_farm_away()
+    {
+        // 165001576, 28 Nov: the only unlimited row was the food farm; out of food, 547 of 130 Energy and "every row is done for today".
+        var food = Climb("farm-11-7") with { Progress = false };
+        var row = EnergyActivity.SurplusFarmRow([food], energy: 547, cap: 130, campaignWinsAsked: false);
+        Assert.NotNull(row);
+        Assert.False(row!.Food);
+        Assert.Equal("farm-11-7-surplus", row.Id);
     }
 
     [Fact]

@@ -68,6 +68,10 @@ public static class StepPlan
             var left = QuestKinds(a.Id).Where(k => questLeft(k) > 0).ToList();
             if (planned == a) steps.Add(new PlanStep(a, StepTier.Quest, "a follow-up or a quest task of it is due"));
             else if (left.Count > 0) steps.Add(new PlanStep(a, StepTier.Quest, $"it advances an open quest ({left[0]}, {questLeft(left[0])} left)"));
+            // Ehsan 2026-11-28 ("energies are piled up on all accounts"): energy at its cap goes with the quests, first among them. The 27 Nov turns ended at
+            // 217-493 of 130 energy while an open 28-battle arena quest took the turn time (165001576: 48 energy spent in 46 minutes). The other quest steps
+            // still get their turn when energy steps aside (after six in a row).
+            else if (SpendsEnergy(a.Id) && full(a)) steps.Add(new PlanStep(a, StepTier.Quest, "energy is at its cap and stops regenerating: spent before the other quests"));
             else if (full(a)) steps.Add(new PlanStep(a, StepTier.Full, "what it spends is at its cap and stops regenerating"));
             else if (expiring(a)) steps.Add(new PlanStep(a, StepTier.Expiring, "what it spends expires at the reset"));
             else steps.Add(new PlanStep(a, StepTier.Value, decide(a).Why));

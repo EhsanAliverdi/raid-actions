@@ -169,7 +169,9 @@ public sealed class UiStateReader(IGameObjects g)
                     if (g.ClassName(item) != InventoryArtifact) return Why("hop 11");
                     var avatar = g.Ref(item, InventoryArtifact, "Avatar");
                     var artifact = avatar == 0 ? 0 : g.Ref(Expect(avatar, ArtifactAvatar, "item avatar"), ArtifactAvatar, "Artifact");
-                    if (artifact == 0) return Why("hop 12");
+                    // 2026-11-28 (BlackLord gear-up: 14 of 16 reads ended here): an item not bound to a piece yet keeps its place (id 0), so the rows
+                    // after it stay where the game draws them; it is never a target.
+                    if (artifact == 0) { ids.Add(0); continue; }
                     ids.Add(g.Int(Expect(artifact, Artifact, "item artifact"), Artifact, "Id"));
                 }
             result.Add(new PickerGroup(kind, folded, ids));

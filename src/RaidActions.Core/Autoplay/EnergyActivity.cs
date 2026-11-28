@@ -623,6 +623,10 @@ public sealed class EnergyActivity(IEnergyGame game) : IActivity
         var food = champions.Where(c => picks.Contains(c.Id)).ToList();
         var cap = ctx.LastResources?.EnergyCap ?? 124;
         var r = ctx.Settings.Rules;
+        // Energy at its cap (Ehsan 2026-11-28: "everything Super Raid that helps energy not to build up"): Super Raid whatever the food, as long as it pays.
+        // 165001576 farmed 12-3 in single 8-energy runs at 331 of 130 (no food, or food near its max level, made each run a normal one).
+        var energy = w.Resources.GetValueOrDefault("Energy");
+        if (energy >= cap && energy >= cost * Math.Max(1, w.SuperRaidMultiplier)) return t with { SuperRaid = true };
         // Any energy that pays for it (Ehsan 2026-11-23: no "plenty of energy" share any more); only food near its max level makes it a normal run.
         return t with { SuperRaid = SuperRaidRules.UseForFood(food, w.Resources.GetValueOrDefault("Energy"), cap, cost, w.SuperRaidMultiplier, share: 0) };
     }

@@ -313,7 +313,8 @@ public sealed class ChoresActivity(IChoresGame game) : IActivity
         // Bot round 7: what the last bot learnt about the dots and the timed visits (a restart used to forget them: the Pass, the clan check-in and the
         // Clan vs Clan page were opened again at every start, 9 of 29 starts the pass visit claimed nothing).
         (_checkInNext, _cvcAt, _gemsAt) = (s.CheckInNext, s.CvcAt, s.GemsAt);
-        foreach (var (k, v) in s.NotClaimable ?? []) _notClaimable[k] = v;
+        // A hold saved under the old 3-day rule (or any) never runs past the next UTC reset (2026-11-29).
+        foreach (var (k, v) in s.NotClaimable ?? []) _notClaimable[k] = v < utc.Date.AddDays(1) ? v : utc.Date.AddDays(1);
         foreach (var (k, v) in s.DotClaims ?? []) _dotClaims[k] = v;
         foreach (var j in s.EmptyRun ?? []) _emptyRun.Add(j);
         foreach (var (k, v) in s.EmptyStreak ?? []) _emptyStreak[k] = v;
@@ -526,7 +527,11 @@ public sealed class ChoresActivity(IChoresGame game) : IActivity
                 : _dotClaims.GetValueOrDefault(job) >= MaxDotRepeats ? $"the {JobLabel(job)} job claimed {_dotClaims[job]} times and it is still lit" : null;
             if (stuck is not null)
             {
-                _notClaimable[job] = ctx.Utc + NotClaimableUntilChange;
+                // Ehsan 2026-11-29 ("lots of red dots and free rewards in the village and the bot still does not claim them"): a 3-day hold meant every
+                // reward that came after one empty visit waited days. Now 4 h (doubling to 12 h while visits stay empty), and never past the UTC reset.
+                var retry = ctx.Utc + NotClaimableAfter(_emptyStreak.GetValueOrDefault(job, 1));
+                var reset = ctx.Utc.Date.AddDays(1);
+                _notClaimable[job] = retry < reset ? retry : reset;
                 if (_notedStuck.Add(job)) ctx.Event(AreaId, "reddot", $"{buttons} dot stays lit but {stuck}: not opened again until the dot goes out and comes back");
                 continue;
             }

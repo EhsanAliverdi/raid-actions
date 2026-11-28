@@ -82,10 +82,10 @@ public class BotRound6Tests
         chores.LookAtDots(ctx, Shop, true);
         await chores.RunTurnAsync(ctx, CancellationToken.None);
         chores.LookAtDots(ctx, Shop, true);
-        host.UtcNow += TimeSpan.FromHours(13);   // bot round 43: hours no longer bring it back; only the dot going out and returning does
+        host.UtcNow += TimeSpan.FromHours(1);
         chores.LookAtDots(ctx, Shop, true);
         Assert.False(chores.RewardsBrought(ctx));
-        chores.LookAtDots(ctx, [], true);
+        host.UtcNow += TimeSpan.FromHours(13);   // 2026-11-29: the hours bring it back again (round 43's 3-day hold left new rewards unclaimed)
         chores.LookAtDots(ctx, Shop, true);
         Assert.True(chores.RewardsBrought(ctx));
     }

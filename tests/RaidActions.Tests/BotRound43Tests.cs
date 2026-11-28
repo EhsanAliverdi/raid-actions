@@ -134,5 +134,5 @@ public class BotRound43Tests
 
     [Fact]
     public void A_dot_left_with_nothing_to_claim_stays_left_for_days() =>
-        Assert.True(ChoresActivity.NotClaimableUntilChange >= TimeSpan.FromDays(1));
+        Assert.True(ChoresActivity.NotClaimableMax <= TimeSpan.FromHours(12));   // 2026-11-29: hours, capped at the reset, not 3 days
 }

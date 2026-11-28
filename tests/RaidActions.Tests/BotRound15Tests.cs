@@ -68,10 +68,10 @@ public class BotRound15Tests
         var (ctx, host, chores, jobs) = Make();
         Assert.True(await LookAndRun(ctx, chores));                       // run 1: nothing claimed
         Assert.False(await LookAndRun(ctx, chores));                      // judged: left
+        host.UtcNow += TimeSpan.FromHours(1);
+        Assert.False(await LookAndRun(ctx, chores));                      // left for a few hours
         host.UtcNow += TimeSpan.FromHours(30);
-        Assert.False(await LookAndRun(ctx, chores));                      // no visit however long it stays lit
-        chores.LookAtDots(ctx, [], true);                                 // the dot went out
-        Assert.True(await LookAndRun(ctx, chores));                       // and came back: a new dot, looked at once
+        Assert.True(await LookAndRun(ctx, chores));                       // 2026-11-29: tried again (hours, capped at the reset), not left for days
         Assert.Equal(2, jobs.Calls.Count);
     }
 
@@ -85,9 +85,12 @@ public class BotRound15Tests
         var (ctx2, host2, chores2, _) = Make();
         host2.UtcNow = host.UtcNow;
         chores2.LoadState(saved, host.UtcNow);
-        host2.UtcNow += TimeSpan.FromHours(13);
+        host2.UtcNow += TimeSpan.FromHours(1);
         chores2.LookAtDots(ctx2, Shop, true);
-        Assert.False(chores2.RewardsBrought(ctx2));
+        Assert.False(chores2.RewardsBrought(ctx2));                       // the next bot keeps the hold
+        host2.UtcNow += TimeSpan.FromHours(24);
+        chores2.LookAtDots(ctx2, Shop, true);
+        Assert.True(chores2.RewardsBrought(ctx2));                        // but not past the reset
     }
 
     [Fact]

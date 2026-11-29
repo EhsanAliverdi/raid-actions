@@ -30,3 +30,14 @@ public sealed class EnergyOverflowTests
         Assert.Equal(15, o.ExtraMinutes);
     }
 }
+
+public sealed class EnergyOverflowOrderTests
+{
+    [Fact]
+    public void The_copy_without_food_ranks_after_the_food_farm()
+    {
+        var food = new EnergyTarget { Id = "farm-12-3", Area = "Story", Region = "Region12", Difficulty = "Brutal", Stage = 3, Food = true };
+        var copy = food with { Id = "farm-12-3-overflow-surplus", Food = false };
+        Assert.True(EnergyPlanOrder.Rank(food) < EnergyPlanOrder.Rank(copy));
+    }
+}

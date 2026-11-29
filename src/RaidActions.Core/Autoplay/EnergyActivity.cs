@@ -442,7 +442,9 @@ public sealed class EnergyActivity(IEnergyGame game) : IActivity
             var farm = burn with { Enabled = true, Progress = false, RunsPerDay = null, ThreeStars = false, StopOnDefeat = false, StopAfterMisses = 0, LossWaitHours = null };
             return s with
             {
-                Targets = [Smart(ctx, farm, w), Smart(ctx, farm with { Id = farm.Id + "-overflow", Food = false }, w)],
+                // The copy without food is a surplus row (its id's "-surplus" puts it after the food farm in the planner's order): it plays only when the food
+                // farm has no food to level (2026-11-29 12:05: named "-overflow" it ranked as a list row, before the food farm, and Kael farmed alone).
+                Targets = [Smart(ctx, farm, w), Smart(ctx, farm with { Id = farm.Id + "-overflow-surplus", Food = false }, w)],
                 Food = s.Food with { RankUp = s.Food.RankUp && ctx.Utc >= _rankUpBlockedUntil, SummonMystery = s.Food.SummonMystery && ctx.Utc >= _summonBlockedUntil },
             };
         }

@@ -313,8 +313,8 @@ public sealed class ChoresActivity(IChoresGame game) : IActivity
         // Bot round 7: what the last bot learnt about the dots and the timed visits (a restart used to forget them: the Pass, the clan check-in and the
         // Clan vs Clan page were opened again at every start, 9 of 29 starts the pass visit claimed nothing).
         (_checkInNext, _cvcAt, _gemsAt) = (s.CheckInNext, s.CvcAt, s.GemsAt);
-        // A hold saved under the old 3-day rule (or any) never runs past the next UTC reset (2026-11-29).
-        foreach (var (k, v) in s.NotClaimable ?? []) _notClaimable[k] = v < utc.Date.AddDays(1) ? v : utc.Date.AddDays(1);
+        // A hold never runs past the next UTC reset now (2026-11-29); one that does was saved under the old 3-day rule: dropped, the dot is visited again.
+        foreach (var (k, v) in s.NotClaimable ?? []) if (v <= utc.Date.AddDays(1)) _notClaimable[k] = v;
         foreach (var (k, v) in s.DotClaims ?? []) _dotClaims[k] = v;
         foreach (var j in s.EmptyRun ?? []) _emptyRun.Add(j);
         foreach (var (k, v) in s.EmptyStreak ?? []) _emptyStreak[k] = v;

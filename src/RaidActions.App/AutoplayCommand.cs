@@ -140,7 +140,9 @@ public static class AutoplayCommand
                 // After a failed switch the game is started again on whichever profile Plarium Play is on (2026-11-10 11:40: KaelStormVex came up while the app
                 // was on BlackLord65, and the rotation stopped there): an account of the pool is taken as it is, its turn begun, and a bot started for it.
                 var pool = RaidExtractor.AccountPool.Load(dir);
-                if (args.Contains("--restarted") && pool.Find(inGame) is not null)
+                // 2026-11-29 21:25: the game was started by the bot's own "not running" retries (no --restarted), came up on the account the rotation was switching
+                // to, and the bot refused it for an hour's worth of retries. With the rotation on, any account of the pool is taken as it is.
+                if ((args.Contains("--restarted") || pool.Rotate) && pool.Find(inGame) is not null)
                 {
                     Print($"rotation: the game came up on account {inGame}, not {want}: that account plays this turn");
                     RaidExtractor.AccountTurn.Begin(dir, inGame, pool.SliceOf(inGame), DateTime.UtcNow);

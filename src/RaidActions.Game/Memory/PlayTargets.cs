@@ -1175,8 +1175,11 @@ public static partial class PlayTargets
                 case ShopOffer:
                 {
                     // The Shop: only an offer the game itself marks free, not locked behind its timer, is ever a target.
-                    if (Try(() => BoolValue(g, g.Ref(c.Address, ShopOffer, "_isFree")), null, notes, "StaticCommonOfferContext._isFree") != true) break;
-                    if (SelfAndBelow(i).Any(x => x.Name == "LockedState_h" && x.ActiveInHierarchy)) break;
+                    var isFree = Try(() => BoolValue(g, g.Ref(c.Address, ShopOffer, "_isFree")), null, notes, "StaticCommonOfferContext._isFree");
+                    var locked = SelfAndBelow(i).Any(x => x.Name == "LockedState_h" && x.ActiveInHierarchy);
+                    // 2026-11-29 (Ehsan: a free silver ticket and the daily regular pack were left in the Shop): every offer is listed (never clicked) with
+                    // what the game says of it, so the log shows why a free-looking one was not taken.
+                    if (isFree != true || locked) { targets.Add(Make("shop-offer", $"shop: offer {n.Name}", n, Own(i), $"free {isFree?.ToString() ?? "?"}, locked {locked}")); break; }
                     targets.Add(Make("shop-free", $"shop: free offer {n.Name}", n, Own(i), "free"));
                     break;
                 }
@@ -1184,7 +1187,7 @@ public static partial class PlayTargets
                 {
                     // A gift / retention offer (the Shop's Limited tab; Ehsan 2026-11-20: a good bag and a small pack are free every day). Only one the
                     // game's own free test passes (IsFreeGift) is a target; its button is the "Button" under the context.
-                    if (!IsFreeGift(g, c.Address, notes)) break;
+                    if (!IsFreeGift(g, c.Address, notes)) { targets.Add(Make("shop-offer", $"shop: gift {n.Name}", n, Own(i), "gift, not free")); break; }
                     var button = SelfAndBelow(i).FirstOrDefault(x => x.Name == "Button" && x.Interactable is not null && x.ActiveInHierarchy && x.Screen is not null);
                     if (button is not null) targets.Add(Make("shop-gift", $"shop: free gift {n.Name}", n, button, "free"));
                     break;

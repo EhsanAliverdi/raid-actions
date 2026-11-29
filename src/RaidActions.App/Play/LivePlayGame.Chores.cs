@@ -777,6 +777,9 @@ public sealed partial class LivePlayGame : IChoresGame
         var (_, left, _) = await Read(ct);
         var unknown = left.Count(t => t.Kind == "event-reward" && t.Note == "unknown");
         var waiting = left.Count(t => t.Kind == "event-reward" && t.Note == "ready");
+        // 2026-11-29 (165078741: "0 claimed, 5 still ready"): why each ready one was not pressed, for the fix.
+        foreach (var r in left.Where(t => t.Kind == "event-reward" && t.Note == "ready").Take(8))
+            log($"autoplay: events: {view}: ready {r.Name} (id {r.Id}) at {r.Rect}: {(r.NotClickable ?? "clickable")}; path {r.Path}");
         log($"autoplay: events: {view}: {claimed} reward(s) claimed{(waiting > 0 ? $", {waiting} still ready (not pressed)" : "")}{(unknown > 0 ? $", {unknown} item(s) whose flags could not be read (left)" : "")}");
         return claimed;
     }
@@ -1234,6 +1237,11 @@ public sealed partial class LivePlayGame : IChoresGame
     private async Task<int> ClaimShopFree(bool dryRun, CancellationToken ct)
     {
         var claimed = 0;
+        {
+            var (_, seen, _) = await Read(ct);
+            var offers = seen.Where(t => t.Kind == "shop-offer" && t.Rect is not null).Select(t => $"{t.Name} [{t.Note}]").Distinct().Take(10).ToList();
+            if (offers.Count > 0) log($"autoplay: shop page offers (not free by the game's flags): {string.Join("; ", offers)}");
+        }
         for (var i = 0; i < 4; i++)
         {
             var (_, targets, _) = await Read(ct);

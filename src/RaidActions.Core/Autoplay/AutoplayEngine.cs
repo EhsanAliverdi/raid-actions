@@ -51,6 +51,9 @@ public interface IAutoplayHost
     /// <summary>The areas that want to act now (this loop): only their open tasks can hold the turn past its time (2026-11-20: a vault put-back of an area that was waiting held the turn for nothing).</summary>
     void Acting(IReadOnlySet<string> areaIds) { }
 
+    /// <summary>The energy overflow burn under way (why, and the minutes it may hold the turn past its time); null: none (Ehsan 2026-11-29).</summary>
+    void OverflowHold(string? why, int extraMinutes) { }
+
     /// <summary>For the banner: this account's name, the account the rotation goes to next, and when this turn ends (UTC); null: no rotation.</summary>
     TurnView? BannerTurn() => null;
 
@@ -313,6 +316,7 @@ public sealed class AutoplayEngine(IReadOnlyList<IActivity> activities, IPlayGam
                 _decisions = activities.ToDictionary(a => a.Id, a => !a.IsEnabled(settings) ? Decision.Off("switched off")
                     : ctx.Held(a.Id) is { } held ? Decision.Wait(held.Until, held.Why) : a.Decide(ctx));
                 host.Acting(enabled.Where(a => _decisions[a.Id].Act).Select(a => a.Id).ToHashSet());
+                host.OverflowHold(enabled.OfType<EnergyActivity>().FirstOrDefault()?.OverflowWhy(ctx), settings.Energy.Overflow.ExtraMinutes);
                 if (enabled.Count == 0)
                 {
                     if (once) return Stop("no area is switched on");

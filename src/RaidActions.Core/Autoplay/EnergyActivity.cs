@@ -435,6 +435,17 @@ public sealed class EnergyActivity(IEnergyGame game) : IActivity
     private EnergyPlaySettings Effective(PlayContext ctx, EnergyWorld w)
     {
         var s = ctx.Settings.Energy;
+        // The overflow burn: its row only, as an unlimited farm (Super Raid by Smart: at the cap it pays), and the same place without food behind it
+        // (a food farm out of food would stop the burn).
+        if (OverflowWhy(ctx) is not null && OverflowRow(s) is { } burn)
+        {
+            var farm = burn with { Enabled = true, Progress = false, RunsPerDay = null, ThreeStars = false, StopOnDefeat = false, StopAfterMisses = 0, LossWaitHours = null };
+            return s with
+            {
+                Targets = [Smart(ctx, farm, w), Smart(ctx, farm with { Id = farm.Id + "-overflow", Food = false }, w)],
+                Food = s.Food with { RankUp = s.Food.RankUp && ctx.Utc >= _rankUpBlockedUntil, SummonMystery = s.Food.SummonMystery && ctx.Utc >= _summonBlockedUntil },
+            };
+        }
         return s with
         {
             Targets = ctx.Settings.Rules.AllEnergyToFood
@@ -650,7 +661,30 @@ public sealed class EnergyActivity(IEnergyGame game) : IActivity
     /// A pile of energy far over the cap (gifts, quest rewards: 2026-11-16, KaelStormVex at 561 and Smasher8465 at 375 while chores and the other areas
     /// took most of each 30-minute turn; Ehsan: "all the energy build up"): energy goes first, and only another urgent area breaks its chain.
     /// </summary>
-    public bool Urgent(PlayContext ctx) => ctx.LastResources is { } r && r.Energy >= 2 * (r.EnergyCap ?? 124);
+    public bool Urgent(PlayContext ctx) => ctx.LastResources is { } r && r.Energy >= 2 * (r.EnergyCap ?? 124) || OverflowWhy(ctx) is not null;
+
+    private bool _overflow;
+
+    /// <summary>
+    /// The overflow burn (<see cref="EnergyOverflowSettings"/>): on from its trigger share of the cap, off once the energy is down to its target share.
+    /// Null: not burning. The host keeps the turn going while this says why.
+    /// </summary>
+    public string? OverflowWhy(PlayContext ctx)
+    {
+        var o = ctx.Settings.Energy.Overflow;
+        if (!ctx.Settings.Energy.Enabled || !o.Enabled || ctx.LastResources is not { } r) { _overflow = false; return null; }
+        var cap = r.EnergyCap ?? 124;
+        if (r.Energy >= cap * o.TriggerPercent / 100.0) _overflow = true;
+        else if (r.Energy <= cap * o.TargetPercent / 100.0) _overflow = false;
+        if (!_overflow || OverflowRow(ctx.Settings.Energy) is not { } row) return null;
+        return $"energy {r.Energy:0} of {cap:0}: {row.Id} burns it down to {o.TargetPercent}% of the cap";
+    }
+
+    /// <summary>The overflow row: the one named, else the first food farm, else the first farm (no climb) of the list.</summary>
+    public static EnergyTarget? OverflowRow(EnergyPlaySettings s) =>
+        (s.Overflow.RowId is { } id ? s.Targets.FirstOrDefault(t => t.Id == id) : null)
+        ?? s.Targets.FirstOrDefault(t => t.Enabled && t.Food && !t.Progress)
+        ?? s.Targets.FirstOrDefault(t => t.Enabled && !t.Progress);
 
     public Decision Decide(PlayContext ctx)
     {

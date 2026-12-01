@@ -54,6 +54,9 @@ public interface IAutoplayHost
     /// <summary>The energy overflow burn under way (why, and the minutes it may hold the turn past its time); null: none (Ehsan 2026-11-29).</summary>
     void OverflowHold(string? why, int extraMinutes) { }
 
+    /// <summary>The game is stuck on a screen the bot cannot leave: restart it and start a new bot (the live host does not return).</summary>
+    void RestartStuckGame(string why) { }
+
     /// <summary>For the banner: this account's name, the account the rotation goes to next, and when this turn ends (UTC); null: no rotation.</summary>
     TurnView? BannerTurn() => null;
 
@@ -417,6 +420,7 @@ public sealed class AutoplayEngine(IReadOnlyList<IActivity> activities, IPlayGam
                     Turns++;
                     errors = 0;
                     _areaErrors.Remove(act.Id);
+                    _homeFailures = 0;
                     if (done.Length > 0) Remember(new AutoplayEvent(host.UtcNow, act.Id, "turn", done));
                     if (game.TakeClickTiming() is { } timing) Remember(new AutoplayEvent(host.UtcNow, act.Id, "timing", timing));
                     SaveStates();
@@ -428,7 +432,7 @@ public sealed class AutoplayEngine(IReadOnlyList<IActivity> activities, IPlayGam
                     try { await game.LeaveAfterHoldAsync(ct); }
                     catch (Exception home) when (home is not OperationCanceledException || !ct.IsCancellationRequested)
                     {
-                        Remember(new AutoplayEvent(host.UtcNow, "engine", "error", "going home failed: " + home.Message));
+                        HomeFailed(home);
                     }
                 }
                 catch (AreaInterruptedException e)
@@ -445,7 +449,7 @@ public sealed class AutoplayEngine(IReadOnlyList<IActivity> activities, IPlayGam
                     try { await game.LeaveAfterHoldAsync(ct); }
                     catch (Exception home) when (home is not OperationCanceledException || !ct.IsCancellationRequested)
                     {
-                        Remember(new AutoplayEvent(host.UtcNow, "engine", "error", "going home failed: " + home.Message));
+                        HomeFailed(home);
                     }
                 }
                 catch (Exception e) when (e is not OperationCanceledException || !ct.IsCancellationRequested)
@@ -475,7 +479,7 @@ public sealed class AutoplayEngine(IReadOnlyList<IActivity> activities, IPlayGam
                         try { await game.GoHomeAsync(ct); }
                         catch (Exception home) when (home is not OperationCanceledException || !ct.IsCancellationRequested)
                         {
-                            Remember(new AutoplayEvent(host.UtcNow, "engine", "error", "going home failed: " + home.Message));
+                            HomeFailed(home);
                         }
                         continue;
                     }
@@ -504,7 +508,7 @@ public sealed class AutoplayEngine(IReadOnlyList<IActivity> activities, IPlayGam
                     try { await game.GoHomeAsync(ct); }
                     catch (Exception home) when (home is not OperationCanceledException || !ct.IsCancellationRequested)
                     {
-                        Remember(new AutoplayEvent(host.UtcNow, "engine", "error", "going home failed: " + home.Message + CodeSite(home)));
+                        HomeFailed(home, CodeSite(home));
                     }
                     var backoff = TimeSpan.FromSeconds(30 * Math.Pow(2, errors - 1));
                     await Idle("waiting", $"after an error ({errors} in a row), trying again at {(host.UtcNow + backoff).ToLocalTime():HH:mm:ss}", host.UtcNow + backoff, ct, untilOnly: true);
@@ -771,6 +775,21 @@ public sealed class AutoplayEngine(IReadOnlyList<IActivity> activities, IPlayGam
     /// The day record brought up to date (bot round 7): each enabled area's items (<see cref="IActivity.DayItems"/>, else one item from its decision), a new record
     /// when the game day (UTC) has turned, saved only when something changed.
     /// </summary>
+    private int _homeFailures;
+
+    /// <summary>
+    /// A failed way home, logged; three in a row restart the game (2026-12-02 06:40, 165181897: the Fast Rank Up screen ignored its close button and the
+    /// bot clicked it about 50 times over 15 minutes). A way home that works (an area's turn that ends normally) starts the count again.
+    /// </summary>
+    private void HomeFailed(Exception home, string site = "")
+    {
+        Remember(new AutoplayEvent(host.UtcNow, "engine", "error", "going home failed: " + home.Message + site));
+        if (++_homeFailures < 3) return;
+        _homeFailures = 0;
+        Remember(new AutoplayEvent(host.UtcNow, "engine", "restart", "going home failed 3 times in a row: restarting the game"));
+        host.RestartStuckGame(home.Message);
+    }
+
     private void RefreshDay()
     {
         if (_ctx is not { } ctx) return;

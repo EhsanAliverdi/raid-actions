@@ -469,6 +469,12 @@ public sealed class LiveAutoplayHost(string dir, Action<string> print, bool watc
     private (string? Why, int Extra) _overflow;
     public void OverflowHold(string? why, int extraMinutes) => _overflow = (why, extraMinutes);
 
+    public void RestartStuckGame(string why)
+    {
+        Event(new AutoplayEvent(DateTime.UtcNow, "engine", "restart", "the game is stuck on a screen: restarting it (" + why + ")"));
+        Relaunch(dir, "autoplay --restart-first" + (watchPerson ? "" : " --no-yield"));
+    }
+
     /// <summary>The banner's goal and switch: this account's name, the next account of the pool and the end of this turn.</summary>
     public TurnView? BannerTurn()
     {

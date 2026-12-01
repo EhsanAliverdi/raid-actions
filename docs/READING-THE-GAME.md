@@ -194,3 +194,26 @@ VictoryBattlesCount, IsAutoClimb), BattleData.BackgroundBattleStats (LastStageId
 The client keeps no end time or run total there. The engine reads it at every turn start: finished -> its stage list is opened (campaign
 chapter, dungeon, Doom Tower) and bg-result pressed (or the status window's ResultButton); running -> only battle areas are held (3 min, re-read).
 Never pressed: the window's Stop / End current buttons.
+
+## Instant upgrade of gear (2026-12-02; dump 11.95, read from the decompile, not yet run live)
+
+The upgrade screen is view `ArtifactPowerUpOverlay` (context `Client.ViewModel.Contextes.ArtifactsUpgrade.ArtifactUpgradeOverlayContext`; its
+`_upgradeContext` is `UpgradeArtifactContext`). What the dump says:
+- **Target level = the "upgrade to" dropdown**: `GradationSetupContext` (`_gradation` IntProperty at 0x50 holds the choice), enum `LevelUpGradation`:
+  `UpToSixteen 0, UpToTwelve 1, UpToEight 2, UpToFourth 3, UpToNext 4` (default Next = level + 1; `LevelUpGradationExtensions.LevelLimit`).
+  UI: `LevelUpGradationDropdown_h/UpgradeButton` ("upgrade to level", `OnGradationUpgradeClick`) and `LevelUpGradationDropdown_h/Dropdown`
+  (ExtendedDropdown, items cloned by Unity as `Item <index>: <text>`). The plain `PowerUpButton` is the one-attempt upgrade (`OnPowerUpClick`, OneTry): never used.
+- **"Instant upgrade" box** = the animation switch: `InstantUpgrade_h` (`InstantUpgradeContext`: `_enabled`, `_locked`, `_featureEnabled`, `_requiredLevel`)
+  with a `Checkbox` (click event, no Selectable) and a `Check` image. On, "upgrade to level" runs `ArtifactUpgrade.StartInstant` (server request
+  `InstantUpgradeArtifactCmd`, `UpgradeLevelLimit` = the dropdown's level, no progress-bar animation); off: `StartComplex` (animated, by gradation).
+  The first instant press opens `ArtifactInstantUpgradeConfirmOverlay` (`ArtifactInstantUpgradeConfirmOverlayContext`: Continue, "don't ask again"); the
+  account stores `UserArtifactData.ArtifactInstantUpgradeEnabled / Confirmed` (nullable bools).
+  (`ClientInfo.AnimationEnabled` is the device's graphics setting, not this.)
+- **Gates** (ArtifactData.json in static-data-decoded; code `InstantUpgradeWrapperReadonly.Locked`, `LevelUpGradationExtensions.SatisfiedUserLevel`):
+  `InstantUpgradeRequiredLevel` 5, `UpToTwelveUpgradeConstraintLevel` 10, `UpToSixteenUpgradeConstraintLevel` 20; +8, +4 and Next have no account gate.
+  `GradationUpgradeConstraintLevel` 25 is only the fallback for the other options; the bot never goes by it. Pure functions: `RaidActions.Autoplay.UpgradeGates`.
+- Bot targets (PlayTargets): `powerup-instant` (note on / off / locked), `powerup-dropdown` (note `gradation N` from `_gradation`), `powerup-gradation-item`
+  (id = item index, note = its text), `powerup-instant-continue` (the confirmation's one Continue button).
+- **Guessed, to check live**: the dropdown item index equals the enum value; the Continue button's name (matched as Continue / Confirm / OK);
+  that `Check` is hidden when the box is off (the context `_enabled` is the fallback). The flow reads the dropdown back before pressing and falls back to
+  the level-by-level path on anything it cannot read, logging what it saw.

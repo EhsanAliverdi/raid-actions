@@ -422,4 +422,41 @@ public class PlayTargetsTests
     {
         Assert.Equal(1, GiftsStatus(dot: null, ended: true, timer: "").Id);
     }
+
+    private static UiTree PowerUpTree(Objects g, bool tick, int gradation, bool open)
+    {
+        var inst = g.Ctx("Client.ViewModel.Contextes.ArtifactsUpgrade.InstantUpgradeContext", new() { ["_enabled"] = g.Prop(tick), ["_locked"] = g.Prop(false), ["_featureEnabled"] = g.Prop(true) });
+        var grad = g.Ctx("Client.ViewModel.Contextes.ArtifactsUpgrade.GradationSetupContext", new() { ["_gradation"] = g.Prop(gradation) });
+        var nodes = new List<UiNode>
+        {
+            N("Root/InstantUpgrade_h", ctx: inst),
+            N("Root/InstantUpgrade_h/Checkbox", 10),
+
+            N("Root/LevelUpGradationDropdown_h/Dropdown", 50, interactable: true),
+            N("Root/LevelUpGradationDropdown_h/Dropdown/WizardTarget", 50, ctx: grad),
+        };
+        if (tick) nodes.Add(N("Root/InstantUpgrade_h/Checkbox/Check", 10));
+        if (open) { nodes.Add(N("Root/List/Item 1: Up to 12", 90, interactable: true, isOn: false)); nodes.Add(N("Root/List/Item 2: Up to 8", 120, interactable: true, isOn: false)); }
+        return Tree(UiState.PowerUpView, [.. nodes]);
+    }
+
+    [Fact]
+    public void The_upgrade_screen_gives_the_instant_box_with_its_state_and_the_dropdown_with_its_setting()
+    {
+        var g = new Objects();
+        var t = PlayTargets.Scan(PowerUpTree(g, true, 4, false), g).Targets;
+        Assert.Equal("on", Assert.Single(t, x => x.Kind == "powerup-instant").Note);
+        Assert.Equal("gradation 4", Assert.Single(t, x => x.Kind == "powerup-dropdown").Note);
+        Assert.DoesNotContain(t, x => x.Kind == "powerup-gradation-item");
+    }
+
+    [Fact]
+    public void An_open_dropdown_lists_its_items_by_index_and_none_are_difficulty_items()
+    {
+        var g = new Objects();
+        var t = PlayTargets.Scan(PowerUpTree(g, false, 4, true), g).Targets;
+        Assert.Equal("off", Assert.Single(t, x => x.Kind == "powerup-instant").Note);
+        Assert.Equal([1, 2], t.Where(x => x.Kind == "powerup-gradation-item").Select(x => x.Id!.Value).Order());
+        Assert.DoesNotContain(t, x => x.Kind == "cc-difficulty-item");
+    }
 }

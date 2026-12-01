@@ -220,7 +220,11 @@ public static partial class PlayTargets
     // The champion screen's Tavern button (the village's Tavern is a 3D building with no screen rect; seen 2026-10-30).
     private const string TavernButton = "Client.ViewModel.Contextes.HeroesInfoDialog.SelectedHero.TavernButtonContext";
     private const string FastRankUp = "Client.ViewModel.Contextes.FastRankUpOverlay.FastRankUpOverlayContext";
-    private const string RankUpGrade = "Client.ViewModel.Contextes.FastRankUpOverlay.GradeItemContext";
+    private const string InstantUpgrade = "Client.ViewModel.Contextes.ArtifactsUpgrade.InstantUpgradeContext";
+    private const string GradationSetup = "Client.ViewModel.Contextes.ArtifactsUpgrade.GradationSetupContext";
+    /// <summary>The window the instant upgrade's first press opens (ViewKey ArtifactInstantUpgradeConfirmOverlay): Continue, and a "don't ask again" box.</summary>
+    public const string InstantConfirmView = "ArtifactInstantUpgradeConfirmOverlay";
+    private const string RankUpGrade ="Client.ViewModel.Contextes.FastRankUpOverlay.GradeItemContext";
     private const string RankUpItem = "Client.ViewModel.Contextes.FastRankUpOverlay.HeroRankUpItemContext";
     private const string RankUpFood = "Client.ViewModel.Contextes.FastRankUpOverlay.FoodItemContext";
     private const string ShardItem = "Client.ViewModel.Contextes.PortalDialog.Summon.ShardItemContext";
@@ -347,7 +351,7 @@ public static partial class PlayTargets
         "village-referral", "referral-getlink", "village-cvc", "cvc-tab", "cvc-claim", "cvc-reward", "cvc-status", "loyalty-claim",
         "village-gifts", "gifts-status", "battle-info", "gift-prize", "village-quests", "quest-tab", "quest-claim-all", "quest-claim", "quest-go", "quest-tab-reward", "challenge-prize", "event-reward", "event-tab", "village-missions", "mission-item",
         "arena-tag", "tag-opponent", "tag-refresh", "arena-defence-slot", "defence-save", "noaura-confirm", "tag-tab", "pit-levelup", "brew-open", "brew-grade", "brew-item", "brew-hero", "brew-upgrade", "brew-close", "ascend-tab", "ascend-max", "ascend-go", "bg-result", "bg-running", "autoclimb-checkbox",
-        "auto-equip", "auto-equip-continue",
+        "auto-equip", "auto-equip-continue", "powerup-instant", "powerup-dropdown", "powerup-gradation-item", "powerup-instant-continue",
     };
 
     /// <summary>The reward's state in a target's note: "ready" only when the group is done and the reward not yet claimed; unknown flags are "unknown", never ready.</summary>
@@ -393,6 +397,7 @@ public static partial class PlayTargets
     [GeneratedRegex(@"Normal|Hard|Brutal|Nightmare", RegexOptions.IgnoreCase)] private static partial Regex DifficultyName();
 
     [GeneratedRegex(@"^Item (\d+): ?(.*)$")] private static partial Regex DropdownItem();
+    [GeneratedRegex(@"^(Continue|Confirm|Ok|OkButton)(Button)?(_h)?$", RegexOptions.IgnoreCase)] private static partial Regex InstantContinueName();
     [GeneratedRegex(@"^Region(\d+)$")] private static partial Regex ChapterPoint();
 
     [GeneratedRegex(@"Battle|Start|Fight|Attack", RegexOptions.IgnoreCase)] private static partial Regex FightName();
@@ -467,6 +472,23 @@ public static partial class PlayTargets
             return (null, $"{named.Count} of {all.Count} buttons match ({string.Join(", ", all.Select(c => c.Name + (c.BindingPath is { } b ? $" [{b}]" : "")).Distinct().Take(10))})");
         }
 
+        // The upgrade screen's "upgrade to" dropdown (the game's LevelUpGradation: 0 = +16, 1 = +12, 2 = +8, 3 = +4, 4 = next level; GradationSetupContext._gradation
+        // holds the one set) and, while it is open, its items ("Item <index>: <text>"). Opening it and picking an item only set the level.
+        void AddPowerUpTargets()
+        {
+            int? gradation = null;
+            foreach (var n in nodes.Where(n => n.Context?.Class == GradationSetup))
+                gradation = Try(() => IntValue(g, g.Ref(n.Context!.Address, GradationSetup, "_gradation")), null, notes, "GradationSetupContext._gradation");
+            var note = gradation is { } gv ? $"gradation {gv}" : "gradation unknown";
+            foreach (var x in nodes.Where(x => x.Name == "Dropdown" && x.Interactable is not null && x.ActiveInHierarchy && x.Screen is not null
+                && x.Path.Contains("/LevelUpGradationDropdown_h/", StringComparison.Ordinal)).Take(1))
+                targets.Add(Make("powerup-dropdown", "upgrade screen: upgrade-to dropdown", x, x, note));
+            foreach (var x in nodes.Where(x => x.Screen is not null && x.ActiveInHierarchy))
+                if (DropdownItem().Match(x.Name) is { Success: true } m)
+                    targets.Add(Make("powerup-gradation-item", $"upgrade screen: dropdown item {m.Groups[1].Value} ({m.Groups[2].Value})", x, x, m.Groups[2].Value,
+                        id: int.Parse(m.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture)));
+        }
+
         UiTarget Make(string kind, string name, UiNode owner, UiNode? button, string? note, int? id = null, long? key = null)
         {
             var b = button ?? owner;
@@ -531,10 +553,15 @@ public static partial class PlayTargets
                 // items are the same "Item <index>: <text>" kind as Cursed City's.
                 else if ((t.View is DungeonsDialogView or "MapHUD" || storyDialog) && nodes[i].Name == "Dropdown" && nodes[i].Screen is not null)
                     targets.Add(Make("dungeon-dropdown", "dungeon: difficulty dropdown", nodes[i], nodes[i], null));
-                else if (DropdownItem().Match(nodes[i].Name) is { Success: true } m && nodes[i].Screen is not null)
+                else if (DropdownItem().Match(nodes[i].Name) is { Success: true } m && nodes[i].Screen is not null && t.View != UiState.PowerUpView)
                     targets.Add(Make("cc-difficulty-item", $"cursed city: difficulty {m.Groups[2].Value}", nodes[i], nodes[i], m.Groups[2].Value,
                         id: int.Parse(m.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture)));
             }
+        if (t.View == UiState.PowerUpView) AddPowerUpTargets();
+        // The window the first instant press opens: its Continue, found as the one active button named Continue / OK (never its "don't ask again" box).
+        if (t.View == InstantConfirmView
+            && nodes.Where(x => x.Interactable is not null && x.ActiveInHierarchy && x.Screen is not null && InstantContinueName().IsMatch(x.Name)).ToList() is [var cont])
+            targets.Add(Make("powerup-instant-continue", "instant upgrade confirmation: Continue", cont, cont, null));
         for (var i = 0; i < nodes.Count; i++)
         {
             var n = nodes[i];
@@ -1035,6 +1062,23 @@ public static partial class PlayTargets
                 case TavernButton:
                     targets.Add(Make("champion-tavern", "champion screen: Tavern", n, Own(i), null));
                     break;
+                case InstantUpgrade when t.View == UiState.PowerUpView:
+                {
+                    // The upgrade screen's "instant upgrade" box (InstantUpgradeContext; its Checkbox has a click event and no Selectable): one press of
+                    // "upgrade to level" then goes straight to the level set in the dropdown, with no animation. State: the tick under the box, else the context.
+                    var enabled = Try(() => BoolValue(g, g.Ref(c.Address, InstantUpgrade, "_enabled")), null, notes, "InstantUpgradeContext._enabled");
+                    var locked = Try(() => BoolValue(g, g.Ref(c.Address, InstantUpgrade, "_locked")), null, notes, "InstantUpgradeContext._locked");
+                    var feature = Try(() => BoolValue(g, g.Ref(c.Address, InstantUpgrade, "_featureEnabled")), null, notes, "InstantUpgradeContext._featureEnabled");
+                    foreach (var x in Below(i).Where(x => x.Name == "Checkbox" && x.ActiveInHierarchy && x.Screen is not null).Take(1))
+                    {
+                        var tick = nodes.FirstOrDefault(y => y.Name == "Check" && y.Path.StartsWith(x.Path + "/", StringComparison.Ordinal));
+                        var on = tick is not null ? tick.ActiveInHierarchy : enabled;
+                        var state = locked == true || feature == false ? "locked" : on switch { true => "on", false => "off", _ => "unknown" };
+                        targets.Add(new UiTarget("powerup-instant", "upgrade screen: Instant upgrade box", null, t.View, x.Screen, true, true, x.FullyVisible, false, x.Path, state,
+                            ClientWidth: t.ClientWidth, ClientHeight: t.ClientHeight));
+                    }
+                    break;
+                }
                 case RankUpGrade:
                 {
                     // Fast Rank Up's grade tabs (1★, 2★, ...): the grade, whether it is selected, how many champions it would rank up.

@@ -1333,7 +1333,7 @@ public sealed partial class LivePlayGame : IChoresGame
         {
             var (piece, target) = picks[i];
             NavigatingDriver.UpgradeResult r;
-            try { r = await _upgrader.UpgradePiece(piece.Id, piece.Slot, target, real: true, PriceOf, i + 1, picks.Count, ct); }
+            try { r = await _upgrader.UpgradePiece(piece.Id, piece.Slot, target, real: true, PriceOf, i + 1, picks.Count, ct, data.Account.Level); }
             catch (NavigatingDriver.StopException e) { stopped = e.Message; log($"autoplay: gear upgrade stopped at #{piece.Id}: {e.Message}"); break; }
             levels += r.To - r.From;
             silver += r.SilverSpent;
@@ -1367,7 +1367,7 @@ public sealed partial class LivePlayGame : IChoresGame
         _upgrader ??= new NavigatingDriver(game, ui, null, folder, policy, log, upgrade: true);
         long? PriceOf(ArtifactOut a) => GearRating.AttemptPrice(a, rules);
         NavigatingDriver.UpgradeResult r;
-        try { r = await _upgrader.UpgradePiece(pick.Id, pick.Slot, pick.Target, real: !dryRun, PriceOf, 1, 1, ct); }
+        try { r = await _upgrader.UpgradePiece(pick.Id, pick.Slot, pick.Target, real: !dryRun, PriceOf, 1, 1, ct, data.Account.Level); }
         catch (NavigatingDriver.StopException e) { throw new PlayStopException(e.Message); }
         await HomeAsync(Action("from the upgrade"), ct);
         return new ArtifactOutcome($"#{pick.Id} {piece.Slot} +{r.From} to +{r.To} (target +{pick.Target}): {r.Outcome}, {r.Attempts} attempt(s), {r.SilverSpent:N0} silver", r.Attempts, r.To);

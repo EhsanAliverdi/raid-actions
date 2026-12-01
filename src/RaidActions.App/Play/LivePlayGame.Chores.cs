@@ -430,7 +430,12 @@ public sealed partial class LivePlayGame : IChoresGame
         // A champion at its rank's maximum (rank 1: 10, rank 2: 20, ...) trains no more (Ehsan 2026-11-17: "make sure it is not empty"): swapped for the next.
         var maxed = inSlot?.Id is { } here && data.Champions.FirstOrDefault(c => c.Id == here) is { } cur && cur.Level >= FwPushSettings.RankMax(cur.Rank);
         if (maxed) log($"autoplay: Sparring Pit: {Who(inSlot!.Id!.Value)} is at its rank's maximum: swapped for the next");
-        if (inSlot is null || maxed)
+        // A champion that is not food in the slot (2026-12-02: Fahrakin, 6 stars, put there from the level-up list): swapped for food.
+        var pitSettings = AutoplaySettings.Load(ExtractorOutput);
+        var notFood = !maxed && inSlot?.Id is { } cur2 && data.Champions.FirstOrDefault(c => c.Id == cur2) is { } curChamp
+            && !FoodPlanner.IsFood(curChamp, pitSettings.Energy.Food, [.. pitSettings.Energy.Food.ExtraIds]);
+        if (notFood) log($"autoplay: Sparring Pit: {Who(inSlot!.Id!.Value)} is not food: swapped for food");
+        if (inSlot is null || maxed || notFood)
         {
             var offered = items.Where(t => t.Kind == "pit-hero" && t.Note == "state 0" && t.Id is > 0).Select(t => t.Id!.Value).ToList();
             var settings = AutoplaySettings.Load(ExtractorOutput);

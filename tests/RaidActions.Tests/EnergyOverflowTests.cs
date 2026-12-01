@@ -41,3 +41,18 @@ public sealed class EnergyOverflowOrderTests
         Assert.True(EnergyPlanOrder.Rank(food) < EnergyPlanOrder.Rank(copy));
     }
 }
+
+public sealed class FeatureLevelTests
+{
+    [Theory]
+    [InlineData("live-arena", 49, true)]
+    [InlineData("live-arena", 50, false)]
+    [InlineData("tag-arena", 34, true)]
+    [InlineData("cursed-city", 52, false)]
+    [InlineData("energy", 1, false)]
+    public void An_area_below_its_unlock_level_is_not_tried(string area, int level, bool closed) =>
+        Assert.Equal(closed, FeatureLevels.NotYet(area, level) is not null);
+
+    [Fact]
+    public void An_unknown_account_level_closes_nothing() => Assert.Null(FeatureLevels.NotYet("live-arena", null));
+}

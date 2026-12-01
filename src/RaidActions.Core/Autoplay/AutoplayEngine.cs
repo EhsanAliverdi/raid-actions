@@ -316,7 +316,9 @@ public sealed class AutoplayEngine(IReadOnlyList<IActivity> activities, IPlayGam
                 _enabledOrder = enabled;
                 ctx.ChainBreak = self => ChainBreak(ctx, enabled, self, once);
                 ctx.YieldTo = self => YieldTo(ctx, enabled, self);
+                var accountLevel = ctx.LastResources?.Level is > 0 ? ctx.LastResources.Level : ctx.Day.Level;
                 _decisions = activities.ToDictionary(a => a.Id, a => !a.IsEnabled(settings) ? Decision.Off("switched off")
+                    : FeatureLevels.NotYet(a.Id, accountLevel) is { } closed ? Decision.Off(closed)
                     : ctx.Held(a.Id) is { } held ? Decision.Wait(held.Until, held.Why) : a.Decide(ctx));
                 host.Acting(enabled.Where(a => _decisions[a.Id].Act).Select(a => a.Id).ToHashSet());
                 host.OverflowHold(enabled.OfType<EnergyActivity>().FirstOrDefault()?.OverflowWhy(ctx), settings.Energy.Overflow.ExtraMinutes);

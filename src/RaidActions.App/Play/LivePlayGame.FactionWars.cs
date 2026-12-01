@@ -86,7 +86,9 @@ public sealed partial class LivePlayGame : IFactionWarsGame
     {
         // Geared first (it also takes the team out of the vaults: 2026-11-17, KaelStormVex's Courtier was skipped by the push while still in one), then the
         // push (referral accounts) levels it with XP brews.
-        var done = await PrepareTeam($"Faction Wars: {crypt.Name}", "faction-wars", "factionwars", Math.Max(5, crypt.Team.Count), FactionChoice(crypt.Faction), dryRun, ct,
+        // Gear mode GameAutoEquip: the game's own Auto-Equip button gears the team (its restore is recorded); null: not applicable, the bot gears as before.
+        var auto = RaidActions.Autoplay.AutoEquipPlan.Uses(AutoplaySettings.Load(ExtractorOutput).FactionWars) ? await AutoEquipTeamAsync(crypt, FactionChoice(crypt.Faction), dryRun, ct) : null;
+        var done = auto ?? await PrepareTeam($"Faction Wars: {crypt.Name}", "faction-wars", "factionwars", Math.Max(5, crypt.Team.Count), FactionChoice(crypt.Faction), dryRun, ct,
             team: crypt.Team, faction: crypt.Faction);
         string? pushed = null;
         try { pushed = await PushTeamAsync(crypt.Team, dryRun, ct); }

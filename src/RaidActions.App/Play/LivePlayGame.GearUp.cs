@@ -93,13 +93,18 @@ public sealed partial class LivePlayGame
     public IReadOnlyList<int> PutBackDue(TimeSpan after) => [.. TeamPrep.Load(ExtractorOutput).Where(e => TeamPrep.Due(e, DateTime.UtcNow, after)).Select(e => e.Id)];
 
     /// <summary>The champions whose team the bot is done with: their own pieces back, then each to where it was. The locks always win.</summary>
-    public async Task<string> PutBackAsync(TimeSpan after, bool dryRun, CancellationToken ct)
+    public Task<string> PutBackAsync(TimeSpan after, bool dryRun, CancellationToken ct) =>
+        PutBackEntriesAsync(e => TeamPrep.Due(e, DateTime.UtcNow, after), dryRun, ct);
+
+    /// <summary>The prepared champions <paramref name="pick"/> chooses, put back together (a piece worn by another champion of the same batch does not block its owner: Auto-Equip took it from there).</summary>
+    private async Task<string> PutBackEntriesAsync(Func<PrepEntry, bool> pick, bool dryRun, CancellationToken ct)
     {
-        var due = TeamPrep.Load(ExtractorOutput).Where(e => TeamPrep.Due(e, DateTime.UtcNow, after)).ToList();
+        var due = TeamPrep.Load(ExtractorOutput).Where(pick).ToList();
         if (due.Count == 0) return "";
         var (data, gd, _, _) = await Account(ct);
         var locks = Prepare.LocksFor(data, LockStore.Load(ExtractorOutput));            // your locks only: the noted pieces are the ones going back
-        var steps = due.Select(e => (Entry: e, Step: TeamPrep.Restore(e, data, locks))).ToList();
+        var batch = due.Select(e => e.Id).ToHashSet();
+        var steps = due.Select(e => (Entry: e, Step: TeamPrep.Restore(e, data, locks, batch))).ToList();
         foreach (var (e, step) in steps.Where(s => s.Step.Skip is not null))
             log($"autoplay: {Who(e.Id)} is left as it is ({step.Skip})");
         // A champion in a vault now (2026-11-17, killer8465: Incubus) cannot have its gear changed: it waits (kept on the list) and the others go on.

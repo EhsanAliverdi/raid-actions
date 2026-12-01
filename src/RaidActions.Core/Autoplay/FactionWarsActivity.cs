@@ -29,6 +29,12 @@ public interface IFactionWarsGame : IGearDropGame
     /// <summary>The simulated win rate of the crypt's team (as geared by the bot) on this stage; null: no forecast (the stage is not in the static data).</summary>
     Task<StageForecast?> ForecastStageAsync(CryptPlan crypt, int stage, CancellationToken ct) => Task.FromResult<StageForecast?>(null);
 
+    /// <summary>
+    /// Faction Wars gear mode GameAutoEquip: after the crypt, every champion the game's Auto-Equip changed (the team and the ones it took pieces from) is returned to what it wore
+    /// before (team-prep entries of this crypt, restored together). Null: nothing was recorded for this crypt (the bot's own gearing, or Auto-Equip was not used): the normal removal runs.
+    /// </summary>
+    Task<string?> RestoreAutoEquipAsync(CryptPlan crypt, bool dryRun, CancellationToken ct) => Task.FromResult<string?>(null);
+
     /// <summary>The village button's Clan vs Clan phase and countdown (a read of the village, no window opened); null: not known.</summary>
     Task<CvcStatus?> ReadCvcAsync(CancellationToken ct) => Task.FromResult<CvcStatus?>(null);
 }
@@ -249,7 +255,8 @@ public sealed class FactionWarsActivity(IFactionWarsGame game) : IActivity
             case "remove":
             {
                 var c = step.Crypt!;
-                var done = c.Removable.Count == 0 ? "every member is locked: gear kept" : await game.RemoveGearAsync(c.Removable, ctx.DryRun, ct);
+                var restored = AutoEquipPlan.Uses(s) && !ctx.DryRun ? await game.RestoreAutoEquipAsync(c, ctx.DryRun, ct) : null;
+                var done = restored ?? (!s.RemoveGearAfter ? "Auto-Equip: nothing recorded to put back" : c.Removable.Count == 0 ? "every member is locked: gear kept" : await game.RemoveGearAsync(c.Removable, ctx.DryRun, ct));
                 _removed.Add(c.Name);
                 if (!ctx.DryRun) ctx.Host.Tasks?.Set($"fw-return:{c.Name}:{DateOnly.FromDateTime(ctx.Utc):yyyy-MM-dd}", TodoState.Done, $"keys used: {done}");
                 ctx.Event(AreaId, "remove", $"{c.Name}: keys used; the team's gear off, into the Reserve Vault. {done}");
@@ -424,7 +431,7 @@ public sealed class FactionWarsActivity(IFactionWarsGame game) : IActivity
             if (choice is { Mode: TeamMode.BotChooses, GearUp: true } && (!_geared.Contains(c.Name) || _removed.Contains(c.Name))) return new("gear", c, $"{c.Name}: preparing the team");
             return new("fight", c, $"{c.Name}: stage {Run(c, s)!.Value.Stage}{(Run(c, s)!.Value.SuperRaid ? " Super Raid" : "")} ({c.Keys} keys)");
         }
-        if (s.RemoveGearAfter && !dryRun)
+        if ((s.RemoveGearAfter || AutoEquipPlan.Uses(s)) && !dryRun)   // Auto-Equip changed other champions too: its restore always runs
             foreach (var c in _day.Open.Where(c => _geared.Contains(c.Name) && !_gearSkipped.Contains(c.Name) && !_removed.Contains(c.Name) && (c.Keys <= KeepFor(c, s) || Run(c, s) is null || _dryShown.Contains(c.Name))))
                 return new("remove", c, $"{c.Name}: keys used, removing the team's gear");
         return null;
@@ -461,7 +468,7 @@ public sealed class FactionWarsActivity(IFactionWarsGame game) : IActivity
         var stage = Run(c, s)?.Stage ?? Stage(c, s);
         var fc = c.HighestPassed >= 1 ? await ForecastAsync(c, stage, ct) : null;
         var winsNow = fc is { WinRate: >= GearBudget.ForecastWins };
-        var pieces = Math.Max(1, c.Team.Count) * 6;
+        var pieces = Math.Max(1, c.Team.Count) * (AutoEquipPlan.Uses(s) ? 2 : 6);   // Auto-Equip: two presses a champion
         var recent = ctx.Host.RecentEvents();
         var (go, why) = GearBudget.Decide(pieces, RunsLeft(c, s, out _), ctx.TurnLeft, GearBudget.PieceSeconds(recent.Where(e => e.Kind == "timing").Select(e => e.Text)),
             GearBudget.BattleSeconds(recent, AreaId), winsNow);

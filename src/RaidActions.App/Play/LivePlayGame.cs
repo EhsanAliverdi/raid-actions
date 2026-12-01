@@ -23,7 +23,7 @@ public sealed partial class LivePlayGame(LiveGame game, UnityUi ui, string folde
     private int _shot;
 
     /// <summary>The kinds this game may click: the play targets and the ways back. Nothing else, ever.</summary>
-    private static readonly HashSet<string> Allowed = [.. PlayTargets.Kinds, "back", "dialog-close", "screen-close"];
+    private static readonly HashSet<string> Allowed = [.. PlayTargets.Kinds, "back", "dialog-close", "screen-close", "gear-tab", "gear-slot"];   // gear-tab and gear-slot: opened by the Auto-Equip flow only
 
     private static readonly string[] BattleViews = ["Battle", "BattleHUD", "BattleLoadingDialog"];
 

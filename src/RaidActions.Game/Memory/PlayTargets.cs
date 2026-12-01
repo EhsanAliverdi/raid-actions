@@ -347,6 +347,7 @@ public static partial class PlayTargets
         "village-referral", "referral-getlink", "village-cvc", "cvc-tab", "cvc-claim", "cvc-reward", "cvc-status", "loyalty-claim",
         "village-gifts", "gifts-status", "battle-info", "gift-prize", "village-quests", "quest-tab", "quest-claim-all", "quest-claim", "quest-go", "quest-tab-reward", "challenge-prize", "event-reward", "event-tab", "village-missions", "mission-item",
         "arena-tag", "tag-opponent", "tag-refresh", "arena-defence-slot", "defence-save", "noaura-confirm", "tag-tab", "pit-levelup", "brew-open", "brew-grade", "brew-item", "brew-hero", "brew-upgrade", "brew-close", "ascend-tab", "ascend-max", "ascend-go", "bg-result", "bg-running", "autoclimb-checkbox",
+        "auto-equip", "auto-equip-continue",
     };
 
     /// <summary>The reward's state in a target's note: "ready" only when the group is done and the reward not yet claimed; unknown flags are "unknown", never ready.</summary>
@@ -368,6 +369,21 @@ public static partial class PlayTargets
     [GeneratedRegex(@"Claim|Reward|Prize|Chest|Collect|Gift", RegexOptions.IgnoreCase)] private static partial Regex TabRewardName();
     [GeneratedRegex(@"^(OnClaimClick|ClaimPrize|Claim)$|ClaimClick|ClaimPrize", RegexOptions.IgnoreCase)] private static partial Regex TabRewardBinding();
     [GeneratedRegex(@"ClaimAll|CollectAll|Info|Close|Back|Tab|Help|Faq|Go|Buy|Skip", RegexOptions.IgnoreCase)] private static partial Regex TabRewardAvoid();
+
+    /// <summary>The picker header's Auto-Equip element (docs/READING-THE-GAME.md; the game's QuickEquipContext.OnQuickEquipClick).</summary>
+    public const string AutoEquipButtonName = "QuickEquipButton";
+
+    /// <summary>The view Auto-Equip opens when it would swap out worn pieces (the dump's QuickEquipSwapConfirmOverlayContext; its only command is OnContinue).</summary>
+    public const string AutoEquipConfirmView = "QuickEquipSwapConfirmOverlay";
+
+    /// <summary>The picker tab an Auto-Equip element belongs to, from its path ("accessories" / "artifacts"); null when the path names neither (the flow then checks the pieces listed).</summary>
+    public static string? AutoEquipTab(string path) =>
+        path.Contains("Accessor", StringComparison.OrdinalIgnoreCase) ? "accessories" : path.Contains("Artifact", StringComparison.OrdinalIgnoreCase) ? "artifacts" : null;
+
+    /// <summary>The confirmation's Continue: named or bound as Continue (the context's OnContinue), never a Cancel or a close.</summary>
+    public static bool IsAutoEquipContinue(string name, string? binding) =>
+        (name.Contains("Continue", StringComparison.OrdinalIgnoreCase) || binding?.Contains("Continue", StringComparison.OrdinalIgnoreCase) == true)
+        && !name.Contains("Cancel", StringComparison.OrdinalIgnoreCase) && !name.Contains("Close", StringComparison.OrdinalIgnoreCase);
 
     /// <summary>The Doom Tower's team screen (game 11.95).</summary>
     public const string DoomTowerTeamView = "DoomTowerHeroesSelectionDialog";
@@ -1533,6 +1549,23 @@ public static partial class PlayTargets
             if (boxes.Count >= 1)
                 targets.Add(Make("autoclimb-checkbox", "tower team screen: auto-climb checkbox (only to turn it off)", boxes[0], boxes.Count == 1 ? boxes[0] : null,
                     boxes.Count == 1 ? null : $"{boxes.Count} elements named Checkbox_h"));
+        }
+
+        // The game's Auto-Equip (Faction Wars gear mode GameAutoEquip, 2026-12-02): the picker header's "QuickEquipButton" on the champion screen (its name is in
+        // docs/READING-THE-GAME.md; the game's QuickEquipArtifactsContext / QuickEquipAccessoriesContext behind it, one per picker tab, OnQuickEquipClick). Exactly one
+        // shown button is a target (two shown: none, never a guess); its note names the tab when the element's path does (else null: the flow checks the listed pieces).
+        // The swap confirmation Auto-Equip may open (QuickEquipSwapConfirmOverlay, whose context has only OnContinue): its one Continue-named button, nothing else.
+        if (t.View == "HeroesInfoOverlay")
+        {
+            var quick = nodes.Where(x => x.Name == AutoEquipButtonName && x.Interactable is not null && x.ActiveInHierarchy && x.Screen is not null).ToList();
+            if (quick.Count == 1) targets.Add(Make("auto-equip", "champion screen: Auto-Equip", quick[0], quick[0], AutoEquipTab(quick[0].Path)));
+            else if (quick.Count > 1) notes.Add($"champion screen: {quick.Count} shown {AutoEquipButtonName} elements: no Auto-Equip target");
+        }
+        if (t.View == AutoEquipConfirmView)
+        {
+            var go = nodes.Where(x => x.Interactable is not null && x.ActiveInHierarchy && x.Screen is not null && IsAutoEquipContinue(x.Name, x.BindingPath)).ToList();
+            if (go.Count == 1) targets.Add(Make("auto-equip-continue", "auto-equip confirmation: Continue", go[0], go[0], null));
+            else notes.Add($"auto-equip confirmation: {go.Count} Continue buttons; buttons: " + string.Join("; ", nodes.Where(x => x.Interactable is not null && x.ActiveInHierarchy).Select(x => x.Path)));
         }
 
         // The champion screen's Tavern button: a "Button_h" whose path names the Tavern (when its context is not bound on the node).

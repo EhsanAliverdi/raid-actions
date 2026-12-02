@@ -101,6 +101,10 @@ public static partial class UiTargets
         {
             var n = nodes[i];
 
+            // A battle left paused (2026-12-03): the pause menu's Resume, for the driver's battle wait (never Give Up).
+            if (t.View == "BattlePauseDialog" && n.Name == "ResumeButton" && n.Interactable is not null && n.ActiveInHierarchy && n.Screen is not null)
+                targets.Add(Make("battle-resume", "battle: Resume", null, n, n, null));
+
             // The Doom Tower team screen's auto-climb checkbox (2026-11-22): its "Selected" is what Start sends (StartBattle: SetAutoClimbCmd with the
             // checkbox's value); the account's AutoClimbMode changes only at Start. Not clickable: the note says "on", "off" or "unknown".
             if (n.Context?.Class == DoomTowerTeamContext)

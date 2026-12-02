@@ -1016,6 +1016,14 @@ public sealed partial class NavigatingDriver(LiveGame game, UnityUi ui, Plan? pl
             if (s.Top?.Name is UiState.MessageBoxView or "AlwaysVisibleMessageBox"
                 && RaidActions.Autoplay.MessageBoxTable.Classify(s.MessageBox?.Title, s.MessageBox?.Message)?.Key == "finish-battle/error-manager/connect-error")
                 throw new StopException("the game cannot reach its server (connection error over the battle): Retry is the host's");
+            // A battle left paused (2026-12-03 07:51, 165078741: the bot restarted behind the pause menu and waited for a battle that never moves): Resume.
+            if (s.Top?.Name == "BattlePauseDialog")
+            {
+                try { await Click(new UiAction(ActionKind.OpenChampion, 0, "resume the paused battle"), "battle-resume", null, null, (s2, _) => s2.Top?.Name != "BattlePauseDialog", "the battle resumes", ct); log("The battle was paused (pause menu open): resumed."); }
+                catch (StopException e) { log($"The paused battle did not resume ({e.Message})."); }
+                await Task.Delay(2000, ct);
+                continue;
+            }
             var running = resultScreenOk ? s.BattleRunning : s.InBattle;
             if (!running && !s.UiBlocked) return;
             if (DateTime.Now > until) throw new StopException("A battle (or its result screen) stayed open for 30 minutes.");

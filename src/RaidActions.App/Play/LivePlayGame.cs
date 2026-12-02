@@ -936,6 +936,14 @@ public sealed partial class LivePlayGame(LiveGame game, UnityUi ui, string folde
                 continue;
             }
             if (!s.InBattle) return null; // the battle ended somewhere else (the game moved on)
+            // The battle paused by a stray click (2026-12-03 07:33, 165078741: the Auto click opened the pause menu and the arena battle sat paused for
+            // 15 minutes; the round skip then could not find Pause): Resume. The bot's own skips open this menu inside their own clicks, never here.
+            if (Top(s) == "BattlePauseDialog")
+            {
+                try { await Click("battle-resume", null, (s2, _) => Top(s2) != "BattlePauseDialog", "the battle resumes", ct, within: TimeSpan.FromSeconds(6)); log("autoplay: the battle was paused (pause menu open): resumed"); }
+                catch (PlayStopException e) { log($"autoplay: the paused battle did not resume ({e.Message})"); }
+                continue;
+            }
             // Between two Tag Team rounds (2026-11-17, BlackLord65: the series' first round ended at 2 minutes and the skip met this screen): the next
             // round gets its own limit from here.
             if (skipAt is not null && Top(s) is { } between && between.Contains("BetweenRounds", StringComparison.Ordinal))

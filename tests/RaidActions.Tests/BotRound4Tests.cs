@@ -87,6 +87,39 @@ public class BotRound4Tests
         Assert.Equal(1, game.Reads);
     }
 
+    private sealed class TokenLive(int tokens) : ILiveArenaGame
+    {
+        public int Tokens = tokens;
+        public List<DateTime> Matches { get; } = [];
+        public Func<DateTime> Now = () => DateTime.MinValue;
+        public Task<double?> ReadLiveTokensAsync(CancellationToken ct) => Task.FromResult<double?>(Tokens);
+        public Task<LiveArenaState> ReadLiveArenaAsync(CancellationToken ct) => Task.FromResult(new LiveArenaState(true, Tokens > 0));
+        public Task<BattleOutcome> PlayLiveArenaAsync(LiveArenaSettings s, bool dryRun, CancellationToken ct)
+        {
+            if (Tokens < 1) return Task.FromResult(new BattleOutcome(BattleResult.NotStarted, "out of Live Arena tokens"));
+            Tokens--; Matches.Add(Now());
+            return Task.FromResult(new BattleOutcome(BattleResult.Victory, "won"));
+        }
+        public Task<int> CollectLiveArenaRewardsAsync(bool dryRun, CancellationToken ct) => Task.FromResult(0);
+    }
+
+    [Fact]
+    public async Task Live_Arena_plays_five_in_a_row_and_the_next_row_at_once()
+    {
+        var host = new FakeHost(Start)
+        {
+            Settings = new AutoplaySettings { Enabled = true, Pacing = new PacingSettings { SessionMinutes = 0 }, LiveArena = new LiveArenaSettings { Enabled = true } },
+        };
+        var game = new TokenLive(7);
+        game.Now = () => host.UtcNow;
+        host.OnDelay = h => { if (h.UtcNow - Start >= TimeSpan.FromHours(2)) h.Stop = true; };
+        var live = new LiveArenaActivity(game);
+        await new AutoplayEngine([live], new FakeArenaGame(() => host.UtcNow), host, false).RunAsync(once: false, new CancellationTokenSource(TimeSpan.FromSeconds(30)).Token);
+        Assert.Equal(7, game.Matches.Count);
+        // All 7 within minutes of each other (no half-hour wait between matches or rows).
+        Assert.True(game.Matches[^1] - game.Matches[0] < TimeSpan.FromMinutes(10), $"{game.Matches[0]:HH:mm} .. {game.Matches[^1]:HH:mm}");
+    }
+
     // ----- the Keep rows come last
 
     private static EnergyTarget Row(string id, string region, int? stage = null, bool food = false, bool progress = false) =>

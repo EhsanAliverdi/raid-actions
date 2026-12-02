@@ -100,6 +100,35 @@ public sealed class LiveArenaActivity(ILiveArenaGame game) : IActivity
                 }
                 return "";
             }
+            // Ehsan 2026-12-03: "live arena should be played in row ... should not take more than 15 minutes to play 5 in row": up to 5 matches in a row
+            // while a token is there (each match first takes the ready rewards: the 1 / 3 / 5 daily-wins chests and the quest box, whose 5-match reward
+            // gives 5 more tokens); then Live Arena is looked at again at once for the next 5, never half an hour later.
+            var played = new List<string>();
+            for (var row = 0; row < MatchesInARow; row++)
+            {
+                if (row > 0 && (await game.ReadLiveTokensAsync(ct) is { } left && left < 1)) break;
+                var one = await PlayOneAsync(ctx, s, wait, ct);
+                if (one is null) break;
+                played.Add(one);
+            }
+            // The next row (or, out of tokens, the rewards and the 5 tokens of the 5-match quest) at once: the rewards' hourly gate is opened too.
+            if (played.Count > 0) (_checkAt, _rewardsAt) = (ctx.Utc, DateTime.MinValue);
+            return played.Count == 0 ? "" : played.Count == 1 ? played[0] : $"{played.Count} matches in a row; last: {played[^1]}";
+        }
+        catch (PlayStopException)
+        {
+            _checkAt = ctx.Utc + wait; // Live Arena waits; the rest of the game goes on
+            throw;
+        }
+    }
+
+    /// <summary>Matches played in a row in one turn of the area (Ehsan 2026-12-03: 5 in a row, under 15 minutes).</summary>
+    public const int MatchesInARow = 5;
+
+    /// <summary>One match; null when none was played (no token, closed, a dry run): the row ends.</summary>
+    private async Task<string?> PlayOneAsync(PlayContext ctx, LiveArenaSettings s, TimeSpan wait, CancellationToken ct)
+    {
+        {
             await ctx.ThinkAsync(ct);
             var outcome = await game.PlayLiveArenaAsync(s, ctx.DryRun, ct);
             if (outcome.Result is BattleResult.NotStarted or BattleResult.Retry)
@@ -110,7 +139,7 @@ public sealed class LiveArenaActivity(ILiveArenaGame game) : IActivity
                 // No token: one comes back about an hour later; restarts keep to it.
                 if (!ctx.DryRun && outcome.Text.StartsWith("out of Live Arena tokens", StringComparison.Ordinal)) ctx.Hold(AreaId, ctx.Utc + TimeSpan.FromHours(1), outcome.Text);
                 ctx.Event(AreaId, ctx.DryRun ? "dry-run" : "skip", outcome.Text);
-                return "";
+                return null;
             }
             _battles++;
             if (outcome.Result == BattleResult.Victory) _wins++;
@@ -120,11 +149,6 @@ public sealed class LiveArenaActivity(ILiveArenaGame game) : IActivity
             // A refill that waited at the cap (bot round 22): a token is spent now, so the game takes it.
             await _refill.TryAsync(ctx, game, async c => await game.ReadLiveTokensAsync(c) ?? double.MaxValue, ct);
             return _last;
-        }
-        catch (PlayStopException)
-        {
-            _checkAt = ctx.Utc + wait; // Live Arena waits; the rest of the game goes on
-            throw;
         }
     }
 

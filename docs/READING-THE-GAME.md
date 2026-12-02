@@ -217,3 +217,20 @@ The upgrade screen is view `ArtifactPowerUpOverlay` (context `Client.ViewModel.C
 - **Guessed, to check live**: the dropdown item index equals the enum value; the Continue button's name (matched as Continue / Confirm / OK);
   that `Check` is hidden when the box is off (the context `_enabled` is the fallback). The flow reads the dropdown back before pressing and falls back to
   the level-by-level path on anything it cannot read, logging what it saw.
+
+## Live Arena's open hours (2026-12-03; dump 11.95 and static data 11.90.1, not yet compared with a live window)
+
+- **Verified from the static data** (`raid-re-work/static-data-decoded/json/LiveArenaData.json`, `Settings.Schedule`, a `WorkSchedule { Revision, Periods[] }`
+  of `SchedulePeriod { OpenTime, CloseTime }`, each a Year/Month/Day/Hour/Minute/Second record with only Hour used): Revision 0, four daily periods
+  00:00-04:00, 06:00-10:00, 12:00-16:00, 18:00-22:00. Other relevant settings in the same file: `MaxDailyFreeTokens` 5, `RequiredBattlesForDailyReward` 5
+  (the quest box's reward), `RequiredVictoriesForRegularReward` 35 (the progress quest), `MaintenanceWarningTimeInMinutes` 30.
+- **Read from the decompile**: `LiveArenaScheduleExtensions.TodayOpenByLocalTime / NextDayOpenByLocalTime` build each period's start from today's date plus
+  the period's Hour plus a `timeZoneOffset` taken from `TimeZone.CurrentTimeZone` and `DateTime.Now`, i.e. the periods are server (UTC) hours that the
+  client shifts to the PC's local time for the Schedule overlay (`LiveArenaScheduleOverlayContext`, `LiveArenaScheduleItemContext`) and for the
+  `LiveArenaScheduleNotification` local notification. The dialog's `LiveArenaCurrentScheduleContext` has `_active` (BoolProperty, what the bot reads as
+  target `live-state`), `_hasSchedule` and a `_timer` (TimerContext, the countdown to the next change). The account also carries
+  `KnownLiveArenaScheduleRevision` (a per-user "seen" revision; schedule changes by the server would bump `Revision`).
+- **Guessed**: that the hours are UTC (the offset logic says so, but it was not compared with a live open/close); that the end is exclusive; that the
+  server never sends a schedule other than Revision 0 (the game's own `_active` is the authority). The bot therefore uses the schedule only after the game's
+  first read agrees with it (`LiveArenaActivity._hoursKnown`) and falls back to polling on a mismatch.
+- Core of the bot: `RaidActions.Autoplay.LiveArenaSchedule` (pure: IsOpen, CloseAt, NextOpen, Say), tests in `LiveArenaScheduleTests`.

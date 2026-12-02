@@ -28,7 +28,7 @@ public interface ILiveArenaGame : IRefillGame
 }
 
 /// <summary>Live Arena (Auto Play, plan/live-arena.md): while it is open and a token is there, one match a turn; checked again every half hour.</summary>
-public sealed class LiveArenaActivity(ILiveArenaGame game) : IActivity
+public sealed class LiveArenaActivity(ILiveArenaGame game, LiveArenaSchedule? hours = null) : IActivity
 {
     public const string AreaId = "live-arena";
     public string Id => AreaId;
@@ -42,6 +42,26 @@ public sealed class LiveArenaActivity(ILiveArenaGame game) : IActivity
     private bool _dryShown;
     private int _battles, _wins, _losses;
     private string _last = "";
+
+    private readonly LiveArenaSchedule _hours = hours ?? LiveArenaSchedule.Default;
+    // Does the game agree with the static schedule? Learned from the first read of a bot (open or closed as the schedule says): null not yet, false a mismatch
+    // (the schedule is then not used and the area polls as before). A time within two minutes of a change of the schedule says nothing.
+    private bool? _hoursKnown;
+    /// <summary>A moment after an opening, so the game has opened too.</summary>
+    private static readonly TimeSpan OpenSlack = TimeSpan.FromSeconds(30);
+
+    private DateTime OnSchedule(DateTime until, DateTime utc) =>
+        _hoursKnown == true && !_hours.IsOpen(utc) && _hours.NextOpen(utc) is { } next && next + OpenSlack > until ? next + OpenSlack : until;
+
+    private void Learn(bool active, DateTime utc)
+    {
+        var near = TimeSpan.FromMinutes(2);
+        if (_hours.IsOpen(utc - near) != _hours.IsOpen(utc + near)) return;
+        _hoursKnown = _hours.IsOpen(utc) == active;
+    }
+
+    /// <summary>The window is open by the schedule (and the game agreed, or has not been asked yet): Live Arena goes before the plain order of the plan.</summary>
+    public bool KeysExpiring(PlayContext ctx) => _hoursKnown != false && _hours.IsOpen(ctx.Utc);
 
     private readonly RefillTaker _refill = new("LiveArenaToken");
 
@@ -60,7 +80,9 @@ public sealed class LiveArenaActivity(ILiveArenaGame game) : IActivity
     public Decision Decide(PlayContext ctx)
     {
         if (_dryShown) return Decision.Off("shown in this dry run");
-        return ctx.Utc >= _checkAt ? Decision.Now("looking at Live Arena") : Decision.Wait(_checkAt, _last.Length > 0 ? _last : "waiting for tokens or its hours");
+        var until = OnSchedule(_checkAt, ctx.Utc);
+        return ctx.Utc >= until ? Decision.Now(_hours.CloseAt(ctx.Utc) is { } close && _hoursKnown != false ? $"Live Arena is open until {close:HH:mm} UTC" : "looking at Live Arena")
+            : Decision.Wait(until, _last.Length > 0 && _hoursKnown != true ? _last : _hoursKnown == true ? $"Live Arena {_hours.Say(ctx.Utc)}" : "waiting for tokens or its hours");
     }
 
     public async Task<string> RunTurnAsync(PlayContext ctx, CancellationToken ct)
@@ -78,12 +100,13 @@ public sealed class LiveArenaActivity(ILiveArenaGame game) : IActivity
                 return "";
             }
             var state = await game.ReadLiveArenaAsync(ct);
+            Learn(state.Active, ctx.Utc);
             if (!state.Active || !state.CanPlay)
             {
                 // Bot round 22: an inbox refill in its last day cannot be used while Live Arena is closed or has no match for us.
                 if (await game.ReadLiveTokensAsync(ct) is { } held && RefillGate.Wants(ctx.Day, "LiveArenaToken", held)) RefillGate.Cannot(ctx, "LiveArenaToken", state.Active ? "no match could be played" : "Live Arena is closed now");
-                _checkAt = ctx.Utc + wait;
-                _last = state.Active ? "open, no token" : "closed now";
+                _checkAt = OnSchedule(ctx.Utc + wait, ctx.Utc);
+                _last = state.Active ? "open, no token" : _hoursKnown == true ? _hours.Say(ctx.Utc) : "closed now";
                 if (state.Active && ctx.Utc >= _rewardsAt)
                 {
                     _rewardsAt = ctx.Utc + KeyGate.InboxTookRecheck;
@@ -113,11 +136,12 @@ public sealed class LiveArenaActivity(ILiveArenaGame game) : IActivity
             }
             // The next row (or, out of tokens, the rewards and the 5 tokens of the 5-match quest) at once: the rewards' hourly gate is opened too.
             if (played.Count > 0) (_checkAt, _rewardsAt) = (ctx.Utc, DateTime.MinValue);
-            return played.Count == 0 ? "" : played.Count == 1 ? played[0] : $"{played.Count} matches in a row; last: {played[^1]}";
+            var closes = _hoursKnown != false && _hours.CloseAt(ctx.Utc) is { } c ? $" (the window closes {c:HH:mm} UTC)" : "";
+            return played.Count == 0 ? "" : (played.Count == 1 ? played[0] : $"{played.Count} matches in a row; last: {played[^1]}") + closes;
         }
         catch (PlayStopException)
         {
-            _checkAt = ctx.Utc + wait; // Live Arena waits; the rest of the game goes on
+            _checkAt = OnSchedule(ctx.Utc + wait, ctx.Utc); // Live Arena waits; the rest of the game goes on
             throw;
         }
     }

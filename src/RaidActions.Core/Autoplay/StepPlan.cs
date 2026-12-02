@@ -73,7 +73,7 @@ public static class StepPlan
             // still get their turn when energy steps aside (after six in a row).
             else if (SpendsEnergy(a.Id) && full(a)) steps.Add(new PlanStep(a, StepTier.Quest, "energy is at its cap and stops regenerating: spent before the other quests"));
             else if (full(a)) steps.Add(new PlanStep(a, StepTier.Full, "what it spends is at its cap and stops regenerating"));
-            else if (expiring(a)) steps.Add(new PlanStep(a, StepTier.Expiring, "what it spends expires at the reset"));
+            else if (expiring(a)) steps.Add(new PlanStep(a, StepTier.Expiring, "what it spends, or its open window, ends soon"));
             else steps.Add(new PlanStep(a, StepTier.Value, decide(a).Why));
         }
         // Stable order: tier, then energy quests first inside the quest tier, then the page's order.

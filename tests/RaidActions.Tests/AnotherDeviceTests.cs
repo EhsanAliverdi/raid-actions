@@ -25,6 +25,8 @@ public class AnotherDeviceTests
         public void Event(AutoplayEvent e) { }
         public string? RotateDue(DateTime? nextUsefulUtc) => null; // a turn held (a task in progress): the other device still moves it on
         public bool CanRotate() => others;
+        public List<string> Restarts { get; } = [];
+        public void RestartStuckGame(string why) { Restarts.Add(why); _inner.Stop = true; }
     }
 
     [Fact]
@@ -54,5 +56,20 @@ public class AnotherDeviceTests
         Assert.Equal(1, pool.Next(3, Start.AddHours(2)));
         var turn = new AccountTurn { Id = 1, StartedUtc = Start };
         Assert.StartsWith("this account is paused", pool.RotateDue(1, turn, Start, null));
+    }
+
+    [Fact]
+    public void A_closed_game_is_started_again_after_five_minutes()
+    {
+        var host = new BlockedHost(Start, "Raid.exe is not running.", others: false);
+        var engine = new AutoplayEngine([new ClassicArenaActivity()], new FakeArenaGame(() => Start), host, false);
+        engine.RunAsync(once: false, CancellationToken.None).Wait();
+        Assert.Single(host.Restarts);
+        Assert.True(host.UtcNow - Start >= TimeSpan.FromMinutes(5));
+        Assert.True(host.UtcNow - Start < TimeSpan.FromMinutes(8));
+        // Another reason (Remote Desktop disconnected) is waited out, never restarted.
+        var rdp = new BlockedHost(Start, "The screen is locked (the input desktop is not this one): no input reaches the game. Unlock the PC.", others: false);
+        new AutoplayEngine([new ClassicArenaActivity()], new FakeArenaGame(() => Start), rdp, false).RunAsync(once: false, CancellationToken.None).Wait();
+        Assert.Empty(rdp.Restarts);
     }
 }

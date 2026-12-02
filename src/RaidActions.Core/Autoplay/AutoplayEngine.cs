@@ -279,6 +279,19 @@ public sealed class AutoplayEngine(IReadOnlyList<IActivity> activities, IPlayGam
                     // (2026-11-10 16:05-16:53: the bot waited 48 minutes and the log said nothing).
                     if (blocked != _blockedSaid) Remember(new AutoplayEvent(now, "engine", "wait", "no input reaches the game: " + blocked));
                     _blockedSaid = blocked;
+                    // The game closed (crashed, or closed by hand to get past a stuck screen) is not waited out forever: after 5 minutes the game is started
+                    // again (2026-12-02 21:14, 165181897: the bot waited with "Raid.exe is not running" until it was restarted by hand).
+                    if (blocked.Contains(GameNotRunning, StringComparison.Ordinal))
+                    {
+                        _noGameSince ??= now;
+                        if (now - _noGameSince >= NoGameRestartAfter)
+                        {
+                            _noGameSince = null;
+                            Remember(new AutoplayEvent(now, "engine", "restart", $"the game has not been running for {NoGameRestartAfter.TotalMinutes:0} minutes: starting it again"));
+                            host.RestartStuckGame(blocked);
+                        }
+                    }
+                    else _noGameSince = null;
                     await Idle("waiting", "no input reaches the game: " + blocked, now + TimeSpan.FromMinutes(1), ct, untilOnly: true);
                     continue;
                 }
@@ -493,6 +506,9 @@ public sealed class AutoplayEngine(IReadOnlyList<IActivity> activities, IPlayGam
                     }
                     errors++;
                     Remember(new AutoplayEvent(host.UtcNow, act.Id, "error", e.Message + CodeSite(e)));
+                    // A screen that ignores its close button inside an area's work counts toward the stuck-game restart too (2026-12-02 21:12, 165181897:
+                    // a Daily upkeep job left the champion screen open, its HideButton did nothing, and only the engine's own way home was counted).
+                    if (e.Message.Contains(StuckScreen, StringComparison.Ordinal)) HomeFailed(e, CodeSite(e));
                     // The game dropped its data mid-turn (its AppModel gone): it was logged out and came back by itself, with no "another device" box
                     // (2026-11-10 15:38: Ehsan logged in on another device, the game here reloaded and the bot played on and took the account back). With
                     // other accounts to play, this one's turn ends and the next account is played (Ehsan: "if I logged in from another device you should
@@ -777,6 +793,14 @@ public sealed class AutoplayEngine(IReadOnlyList<IActivity> activities, IPlayGam
     /// The day record brought up to date (bot round 7): each enabled area's items (<see cref="IActivity.DayItems"/>, else one item from its decision), a new record
     /// when the game day (UTC) has turned, saved only when something changed.
     /// </summary>
+    /// <summary>The driver's words when a screen stays after its close was pressed 3 times (NavigatingDriver).</summary>
+    public const string StuckScreen = "The game may be stuck";
+
+    /// <summary>The input check's words when Raid.exe is gone (MouseInput / LiveAutoplayHost.InputBlocked).</summary>
+    public const string GameNotRunning = "Raid.exe is not running";
+    private static readonly TimeSpan NoGameRestartAfter = TimeSpan.FromMinutes(5);
+    private DateTime? _noGameSince;
+
     private int _homeFailures;
 
     /// <summary>

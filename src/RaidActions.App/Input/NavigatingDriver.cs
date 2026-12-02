@@ -38,7 +38,7 @@ public sealed partial class NavigatingDriver(LiveGame game, UnityUi ui, Plan? pl
     /// <summary>The only kinds this driver may click. Equip, Remove, Sell, PowerUp, Auto-Equip and everything else are refused.</summary>
     public static readonly IReadOnlySet<string> AllowedClicks = new HashSet<string>
     {
-        "open-champions", "screen-close", "champion-tile", "gear-tab", "gear-slot", "inventory-item",
+        "open-champions", "screen-close", "champion-tile", "gear-tab", "gear-slot", "inventory-item", "battle-resume",
         "picker-close", "popup-close-selected", "popup-close-worn", "manage-close", "dialog-close", "swap-cancel", "back",
         // The game's equip warning (ascension/faction/grade, 2026-11-21): only its close/cancel, never a confirm; the piece is skipped.
         "equip-warning-close",

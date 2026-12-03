@@ -7,6 +7,8 @@ namespace RaidActions.Game.Dry;
 /// <summary>What the drivers read from the screen: the targets of the visible views, and overlays of a target on a capture.</summary>
 public static class Screen
 {
+    private static readonly HashSet<string> UpgradeScanKinds = ["powerup-instant", "powerup-dropdown", "powerup-gradation-item", "powerup-instant-continue"];
+
     /// <summary>The targets of the visible views (the champion screen and any dialog over it), for the current client size.</summary>
     public static List<UiTarget> Targets(LiveGame game, UnityUi ui, UiState s)
     {
@@ -16,7 +18,15 @@ public static class Screen
         var result = new List<UiTarget>();
         foreach (var (name, view) in game.Views().Where(v => visible.Contains(v.Name) && !v.Name.EndsWith("NotificationsView", StringComparison.Ordinal)))
         {
-            try { result.AddRange(UiTargets.Find(ui.Read(view, name, w.Client.Width, w.Client.Height), game.Objects)); }
+            try
+            {
+                var tree = ui.Read(view, name, w.Client.Width, w.Client.Height);
+                result.AddRange(UiTargets.Find(tree, game.Objects));
+                // The upgrade screen's instant box, level dropdown and the instant confirmation come from the play scan only (2026-12-03: the gear
+                // driver never saw them, so every upgrade went level by level).
+                if (name is UiState.PowerUpView || name == PlayTargets.InstantConfirmView)
+                    result.AddRange(PlayTargets.Scan(tree, game.Objects).Targets.Where(t => UpgradeScanKinds.Contains(t.Kind)));
+            }
             catch (Exception e) when (e is UiReadException or RaidExtractor.ReadCheckException) { }
         }
         return result;

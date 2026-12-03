@@ -88,7 +88,7 @@ public sealed record GameResources(DateTime Utc, double Tokens, double Energy, d
     int? TokenCap = null, int? EnergyCap = null, IReadOnlyDictionary<string, double>? All = null, int? Level = null);
 
 /// <param name="FreeRefreshIn">Time to the next free refresh, when the game shows it.</param>
-/// <param name="MyPower">My Classic Arena defense team's power (from the account), for "up to my power"; null when not known.</param>
+/// <param name="MyPower">My Classic Arena attack team's power (the team last used there), for "up to my power"; null when not known (the fixed limit applies).</param>
 /// <param name="Teams">The opponents' defence teams by user id, as the board's memory holds them (null / missing: not read); only the Classic Arena forecast uses them.</param>
 public sealed record ArenaBoard(DateTime Utc, List<ArenaOpponentInfo> Opponents, bool FreeRefreshAvailable, TimeSpan? FreeRefreshIn, int? MyPower = null,
     Dictionary<long, ArenaEnemyTeam>? Teams = null);

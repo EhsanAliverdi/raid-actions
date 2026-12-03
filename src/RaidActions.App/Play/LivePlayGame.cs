@@ -152,7 +152,8 @@ public sealed partial class LivePlayGame(LiveGame game, UnityUi ui, string folde
 
     /// <summary>
     /// An empty defence (a new account: no champion in it) is set with the strongest geared champions (the area's saved team when there is one), once a
-    /// run. A defence with anyone in it is never changed (Ehsan 2026-12-04: one champion of the main team stays there on purpose, on every account).
+    /// run. A defence with anyone in it is never changed (Ehsan 2026-12-04: one champion of the main team stays there on purpose, on every account),
+    /// unless the account's "Manage defence" switch is on: then its empty slots are filled.
     /// </summary>
     private async Task EnsureArenaDefence(CancellationToken ct)
     {
@@ -170,8 +171,10 @@ public sealed partial class LivePlayGame(LiveGame game, UnityUi ui, string folde
             if (slots.Count == 0) { log("autoplay: the arena defence's slots were not read: left"); return; }
             if (filled >= slots.Count) { log($"autoplay: the arena defence is full ({filled} of {slots.Count}): left as it is"); return; }
             // Ehsan 2026-12-04: the defence is the player's. Every account keeps ONE champion of its main team there on purpose (it loses every defence
-            // battle, so the next refresh brings easier opponents); filling the empty slots breaks that. Only an empty defence (a new account) is set.
-            if (filled > 0) { log($"autoplay: the arena defence has {filled} of {slots.Count}: the player's own, left as it is"); return; }
+            // battle, so the next refresh brings easier opponents); filling the empty slots breaks that. Only an empty defence (a new account) is set,
+            // unless the account's "Manage defence" switch (ClassicArenaSettings.ManageDefence) is on.
+            if (filled > 0 && !AutoplaySettings.Load(ExtractorOutput).ClassicArena.ManageDefence)
+            { log($"autoplay: the arena defence has {filled} of {slots.Count}: the player's own, left as it is (Manage defence is off)"); return; }
             var (data, _, _, _) = await Account(ct);
             var empty = slots.First(t => t.Note == "empty");
             await Click("arena-defence-slot", t => t.Id == empty.Id, (s2, _) => Top(s2) == PlayTargets.ArenaDefencePickView, "the defence picker opens", ct);
@@ -1062,12 +1065,9 @@ public sealed partial class LivePlayGame(LiveGame game, UnityUi ui, string folde
         {
             // The attack team's power, not the defence's (Ehsan 2026-11-17: "with up to my power it is not up to defence team power, it is up to attack
             // team power"; the referral accounts keep weak defences on purpose): the team last seen on the arena's team screen, its champions' power summed.
-            var data = (await Account(ct)).Data;
-            if (TeamsSeen.Load(ExtractorOutput).GetValueOrDefault(ClassicArenaAreaId) is { Count: > 0 } attack
-                && attack.Select(id => data.Champions.FirstOrDefault(c => c.Id == id)?.Power).ToList() is var powers && powers.All(p => p is > 0))
-                power = (int)powers.Sum(p => p!.Value);
-            else
-                power = (await game.Account.ReadAsync(ct)).Progress?.ClassicArena?.DefensePower;   // no attack team seen yet: the defence's, as before
+            // No attack team seen yet: null, so the limit is the setting's fixed number (never the defence's power: Ehsan 2026-12-04, the defence holds
+            // one champion on purpose and its power would block every opponent).
+            power = ArenaRules.AttackPower((await Account(ct)).Data, ExtractorOutput);
         }
         catch (Exception e) when (e is not OperationCanceledException) { log($"autoplay: my arena power not read ({e.Message})"); }
         _myArenaPower = (DateTime.UtcNow, power);

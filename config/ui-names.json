@@ -299,6 +299,10 @@
                   "Client.ViewModel.Contextes.FastRankUpOverlay.HeroRankUpItemContext":  [ "_heroAvatar", "_isActive" ],
                   "Client.ViewModel.Contextes.FastRankUpOverlay.FoodItemContext":  [ "_heroAvatar" ],
                   "Client.ViewModel.Contextes.FastRankUpOverlay.FastRankUpOverlayContext":  [ "_rankUpAvailable", "_rankUpPrice" ],
+                  "Client.ViewModel.Contextes.ArtifactsUpgrade.ArtifactUpgradeOverlayContext":  [ "_upgradeContext" ],
+                  "Client.ViewModel.Contextes.ArtifactsUpgrade.UpgradeArtifactContext":  [ "_gradationSetup", "_instantUpgradeContext" ],
+                  "Client.ViewModel.Contextes.ArtifactsUpgrade.GradationSetupContext":  [ "_gradation" ],
+                  "Client.ViewModel.Contextes.ArtifactsUpgrade.InstantUpgradeContext":  [ "_enabled", "_locked", "_featureEnabled" ],
                   "Client.ViewModel.Contextes.PortalDialog.Summon.ShardItemContext":  [ "_shardTypeId", "_count", "_isSelected" ],
                   "Client.ViewModel.Contextes.PortalDialog.Summon.SummonTabContext":  [ "_selectedShardTypeId" ],
                   "Client.ViewModel.Contextes.CursedCity.Map.CursedCityMapContext":  [

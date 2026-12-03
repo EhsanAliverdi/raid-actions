@@ -1479,19 +1479,6 @@
         }
       }
     },
-    "Client.ViewModel.Contextes.IndicatorContext": {
-      "kind": "class",
-      "offsetsRelativeTo": "object",
-      "fields": {
-        "_isActive": {
-          "offset": "0x50",
-          "type": "BoolProperty",
-          "field": "_isActive",
-          "source": "field",
-          "status": "direct"
-        }
-      }
-    },
     "Client.ViewModel.Contextes.HourlyGiftsButtonContext": {
       "kind": "class",
       "offsetsRelativeTo": "object",
@@ -1514,6 +1501,19 @@
           "offset": "0x78",
           "type": "StringProperty",
           "field": "_timer",
+          "source": "field",
+          "status": "direct"
+        }
+      }
+    },
+    "Client.ViewModel.Contextes.IndicatorContext": {
+      "kind": "class",
+      "offsetsRelativeTo": "object",
+      "fields": {
+        "_isActive": {
+          "offset": "0x50",
+          "type": "BoolProperty",
+          "field": "_isActive",
           "source": "field",
           "status": "direct"
         }
@@ -2699,6 +2699,79 @@
           "offset": "0x98",
           "type": "IntProperty",
           "field": "_rankUpPrice",
+          "source": "field",
+          "status": "direct"
+        }
+      }
+    },
+    "Client.ViewModel.Contextes.ArtifactsUpgrade.ArtifactUpgradeOverlayContext": {
+      "kind": "class",
+      "offsetsRelativeTo": "object",
+      "fields": {
+        "_upgradeContext": {
+          "offset": "0x100",
+          "type": "UpgradeArtifactContext",
+          "field": "_upgradeContext",
+          "source": "field",
+          "status": "direct"
+        }
+      }
+    },
+    "Client.ViewModel.Contextes.ArtifactsUpgrade.UpgradeArtifactContext": {
+      "kind": "class",
+      "offsetsRelativeTo": "object",
+      "fields": {
+        "_gradationSetup": {
+          "offset": "0xA8",
+          "type": "GradationSetupContext",
+          "field": "_gradationSetup",
+          "source": "field",
+          "status": "direct"
+        },
+        "_instantUpgradeContext": {
+          "offset": "0xB0",
+          "type": "InstantUpgradeContext",
+          "field": "_instantUpgradeContext",
+          "source": "field",
+          "status": "direct"
+        }
+      }
+    },
+    "Client.ViewModel.Contextes.ArtifactsUpgrade.GradationSetupContext": {
+      "kind": "class",
+      "offsetsRelativeTo": "object",
+      "fields": {
+        "_gradation": {
+          "offset": "0x50",
+          "type": "IntProperty",
+          "field": "_gradation",
+          "source": "field",
+          "status": "direct"
+        }
+      }
+    },
+    "Client.ViewModel.Contextes.ArtifactsUpgrade.InstantUpgradeContext": {
+      "kind": "class",
+      "offsetsRelativeTo": "object",
+      "fields": {
+        "_enabled": {
+          "offset": "0x70",
+          "type": "BoolProperty",
+          "field": "_enabled",
+          "source": "field",
+          "status": "direct"
+        },
+        "_locked": {
+          "offset": "0x78",
+          "type": "BoolProperty",
+          "field": "_locked",
+          "source": "field",
+          "status": "direct"
+        },
+        "_featureEnabled": {
+          "offset": "0x68",
+          "type": "BoolProperty",
+          "field": "_featureEnabled",
           "source": "field",
           "status": "direct"
         }

@@ -195,7 +195,11 @@ The client keeps no end time or run total there. The engine reads it at every tu
 chapter, dungeon, Doom Tower) and bg-result pressed (or the status window's ResultButton); running -> only battle areas are held (3 min, re-read).
 Never pressed: the window's Stop / End current buttons.
 
-## Instant upgrade of gear (2026-12-02; dump 11.95, read from the decompile, not yet run live)
+## Instant upgrade of gear (2026-12-02; dump 11.95, read from the decompile)
+
+**Seen live 2026-12-03:** `InstantUpgrade_h` (path binding `UpgradeContext.InstantUpgradeContext`) and the dropdown (`GradationSetupContext`) carry no
+context of their own: both are read through the screen's `ArtifactUpgradeOverlayContext._upgradeContext` (0x100) -> `_gradationSetup` (0xA8) /
+`_instantUpgradeContext` (0xB0). `Checkbox/On_h/Check` stay active when the box is off (alpha tween): the state is `_enabled`; `Locked_h` shows the lock.
 
 The upgrade screen is view `ArtifactPowerUpOverlay` (context `Client.ViewModel.Contextes.ArtifactsUpgrade.ArtifactUpgradeOverlayContext`; its
 `_upgradeContext` is `UpgradeArtifactContext`). What the dump says:

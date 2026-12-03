@@ -427,15 +427,20 @@ public class PlayTargetsTests
     {
         var inst = g.Ctx("Client.ViewModel.Contextes.ArtifactsUpgrade.InstantUpgradeContext", new() { ["_enabled"] = g.Prop(tick), ["_locked"] = g.Prop(false), ["_featureEnabled"] = g.Prop(true) });
         var grad = g.Ctx("Client.ViewModel.Contextes.ArtifactsUpgrade.GradationSetupContext", new() { ["_gradation"] = g.Prop(gradation) });
+        // Live shape (2026-12-03): the box and the dropdown are bound by path, no node carries their contexts; the screen's context does
+        // (_upgradeContext._instantUpgradeContext / _gradationSetup). On_h/Check stay active whether the box is on or off.
+        var upgrade = g.Ctx("Client.ViewModel.Contextes.ArtifactsUpgrade.UpgradeArtifactContext", new() { ["_gradationSetup"] = grad.Address, ["_instantUpgradeContext"] = inst.Address });
+        var overlay = g.Ctx("Client.ViewModel.Contextes.ArtifactsUpgrade.ArtifactUpgradeOverlayContext", new() { ["_upgradeContext"] = upgrade.Address });
         var nodes = new List<UiNode>
         {
-            N("Root/InstantUpgrade_h", ctx: inst),
+            N("Root", ctx: overlay),
+            N("Root/InstantUpgrade_h"),
             N("Root/InstantUpgrade_h/Checkbox", 10),
+            N("Root/InstantUpgrade_h/Checkbox/On_h/Check", 10),
 
             N("Root/LevelUpGradationDropdown_h/Dropdown", 50, interactable: true),
-            N("Root/LevelUpGradationDropdown_h/Dropdown/WizardTarget", 50, ctx: grad),
+            N("Root/LevelUpGradationDropdown_h/Dropdown/WizardTarget", 50),
         };
-        if (tick) nodes.Add(N("Root/InstantUpgrade_h/Checkbox/Check", 10));
         if (open) { nodes.Add(N("Root/List/Item 1: Up to 12", 90, interactable: true, isOn: false)); nodes.Add(N("Root/List/Item 2: Up to 8", 120, interactable: true, isOn: false)); }
         return Tree(UiState.PowerUpView, [.. nodes]);
     }

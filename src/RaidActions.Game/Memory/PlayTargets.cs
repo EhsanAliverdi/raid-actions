@@ -222,6 +222,8 @@ public static partial class PlayTargets
     private const string FastRankUp = "Client.ViewModel.Contextes.FastRankUpOverlay.FastRankUpOverlayContext";
     private const string InstantUpgrade = "Client.ViewModel.Contextes.ArtifactsUpgrade.InstantUpgradeContext";
     private const string GradationSetup = "Client.ViewModel.Contextes.ArtifactsUpgrade.GradationSetupContext";
+    private const string UpgradeArtifact = "Client.ViewModel.Contextes.ArtifactsUpgrade.UpgradeArtifactContext";
+    private const string PowerUpOverlay = "Client.ViewModel.Contextes.ArtifactsUpgrade.ArtifactUpgradeOverlayContext";
     /// <summary>The window the instant upgrade's first press opens (ViewKey ArtifactInstantUpgradeConfirmOverlay): Continue, and a "don't ask again" box.</summary>
     public const string InstantConfirmView = "ArtifactInstantUpgradeConfirmOverlay";
     private const string RankUpGrade ="Client.ViewModel.Contextes.FastRankUpOverlay.GradeItemContext";
@@ -476,9 +478,36 @@ public static partial class PlayTargets
         // holds the one set) and, while it is open, its items ("Item <index>: <text>"). Opening it and picking an item only set the level.
         void AddPowerUpTargets()
         {
+            // The dropdown and the instant box are bound by path ('GradationSetupContext', 'UpgradeContext.InstantUpgradeContext'; seen live 2026-12-03):
+            // no node carries their contexts, so they are read through the screen's own context (overlay._upgradeContext._gradationSetup / _instantUpgradeContext).
+            ulong upgrade = 0;
+            foreach (var n in nodes.Where(n => n.Context?.Class == PowerUpOverlay).Take(1))
+                upgrade = Try(() => g.Ref(n.Context!.Address, PowerUpOverlay, "_upgradeContext"), 0UL, notes, "ArtifactUpgradeOverlayContext._upgradeContext");
             int? gradation = null;
+            var gradationCx = upgrade == 0 ? 0 : Try(() => g.Ref(upgrade, UpgradeArtifact, "_gradationSetup"), 0UL, notes, "UpgradeArtifactContext._gradationSetup");
+            if (gradationCx != 0)
+                gradation = Try(() => IntValue(g, g.Ref(gradationCx, GradationSetup, "_gradation")), null, notes, "GradationSetupContext._gradation");
             foreach (var n in nodes.Where(n => n.Context?.Class == GradationSetup))
-                gradation = Try(() => IntValue(g, g.Ref(n.Context!.Address, GradationSetup, "_gradation")), null, notes, "GradationSetupContext._gradation");
+                gradation ??= Try(() => IntValue(g, g.Ref(n.Context!.Address, GradationSetup, "_gradation")), null, notes, "GradationSetupContext._gradation");
+
+            // The "instant upgrade" box: InstantUpgrade_h/Checkbox (click event, no Selectable). Its On_h/Check stay active when off (alpha tween), so the state
+            // is the context's _enabled; Locked_h shows the account-level lock.
+            var instantCx = upgrade == 0 ? 0 : Try(() => g.Ref(upgrade, UpgradeArtifact, "_instantUpgradeContext"), 0UL, notes, "UpgradeArtifactContext._instantUpgradeContext");
+            foreach (var x in nodes.Where(x => x.Name == "Checkbox" && x.ActiveInHierarchy && x.Screen is not null
+                && x.Path.Contains("/InstantUpgrade_h/", StringComparison.Ordinal)).Take(1))
+            {
+                bool? enabled = null, locked = null, feature = null;
+                if (instantCx != 0)
+                {
+                    enabled = Try(() => BoolValue(g, g.Ref(instantCx, InstantUpgrade, "_enabled")), null, notes, "InstantUpgradeContext._enabled");
+                    locked = Try(() => BoolValue(g, g.Ref(instantCx, InstantUpgrade, "_locked")), null, notes, "InstantUpgradeContext._locked");
+                    feature = Try(() => BoolValue(g, g.Ref(instantCx, InstantUpgrade, "_featureEnabled")), null, notes, "InstantUpgradeContext._featureEnabled");
+                }
+                var lockShown = nodes.Any(y => y.Name == "Locked_h" && y.ActiveInHierarchy && y.Path.StartsWith(x.Path + "/", StringComparison.Ordinal));
+                var state = locked == true || feature == false || lockShown ? "locked" : enabled switch { true => "on", false => "off", _ => "unknown" };
+                targets.Add(new UiTarget("powerup-instant", "upgrade screen: Instant upgrade box", null, t.View, x.Screen, true, true, x.FullyVisible, false, x.Path, state,
+                    ClientWidth: t.ClientWidth, ClientHeight: t.ClientHeight));
+            }
             var note = gradation is { } gv ? $"gradation {gv}" : "gradation unknown";
             foreach (var x in nodes.Where(x => x.Name == "Dropdown" && x.Interactable is not null && x.ActiveInHierarchy && x.Screen is not null
                 && x.Path.Contains("/LevelUpGradationDropdown_h/", StringComparison.Ordinal)).Take(1))
@@ -1062,23 +1091,6 @@ public static partial class PlayTargets
                 case TavernButton:
                     targets.Add(Make("champion-tavern", "champion screen: Tavern", n, Own(i), null));
                     break;
-                case InstantUpgrade when t.View == UiState.PowerUpView:
-                {
-                    // The upgrade screen's "instant upgrade" box (InstantUpgradeContext; its Checkbox has a click event and no Selectable): one press of
-                    // "upgrade to level" then goes straight to the level set in the dropdown, with no animation. State: the tick under the box, else the context.
-                    var enabled = Try(() => BoolValue(g, g.Ref(c.Address, InstantUpgrade, "_enabled")), null, notes, "InstantUpgradeContext._enabled");
-                    var locked = Try(() => BoolValue(g, g.Ref(c.Address, InstantUpgrade, "_locked")), null, notes, "InstantUpgradeContext._locked");
-                    var feature = Try(() => BoolValue(g, g.Ref(c.Address, InstantUpgrade, "_featureEnabled")), null, notes, "InstantUpgradeContext._featureEnabled");
-                    foreach (var x in Below(i).Where(x => x.Name == "Checkbox" && x.ActiveInHierarchy && x.Screen is not null).Take(1))
-                    {
-                        var tick = nodes.FirstOrDefault(y => y.Name == "Check" && y.Path.StartsWith(x.Path + "/", StringComparison.Ordinal));
-                        var on = tick is not null ? tick.ActiveInHierarchy : enabled;
-                        var state = locked == true || feature == false ? "locked" : on switch { true => "on", false => "off", _ => "unknown" };
-                        targets.Add(new UiTarget("powerup-instant", "upgrade screen: Instant upgrade box", null, t.View, x.Screen, true, true, x.FullyVisible, false, x.Path, state,
-                            ClientWidth: t.ClientWidth, ClientHeight: t.ClientHeight));
-                    }
-                    break;
-                }
                 case RankUpGrade:
                 {
                     // Fast Rank Up's grade tabs (1★, 2★, ...): the grade, whether it is selected, how many champions it would rank up.

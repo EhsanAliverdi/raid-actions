@@ -151,9 +151,8 @@ public sealed partial class LivePlayGame(LiveGame game, UnityUi ui, string folde
     private bool _defenceChecked;
 
     /// <summary>
-    /// A defence with empty slots filled (2026-11-16, killer8465: one champion of four, power 2,694, so "up to my power" let no opponent through and 10 tokens
-    /// sat full; Ehsan: "you can't even setup defend team"): the strongest geared champions (the area's saved team when there is one), once a run. A full
-    /// defence is never changed (BlackLord65's own).
+    /// An empty defence (a new account: no champion in it) is set with the strongest geared champions (the area's saved team when there is one), once a
+    /// run. A defence with anyone in it is never changed (Ehsan 2026-12-04: one champion of the main team stays there on purpose, on every account).
     /// </summary>
     private async Task EnsureArenaDefence(CancellationToken ct)
     {
@@ -170,6 +169,9 @@ public sealed partial class LivePlayGame(LiveGame game, UnityUi ui, string folde
             var filled = slots.Count(t => t.Note == "filled");
             if (slots.Count == 0) { log("autoplay: the arena defence's slots were not read: left"); return; }
             if (filled >= slots.Count) { log($"autoplay: the arena defence is full ({filled} of {slots.Count}): left as it is"); return; }
+            // Ehsan 2026-12-04: the defence is the player's. Every account keeps ONE champion of its main team there on purpose (it loses every defence
+            // battle, so the next refresh brings easier opponents); filling the empty slots breaks that. Only an empty defence (a new account) is set.
+            if (filled > 0) { log($"autoplay: the arena defence has {filled} of {slots.Count}: the player's own, left as it is"); return; }
             var (data, _, _, _) = await Account(ct);
             var empty = slots.First(t => t.Note == "empty");
             await Click("arena-defence-slot", t => t.Id == empty.Id, (s2, _) => Top(s2) == PlayTargets.ArenaDefencePickView, "the defence picker opens", ct);

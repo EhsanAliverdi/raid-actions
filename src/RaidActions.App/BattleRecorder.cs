@@ -21,10 +21,12 @@ public static class BattleRecorder
             if (exe is null) return "the battle recorder is not built (raid-extractor scripts\\build.ps1): nothing is recorded";
             var log = Path.Combine(extractorRoot, "output", "logs", $"recorder-{DateTime.Now:yyyyMMdd}.log");
             Directory.CreateDirectory(Path.GetDirectoryName(log)!);
-            // Through cmd with file redirection: the recorder outlives this bot (each rotation ends the bot's process).
+            // Through cmd with file redirection: the recorder outlives this bot (each rotation ends the bot's process). Started through the shell so it
+            // inherits none of this bot's handles (2026-12-05 03:19: started with UseShellExecute = false, the recorder kept the bot's own stdout, the
+            // account's bot.log, open for its whole life; every later bot of that account could not open its log and died at once).
             var psi = new ProcessStartInfo("cmd.exe", $"/c \"\"{exe.FullName}\" battle-capture watch >> \"{log}\" 2>&1\"")
             {
-                WorkingDirectory = extractorRoot, UseShellExecute = false, CreateNoWindow = true,
+                WorkingDirectory = extractorRoot, UseShellExecute = true, WindowStyle = ProcessWindowStyle.Hidden,
             };
             using var shell = Process.Start(psi);
             if (shell is null) return "the battle recorder did not start";

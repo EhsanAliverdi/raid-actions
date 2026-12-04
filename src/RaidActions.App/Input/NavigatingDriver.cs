@@ -640,7 +640,9 @@ public sealed partial class NavigatingDriver(LiveGame game, UnityUi ui, Plan? pl
         var once = _once == kind;
         _once = null;
         if (!IsAllowed(kind) && !once) throw new StopException($"Refused: {kind} is not an allowed click.");
-        await NoBattle(ct, resultScreenOk: view is not null && UiState.IsBattleResultView(view));
+        // The pause menu's Resume is clicked from inside the battle wait itself: waiting for "no battle" first would find the same pause menu and click
+        // Resume again, without end (2026-12-04 14:53 BlackLord: stack overflow after a Tag Arena battle stayed paused).
+        if (kind != "battle-resume") await NoBattle(ct, resultScreenOk: view is not null && UiState.IsBattleResultView(view));
         // The window first: rectangles are read at the size the click is sent at.
         var (w, why) = GameWindow.Find();
         if (w is null) throw new StopException(why!);

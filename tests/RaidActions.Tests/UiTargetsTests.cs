@@ -366,4 +366,18 @@ public class NavigationTargetsTests
         public IReadOnlyList<ulong> RefList(ulong list, int max) => [];
         public string? EnumName(string enumType, int value) => null;
     }
+
+    private static UiTarget Resume(float x, string path) =>
+        new("battle-resume", "battle: Resume", null, "BattlePauseDialog", new ClientRect(x, 216, 237, 73), true, true, true, false, path, null);
+
+    [Fact]
+    public void The_same_element_read_twice_is_one_click_but_two_places_are_refused()
+    {
+        var (one, why) = UiTargets.Resolve([Resume(585, "BattlePauseDialog/ResumeButton"), Resume(585, "BattlePauseDialog/ResumeButton")], "battle-resume");
+        Assert.NotNull(one);
+        Assert.Null(why);
+        var (none, why2) = UiTargets.Resolve([Resume(585, "BattlePauseDialog/ResumeButton"), Resume(74, "BattlePauseDialog/Other")], "battle-resume");
+        Assert.Null(none);
+        Assert.Contains("2 clickable elements claim it", why2);
+    }
 }

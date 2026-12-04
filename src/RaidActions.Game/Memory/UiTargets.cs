@@ -333,6 +333,9 @@ public static partial class UiTargets
         var what = $"{kind}{(id is { } i ? $" {i}" : "")}{(slot is { } s ? $" {DisplayName(s)}" : "")}";
         if (all.Count == 0) return (null, $"{what}: not on screen.");
         var clickable = all.Where(t => t.NotClickable is null).ToList();
+        // The same element read twice (2026-12-04 14:53: the pause menu's Resume came from two copies of BattlePauseDialog in the view list): one rectangle,
+        // one path, so one click; only claims at different places are refused.
+        if (clickable.Count > 1 && clickable.DistinctBy(t => (t.Rect, t.Path)).Count() == 1) return (clickable[0], null);
         if (clickable.Count > 1) return (null, $"{what}: {clickable.Count} clickable elements claim it; refused.");
         if (clickable.Count == 1) return (clickable[0], null);
         return (null, $"{what}: {string.Join("; ", all.Select(t => t.NotClickable).Distinct())}.");

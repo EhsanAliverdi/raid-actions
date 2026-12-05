@@ -1,5 +1,6 @@
 using RaidExtractor;
 using RaidExtractor.Autoplay;
+using RaidExtractor.Battle;
 
 namespace RaidActions.Autoplay;
 
@@ -99,6 +100,12 @@ public interface IEnergyGame : IGearDropGame
     Dictionary<string, PushLoss> LoadPushLosses() => [];
 
     void SavePushLosses(IReadOnlyDictionary<string, PushLoss> losses) { }
+
+    /// <summary>The bot's timed energy fights (read from its event logs; Core BotFight): the stage economics use them for durations. Empty by default.</summary>
+    IReadOnlyList<BotFight> TimedFights() => [];
+
+    /// <summary>The content policy a dungeon row is gear-judged by (config/content-policies.json over the defaults); Core's defaults in a test game.</summary>
+    ContentPolicy PolicyFor(string region, string difficulty) => OptimizerWiring.Policy(null, "energy", region, difficulty);
 
     /// <summary>The farm judge's book (<see cref="FarmBook"/>: each farm stage's measured XP and time, the XP per level learnt); empty when none is saved.</summary>
     FarmBook LoadFarm() => new();
@@ -455,7 +462,7 @@ public sealed class EnergyActivity(IEnergyGame game) : IActivity
                 : [.. QuestRows(ctx).Where(t => !_dryShown.Contains(t.Id)).Select(t => Smart(ctx, t, w)),
                     .. EnergyOrder.KeepRowsLast([.. EnergyGroups.Playable(s).Where(t => !_dryShown.Contains(t.Id) && ctx.Held(PushKey(t)) is null)],
                             game.LoadBotOptions().KeepRowsLast, EnergyOrder.QuestNeedsKeep(ctx.Settings.Quests.Enabled ? ctx.QuestNeeds : []))
-                        .Select(t => Smart(ctx, BestFarm(ctx, StepDown(ctx, t), w), w)),
+                        .Select(t => Smart(ctx, EconomyStage(ctx, BestFarm(ctx, StepDown(ctx, t), w), w), w)),
                     .. SurplusRows(ctx, s.Targets, w)],
             Food = s.Food with
             {
@@ -513,6 +520,27 @@ public sealed class EnergyActivity(IEnergyGame game) : IActivity
             ? t with { Region = m.Groups[1].Value, Stage = int.Parse(m.Groups[2].Value) } : t;
 
     private static string DownKey(EnergyTarget t) => $"{AreaId}:down:{t.Id}";
+
+    private readonly Dictionary<string, int> _economyTold = [];
+
+    /// <summary>
+    /// A dungeon row with no stage of its own farms the stage the stage economics pick (<see cref="OptimizerWiring.ChooseFarmStage"/>: the highest beaten stage at or above the
+    /// content policy's farming minimum, with the real record and the bot's timed fights in the table); a stage chosen by the player stays. A new pick is told once per row.
+    /// </summary>
+    private EnergyTarget EconomyStage(PlayContext ctx, EnergyTarget t, EnergyWorld w)
+    {
+        if (!OptimizerWiring.ChoosesItsStage(t)) return t;
+        OptimizerWiring.FarmStage? pick;
+        try { pick = OptimizerWiring.ChooseFarmStage(t, w, game.PolicyFor(t.Region, t.Difficulty), game.TimedFights()); }
+        catch (Exception e) when (e is not OperationCanceledException) { return t; }
+        if (pick is null) return t;
+        if (_economyTold.GetValueOrDefault(t.Id, -1) != pick.Number)
+        {
+            _economyTold[t.Id] = pick.Number;
+            ctx.Event(AreaId, "farm", $"row {t.Id}: stage economics pick {t.Region} {t.Difficulty} stage {pick.Number}: {pick.Why}. Table: {string.Join(" | ", pick.Table)}");
+        }
+        return t with { Stage = pick.Number };
+    }
 
     /// <summary>A best-farm row (<see cref="EnergyTarget.BestFarm"/>) with the stage the judge picks now; a new pick is told once.</summary>
     private EnergyTarget BestFarm(PlayContext ctx, EnergyTarget t, EnergyWorld w)

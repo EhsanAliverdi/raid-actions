@@ -488,7 +488,9 @@ public sealed partial class LivePlayGame
     public async Task<string> GearRowTeamAsync(IReadOnlyList<int> team, string fight, bool dryRun, CancellationToken ct)
     {
         var (data, gd, ratings, locks) = await Account(ct);
-        var made = Prepare.Make(data, gd, ratings, team, fight, locks: locks);
+        var campaignChoice = MakeGearUp(data, gd, ratings, locks, team, fight, fight, new GearTarget("Story"), ct);
+        log("autoplay: " + campaignChoice.Line);
+        var made = campaignChoice.Plan;
         var picked = made.Members.Where(m => m.Changes && !m.InVault).ToList();
         string? geared = null;
         if (picked.Count > 0)

@@ -73,6 +73,9 @@ public sealed class FakeEnergyGame(Func<DateTime> now) : IEnergyGame
     /// <summary>When set, every Start does nothing with this text.</summary>
     public string? NotStartedText { get; set; }
 
+    /// <summary>The Dragon's Lair Normal results as exported (null: stages 1-25 beaten with 5 wins each).</summary>
+    public List<StageResultOut>? DragonNormal { get; set; }
+
     public Task<EnergyAccount> ReadAccountAsync(CancellationToken ct)
     {
         Regen();
@@ -80,7 +83,7 @@ public sealed class FakeEnergyGame(Func<DateTime> now) : IEnergyGame
         {
             new("Dungeon", "Dungeons", [new("DragonsLair", "Dragon's Lair",
             [
-                new("None", 25, 25, 75, 25, null, [.. Enumerable.Range(1, 25).Select(n => new StageResultOut(5_206_000 + n, n, true, 3, 5, 0))]),
+                new("None", 25, 25, 75, 25, null, DragonNormal ?? [.. Enumerable.Range(1, 25).Select(n => new StageResultOut(5_206_000 + n, n, true, 3, 5, 0))]),
                 new("Hard", 10, 5, 15, 5, null, [.. Enumerable.Range(1, 5).Select(n => new StageResultOut(5_206_100 + n, n, true, 3, 5, 0))]),
             ])]),
         };

@@ -17,7 +17,7 @@ public sealed partial class LivePlayGame
     /// <summary>Prepares the bot's team for <paramref name="tag"/> when its choice asks for it; nothing otherwise.</summary>
     /// <param name="team">The team already chosen (Faction Wars' crypt team); null: the bot's pick for <paramref name="contentArea"/>.</param>
     private async Task<string> PrepareTeam(string tag, string area, string? contentArea, int size, TeamChoice? choice, bool dryRun, CancellationToken ct,
-        IReadOnlyList<int>? team = null, string? faction = null)
+        IReadOnlyList<int>? team = null, string? faction = null, Func<SavedExport, GearTarget>? targetFor = null)
     {
         if (choice is not { Mode: TeamMode.BotChooses, GearUp: true }) return "";
         var (data, gd, ratings, locks) = await Account(ct);
@@ -50,7 +50,10 @@ public sealed partial class LivePlayGame
             if (geared.Count < team.Count)
                 log($"autoplay: {tag}: not geared (Common/Uncommon): {string.Join(", ", team.Except(geared).Select(Who))}");
         }
-        var made = Prepare.Make(data, gd, ratings, geared, fight, locks: locks);
+        // The optimiser (plan/gear-optimiser.md): the area policy and mode, the simulated variant choice for a known stage, the failure loop once a day when battles keep failing.
+        var gearChoice = await Task.Run(() => MakeGearUp(data, gd, ratings, locks, geared, fight, tag, targetFor?.Invoke(data) ?? new GearTarget(area, Boss: contentArea), ct), ct);
+        log("autoplay: " + gearChoice.Line);
+        var made = gearChoice.Plan;
         picked = made.Members.Where(m => m.Changes).ToList();
         if (picked.Count > 0)
         {

@@ -149,7 +149,7 @@ public sealed partial class LivePlayGame : IEnergyGame
             Mode = run.Target.Team.Count == 0 && (run.Target.BotTeam || !run.Target.Food) ? TeamMode.BotChooses : TeamMode.Current, GearUp = run.Target.GearUp, PutBack = run.Target.PutBack,
         };
         await PrepareTeam($"{where} team", "energy", BotTeams.ContentArea(run.Target.Area, run.Region, run.AtDifficulty ?? run.Target.Difficulty), EnergyPlaces.Slots(run.Target.Area),
-            rowChoice, dryRun, ct);
+            rowChoice, dryRun, ct, targetFor: d => EnergyGearTarget(d, run));
         log($"autoplay: STEP going to {where}");
         var story = run.Target.Area == "Story";
         var resultView = story ? PlayTargets.StoryResultView

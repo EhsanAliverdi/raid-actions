@@ -145,3 +145,15 @@ minimized window is restored without activating, and the bot does not yield to t
 still before each flick (up to 60 s, then that click is refused). `RAID_BACKGROUND_FALLBACK=wheel,drag` keeps those gestures on the
 normal foreground input. Code: `Input/BackgroundMode.cs`, `Input/BackgroundInput.cs`, routing in `Input/MouseInput.cs`. Typing text
 (promo codes) still needs the front. Unverified live: posted wheel, posted drag, clicks while another window covers the game.
+
+## Gear optimiser behind the gear-ups (2026-12-05)
+raid-extractor's plan/gear-optimiser.md (phases 2-8) is connected to the bot's gear-up and stage choice (code: `Autoplay/OptimizerWiring.cs`, `Play/GearUpOptimiser.cs`,
+`Play/LivePlayGame.Optimiser.cs`; tests `OptimizerWiringTests`, `GearUpOptimiserTests`). Read-only simulation; no new silver spending, no change to upgrades or to the locks.
+- **Policy per gear-up**: `OptimizerWiring.PolicyId` maps the bot's area (and dungeon region) to a Core content policy (`config/content-policies.json` over Ehsan's table); the stage beaten
+  = farming mode, new = progression. `PrepareTeam` (energy, Faction Wars, Doom Tower, Clan Boss, Hydra), Cursed City's `GearAsync` and the campaign gear review call `GearUpOptimiser.Make`:
+  with a stage the simulator knows, `Prepare.MakeBest` simulates the variants and the current gear and the best by confidence is worn (the current gear when nothing is separated: no moves).
+  `SearchTeam` passes the policy and `Cleared` to `StageTeam.Find`. Every gear-up logs `gear-up <tag>: content policy ..., mode ..., variants ... -> chosen`.
+- **Failure loop** (phase 6): once per stage, team, gear and day (cache/gear-loop-<stage>.json) when the last two real battles on the stage were defeats (events) or the forecast of the plan
+  to be worn is not above the area's play threshold; 3 rounds, 2,400 runs, 240 s; the result is used only when separated (phase 5 confidence); the diagnosed cause is logged.
+- **Stage of a farming row**: a dungeon row with no stage of its own (not a push, not food, not a "whichever is open" group, not keys) plays the highest beaten stage at or above the
+  policy's farming minimum win rate (`StageEconomy.Rank`, real record and the bot's timed fights in the logged table); a stage the player set is never changed.

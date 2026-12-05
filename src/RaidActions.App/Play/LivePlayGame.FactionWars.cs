@@ -89,7 +89,7 @@ public sealed partial class LivePlayGame : IFactionWarsGame
         // Gear mode GameAutoEquip: the game's own Auto-Equip button gears the team (its restore is recorded); null: not applicable, the bot gears as before.
         var auto = RaidActions.Autoplay.AutoEquipPlan.Uses(AutoplaySettings.Load(ExtractorOutput).FactionWars) ? await AutoEquipTeamAsync(crypt, FactionChoice(crypt.Faction), dryRun, ct) : null;
         var done = auto ?? await PrepareTeam($"Faction Wars: {crypt.Name}", "faction-wars", "factionwars", Math.Max(5, crypt.Team.Count), FactionChoice(crypt.Faction), dryRun, ct,
-            team: crypt.Team, faction: crypt.Faction);
+            team: crypt.Team, faction: crypt.Faction, targetFor: _ => FactionWarsGearTarget(crypt));
         string? pushed = null;
         try { pushed = await PushTeamAsync(crypt.Team, dryRun, ct); }
         catch (PlayStopException e) { log($"autoplay: Faction Wars push: {e.Message}"); await HomeAsync(Action("from the Tavern"), ct); }
@@ -287,6 +287,14 @@ public sealed partial class LivePlayGame : IFactionWarsGame
         await HomeAsync(Action("to the village"), ct);
         var (_, vt, _) = await Read(ct);
         return CvcStatus.FromNote(vt.FirstOrDefault(t => t.Kind == "cvc-status")?.Note, DateTime.UtcNow);
+    }
+
+    /// <summary>The gear-up target of a crypt: the highest stage beaten (farming: the team plays it again; a new stage is pushed only when it forecasts a win), the stage Faction Wars holds after two real losses.</summary>
+    private GearTarget FactionWarsGearTarget(CryptPlan crypt)
+    {
+        if (!FactionNumber.TryGetValue(crypt.Faction, out var n)) return new GearTarget(FactionWarsActivity.AreaId);
+        var stage = Math.Max(1, crypt.HighestPassed);
+        return new GearTarget(FactionWarsActivity.AreaId, StageId: 5_000_000 + n * 10_000 + 9_000 + stage, Cleared: crypt.HighestPassed >= stage, LossLabel: $"{crypt.Name} stage {stage}", LossArea: FactionWarsActivity.AreaId);
     }
 
     public async Task<StageForecast?> ForecastStageAsync(CryptPlan crypt, int stage, CancellationToken ct)

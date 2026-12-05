@@ -45,7 +45,12 @@ public sealed partial class LivePlayGame
         const int runs = 200;
         var pool = onlyFrom is { Count: > 0 } ? [.. onlyFrom] : data.Champions.Where(c => c.Level >= 40).OrderByDescending(c => c.Power ?? 0).Take(18).Select(c => c.Id).ToList();
         var engine = area is not null && Forecast.Supported(stageId) ? EngineOf(area, floor) : EngineKind.Old;
-        var key = $"{stageId}|{runs}|{(engine == EngineKind.New ? "new" : "old")}|{StageSim.GearKey(data, pool)}|{(onlyFrom is null ? "all" : string.Join(',', pool.Order()))}";
+        // The content policy (plan/gear-optimiser.md phase 2): the area weights and the mode (stage beaten = farming, new = progression) are part of what a pick means, so a pick made
+        // before them is searched again. No area: no policy (the legacy search).
+        var pol = area is null ? null : OptimizerWiring.Policy(extractorRoot, area);
+        if (pol is { Id: "default" }) pol = null;
+        var cleared = OptimizerWiring.Cleared(data, stageId);
+        var key = $"{stageId}|{runs}|{(engine == EngineKind.New ? "new" : "old")}|{StageSim.GearKey(data, pool)}|{(onlyFrom is null ? "all" : string.Join(',', pool.Order()))}|{pol?.Id ?? "none"}|{(cleared is null ? "u" : cleared == true ? "b" : "n")}";
         var path = Path.Combine(ExtractorOutput, "cache", $"bot-team-{stageId}.json");
         try
         {
@@ -53,6 +58,7 @@ public sealed partial class LivePlayGame
                 return new StageTeam.Pick(c.Ids, c.Names, c.WinRate, c.Why + " (cached " + c.At.ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture) + ")", null, true);
         }
         catch (Exception e) when (e is IOException or System.Text.Json.JsonException) { }
+        if (pol is not null) { var (m0, w0) = ModeChooser.Choose(pol, cleared, null, null); log($"autoplay: team search for stage {stageId}: {OptimizerWiring.PolicyLine(pol, m0, w0 + "; the gear choice re-judges the mode with the win rate of the gear worn now", cleared)}"); }
         var clock = Stopwatch.StartNew();
         var over = false;
         bool Allowed(IReadOnlyList<int> _)
@@ -62,8 +68,8 @@ public sealed partial class LivePlayGame
             return false;
         }
         var result = StageTeam.Find(data, gd, ExtractorOutput, stageId, new StageTeam.Options(Runs: runs, GearUp: true, Ratings: ratings, Locks: locks, PoolList: onlyFrom is { Count: > 0 } ? pool : null, Confirm: TeamSearchConfirm,
-            GearConfirm: TeamSearchGearConfirm, Allowed: Allowed,
-            Log: line => { if (System.Text.RegularExpressions.Regex.Match(line, @"best .* (\d+)%") is { Success: true } m && double.TryParse(m.Groups[1].Value, out var pct)) _searchesRunning[stageId] = (_searchesRunning.TryGetValue(stageId, out var s0) ? s0.Start : DateTime.UtcNow, pct / 100); }));
+            GearConfirm: TeamSearchGearConfirm, Allowed: Allowed, Policy: pol, Cleared: cleared,
+            Log: line => { if (line.StartsWith("gear choice:", StringComparison.Ordinal) || line.StartsWith("gear variants", StringComparison.Ordinal)) log($"autoplay: team search for stage {stageId}: {line}"); if (System.Text.RegularExpressions.Regex.Match(line, @"best .* (\d+)%") is { Success: true } m && double.TryParse(m.Groups[1].Value, out var pct)) _searchesRunning[stageId] = (_searchesRunning.TryGetValue(stageId, out var s0) ? s0.Start : DateTime.UtcNow, pct / 100); }));
         log($"autoplay: team search for stage {stageId}: {result.Simulated} team simulations in {clock.Elapsed.TotalSeconds:0} s{(over ? $" (budget of {budgetSeconds:0} s reached: best so far)" : "")}");
         if (result.Best is not { } best) return null;
         var bestWin = best.WinRate;

@@ -126,7 +126,9 @@ public sealed partial class LivePlayGame : ICursedCityGame
     {
         var (data, gd, ratings, locks) = await Account(ct);
         var fight = $"Cursed City: {CursedCityPlanner.Where(level.Stage)}";
-        var made = Prepare.Make(data, gd, ratings, ids, fight, locks: locks);
+        var ccChoice = await Task.Run(() => MakeGearUp(data, gd, ratings, locks, ids, fight, fight, new GearTarget(CursedCityActivity.AreaId, StageId: level.Stage.Id), ct), ct);
+        log("autoplay: " + ccChoice.Line);
+        var made = ccChoice.Plan;
         var picked = made.Members.Where(m => m.Changes || m.InVault).ToList();
         if (picked.Count == 0) return "nothing to equip from the inventory";
         var (commands, _, problem) = Prepare.BotCommands(data, gd, fight, picked, ExtractorOutput, dryRun);

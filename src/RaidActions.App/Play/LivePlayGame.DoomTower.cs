@@ -377,7 +377,7 @@ public sealed partial class LivePlayGame : IDoomTowerGame
                     return new BattleOutcome(BattleResult.NotStarted, $"floor {openFloor} ({floorBoss}): best team {string.Join(", ", pick.Names)} wins {sim.Rate:P0} in simulation (needs over 50%): not tried");
                 simulatedTeam = pick.Ids;
             }
-            if ((await PrepareTeam($"Doom Tower {tower} {(plain ? $"floor {openFloor}" : floorBoss)}", "doom-tower", plain ? "dt-floors" : TowerContent(floorBoss!), 5, bossChoice?.Default, dryRun, ct, team: simulatedTeam)).Length > 0)
+            if ((await PrepareTeam($"Doom Tower {tower} {(plain ? $"floor {openFloor}" : floorBoss)}", "doom-tower", plain ? "dt-floors" : TowerContent(floorBoss!), 5, bossChoice?.Default, dryRun, ct, team: simulatedTeam, targetFor: _ => new GearTarget(DoomTowerActivity.AreaId, StageId: current, Boss: floorBoss ?? "plain"))).Length > 0)
             {
                 await OpenDoomTower(ct);
                 await SelectTowerDifficulty(tower, ct);

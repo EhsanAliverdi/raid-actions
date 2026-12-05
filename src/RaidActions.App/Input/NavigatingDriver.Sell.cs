@@ -326,7 +326,7 @@ public sealed partial class NavigatingDriver
         var (s1, t1) = await Read(ct);
         if (t1.Any(x => x.Kind == "sell-cancel" && x.NotClickable is null)) await LeaveSellMode(a, ct);
         if (s1.ChampionScreen?.InventoryArtifactId is not null)
-            await Click(a, "popup-close-selected", null, null, (s2, _) => s2.ChampionScreen?.InventoryArtifactId is null, "the piece's popup closes", ct);
+            await CloseSelectedPopup(a, ct);
         (s1, t1) = await Read(ct);
         if (t1.Any(x => x.Kind == "picker-close" && x.NotClickable is null))
             await Click(a, "picker-close", null, null, (_, t2) => !t2.Any(x => x.Kind == "inventory-item" && x.Active), "the picker closes", ct);

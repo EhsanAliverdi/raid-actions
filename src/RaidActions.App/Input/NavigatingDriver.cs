@@ -168,7 +168,7 @@ public sealed partial class NavigatingDriver(LiveGame game, UnityUi ui, Plan? pl
                 var s = await ReadState(ct);
                 if (s.ChampionScreen?.Champion != a.ChampionId) throw new StopException($"Expected champion #{a.ChampionId}, the screen shows #{s.ChampionScreen?.Champion}.");
                 if (s.ChampionScreen.InventoryArtifactId is not null)
-                    await Click(a, "popup-close-selected", null, null, (s2, _) => s2.ChampionScreen?.InventoryArtifactId is null, "the piece's popup closes", ct);
+                    await CloseSelectedPopup(a, ct);
                 // The worn piece's popup (left by a real Equip) is closed before anything else, also when no slot click follows.
                 var r0 = await ClosePiecePanels(a, ct, picker: false) ?? await Read(ct);
                 s = r0.State;
@@ -418,6 +418,31 @@ public sealed partial class NavigatingDriver(LiveGame game, UnityUi ui, Plan? pl
             left.Add($"{where} via {target.Name}");
         }
         throw new StopException($"Not at the village after 12 back/close clicks ({string.Join(" → ", left)}).");
+    }
+
+    /// <summary>Whether the selected piece's popup has a close button that may be clicked now.</summary>
+    public static bool SelectedPopupCloseReady(IReadOnlyList<UiTarget> targets) =>
+        targets.Any(x => x.Kind == "popup-close-selected" && x.NotClickable is null);
+
+    /// <summary>
+    /// Closes the selected piece's popup when it is open. The state can still name a selected piece while the popup is already closing (the step after an Equip,
+    /// 2026-12-05 04:39 BlackLord: "popup-close-selected: not active" ended the gear run at step 7 OpenSlot): its close button is then absent or inactive, so
+    /// one more read after a short wait, and a popup still not open is nothing to close (no click, no error).
+    /// </summary>
+    private async Task CloseSelectedPopup(UiAction a, CancellationToken ct)
+    {
+        var (s, t) = await Read(ct);
+        if (!SelectedPopupCloseReady(t))
+        {
+            await Task.Delay(700, ct);
+            (s, t) = await Read(ct);
+            if (!SelectedPopupCloseReady(t))
+            {
+                log($"step {a.Step}: the piece's popup is not open (its close button is absent or not active): nothing to close");
+                return;
+            }
+        }
+        await Click(a, "popup-close-selected", null, null, (s2, _) => s2.ChampionScreen?.InventoryArtifactId is null, "the piece's popup closes", ct, read: (s, t));
     }
 
     /// <summary>

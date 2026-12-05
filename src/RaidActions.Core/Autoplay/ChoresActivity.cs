@@ -180,6 +180,9 @@ public sealed class ChoresActivity(IChoresGame game) : IActivity
         return wait < NotClaimableMax ? wait : NotClaimableMax;
     }
 
+    /// <summary>Until when a dot that stays lit with nothing to claim is not visited again: the next UTC reset (after the day's first empty check).</summary>
+    public static DateTime DeadDotHoldUntil(DateTime utc) => utc.Date.AddDays(1);
+
     /// <summary>Runs in a row that claimed nothing while the dot stayed lit, by job (kept across bots).</summary>
     private readonly Dictionary<string, int> _emptyStreak = [];
 
@@ -529,9 +532,9 @@ public sealed class ChoresActivity(IChoresGame game) : IActivity
             {
                 // Ehsan 2026-11-29 ("lots of red dots and free rewards in the village and the bot still does not claim them"): a 3-day hold meant every
                 // reward that came after one empty visit waited days. Now 4 h (doubling to 12 h while visits stay empty), and never past the UTC reset.
-                var retry = ctx.Utc + NotClaimableAfter(_emptyStreak.GetValueOrDefault(job, 1));
-                var reset = ctx.Utc.Date.AddDays(1);
-                _notClaimable[job] = retry < reset ? retry : reset;
+                // 2026-12-05 (Ehsan: "you miss so much content"): a dead dot (Free Shop, Sparring Pit, Pass: 124 notes in the logs of one account, a 100 s visit each time it was
+                // looked at again) costs one check a day: held to the UTC reset, or until the dot goes out and comes back (a changed dot).
+                _notClaimable[job] = DeadDotHoldUntil(ctx.Utc);
                 if (_notedStuck.Add(job)) ctx.Event(AreaId, "reddot", $"{buttons} dot stays lit but {stuck}: not opened again until the dot goes out and comes back");
                 continue;
             }

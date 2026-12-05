@@ -198,7 +198,7 @@ public sealed partial class NavigatingDriver
         await Click(a, "back", null, null, (s, _) => s.Top?.Name != UiState.PowerUpView, "the upgrade screen closes", ct, view: UiState.PowerUpView);
         var (s2, _) = await Read(ct);
         if (s2.ChampionScreen?.InventoryArtifactId is not null)
-            await Click(a, "popup-close-selected", null, null, (s3, _) => s3.ChampionScreen?.InventoryArtifactId is null, "the piece's popup closes", ct);
+            await CloseSelectedPopup(a, ct);
         if (outcome == "done") log($"#{id}: done at +{level}");
         Current = null;
         return new UpgradeResult(id, from, level, target, attempts, (long)Math.Max(0, silverStart - silver), outcome);

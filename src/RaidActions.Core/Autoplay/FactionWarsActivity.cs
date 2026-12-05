@@ -338,7 +338,9 @@ public sealed class FactionWarsActivity(IFactionWarsGame game) : IActivity
                     // The bot choosing the team (Teams card): the same stage again with the next team (a loss costs no key; Ehsan 2026-11-12).
                     var botHere = ctx.Settings.Teams.GetValueOrDefault($"faction-wars:{c.Faction}")?.Default is { } own ? own.Mode == TeamMode.BotChooses
                         : ctx.Settings.Teams.GetValueOrDefault("faction-wars")?.Default is { Mode: TeamMode.BotChooses };
-                    if (!botHere)
+                    // Real results beat the forecast (2026-12-04 BlackLord: Banner Lords stage 14, forecast 56%, six defeats in a row with six teams): after MaxLossesAtAStage
+                    // defeats in a row the stage is left for the day, whoever chooses the team, and the highest stage really beaten is played.
+                    if (!botHere || StepDown(_defeatsInARow[c.Name]))
                         _farmAt[c.Name] = Math.Max(1, Math.Min(stage - 1, Math.Max(1, c.HighestPassed)));
                 }
                 var asSuper = super && !outcome.Text.Contains(", normal run", StringComparison.Ordinal);
@@ -448,6 +450,15 @@ public sealed class FactionWarsActivity(IFactionWarsGame game) : IActivity
 
     private readonly HashSet<string> _noSuper = [];
 
+    /// <summary>Defeats in a row at one stage after which it is given up for the day even when the bot tries a new team each time.</summary>
+    public const int MaxLossesAtAStage = 2;
+
+    /// <summary>The push gate: a new stage with this simulated win rate is not tried.</summary>
+    public static bool PushHeld(double winRate) => winRate <= PushThreshold;
+
+    /// <summary>Whether <paramref name="defeatsInARow"/> defeats in a row call for the next lower stage.</summary>
+    public static bool StepDown(int defeatsInARow) => defeatsInARow >= MaxLossesAtAStage;
+
     private readonly Dictionary<string, StageForecast?> _rates = [];
     private (string Crypt, int Stage, double Rate)? _bossPick;
     private bool _bossGaveUp;
@@ -467,6 +478,16 @@ public sealed class FactionWarsActivity(IFactionWarsGame game) : IActivity
     {
         var stage = Run(c, s)?.Stage ?? Stage(c, s);
         var fc = c.HighestPassed >= 1 ? await ForecastAsync(c, stage, ct) : null;
+        // A new stage the forecast does not win is not pushed (the push gate in the fight step), so no gear move is made for it (2026-12-05 09:38, Undead Hordes: forecast 0%,
+        // a gear prep of 10 minutes that failed and was put off): the crypt plays the highest stage really beaten instead, and the gear move is judged for that one.
+        if (!ctx.DryRun && fc is { } low && stage > c.HighestPassed && c.HighestPassed >= 1 && PushHeld(low.WinRate))
+        {
+            _farmAt[c.Name] = c.HighestPassed;
+            _forecast.Add($"{c.Name}|{stage}");
+            ctx.Event(AreaId, "sim", $"{c.Name} stage {stage}: simulated win {low.WinRate:P0} (needs over {PushThreshold:P0}), stays at stage {c.HighestPassed} today: no gear move for it. {low.Text}");
+            stage = c.HighestPassed;
+            fc = await ForecastAsync(c, stage, ct);
+        }
         var winsNow = fc is { WinRate: >= GearBudget.ForecastWins };
         var pieces = Math.Max(1, c.Team.Count) * (AutoEquipPlan.Uses(s) ? 2 : 6);   // Auto-Equip: two presses a champion
         var recent = ctx.Host.RecentEvents();

@@ -85,7 +85,10 @@ public class BotRound6Tests
         host.UtcNow += TimeSpan.FromHours(1);
         chores.LookAtDots(ctx, Shop, true);
         Assert.False(chores.RewardsBrought(ctx));
-        host.UtcNow += TimeSpan.FromHours(13);   // 2026-11-29: the hours bring it back again (round 43's 3-day hold left new rewards unclaimed)
+        host.UtcNow += TimeSpan.FromHours(13);   // 2026-12-05: a dead dot is checked once a day: hours later it is still left
+        chores.LookAtDots(ctx, Shop, true);
+        Assert.False(chores.RewardsBrought(ctx));
+        host.UtcNow = host.UtcNow.Date.AddDays(1).AddMinutes(1);   // the UTC reset brings it back again (round 43's 3-day hold left new rewards unclaimed)
         chores.LookAtDots(ctx, Shop, true);
         Assert.True(chores.RewardsBrought(ctx));
     }

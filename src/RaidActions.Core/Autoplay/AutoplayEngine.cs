@@ -126,6 +126,7 @@ public sealed class AutoplayEngine(IReadOnlyList<IActivity> activities, IPlayGam
     private string? _lastArea;
     private int _sameArea;
     private readonly Dictionary<string, int> _playedAt = [];
+    private readonly DueTracker _due = new();
     private int _turnNumber;
     private bool _fairOwed;
     /// <summary>When each area last had a turn on this account, kept across bots (each account's 30 minutes is a new bot, so the turn numbers start over).</summary>
@@ -345,6 +346,7 @@ public sealed class AutoplayEngine(IReadOnlyList<IActivity> activities, IPlayGam
                 // rebuilt before every step from the areas that want to act now. A step that advances an open quest goes first (energy ones first), a producer of keys
                 // or energy before its consumer, a capped resource, a resource that expires at a fixed time, then the rest by value (the page's order).
                 var wanting = enabled.Where(a => _decisions[a.Id].Act).ToList();
+                _due.Update(wanting.Select(a => a.Id), now);
                 var plan = StepPlan.Build(wanting, a => _decisions[a.Id], ctx.QuestLeft, PlanFirst(settings.Planner, enabled, now), a => a.Full(ctx), a => a.KeysExpiring(ctx));
                 _plan = plan;
                 var top = plan.FirstOrDefault();
@@ -384,12 +386,19 @@ public sealed class AutoplayEngine(IReadOnlyList<IActivity> activities, IPlayGam
                         ?? (ChoresMayPlay(now) ? null : plan.FirstOrDefault(s => s.Area.Id != ChoresActivity.AreaId)?.Area);
                     if (spender is not null) { act = spender; reason = plan.FirstOrDefault(s => s.Area == spender)?.Why ?? _decisions[spender.Id].Why; }
                 }
+                // Key and token content that has waited too long (DueTracker) goes before the urgent areas, the chores window and the red-dot rewards: it kept losing every pick.
+                if (_due.Overdue(now) is { } overdueId && wanting.FirstOrDefault(a => a.Id == overdueId) is { } overdue && act != overdue)
+                {
+                    act = overdue;
+                    reason = $"it was due for {_due.WaitedMinutes(overdueId, now):0} min and lost every pick to the urgent areas: " + _decisions[overdueId].Why;
+                }
                 if (act is not null) SayChoice(act, reason ?? _decisions[act.Id].Why);
                 if (act?.Id == ChoresActivity.AreaId) ChoresPlayed(now);
                 if (act is not null)
                 {
                     _sameArea = act.Id == _lastArea ? _sameArea + 1 : 1;
                     _playedAt[act.Id] = ++_turnNumber;
+                    _due.Played(act.Id);
                     _lastPlayedUtc[act.Id] = now;
                     _lastArea = act.Id;
                 }
@@ -1066,6 +1075,9 @@ public sealed class AutoplayEngine(IReadOnlyList<IActivity> activities, IPlayGam
         // something else"; 23 Nov: Barbarians, 17 keys, back after 5 battles for the Classic Arena): only a stop, a pause or the rotation ends its chain (the crypt's
         // gear task holds the account's turn while it plays).
         if (self == FactionWarsActivity.AreaId) return null;
+        // Key and token content that has waited too long ends any other chain (DueTracker; Energy chains of 20 minutes kept Faction Wars from a single battle on 4 Dec).
+        if (_due.Overdue(ctx.Utc, self) is { } dueId && _decisions.TryGetValue(dueId, out var dueDecision) && dueDecision.Act && enabled.FirstOrDefault(a => a.Id == dueId) is { } dueArea)
+            return $"{dueArea.Name}: due for {_due.WaitedMinutes(dueId, ctx.Utc):0} min";
         // Only an area the next turn would really give to (2026-11-06: arena tokens full broke every Campaign chain, and the next turn went to Energy again,
         // full too and first in the order): an urgent one, or a full one while this area is not full or comes after it.
         var me = enabled.FirstOrDefault(a => a.Id == self);

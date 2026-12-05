@@ -37,11 +37,25 @@ public class PlariumPopupTests
     [Theory]
     [InlineData("sc-1az45dy-0 jwqFrW", true)]                    // the Digest's ×
     [InlineData("sc-1az45dy-0 jwqFrW sc-m09c0s-1 kYbXdR", true)] // the Rate box's ×
+    [InlineData("sc-1kpw8v5-0 gRIPwD byc7czx", true)]           // the Rate box's × after Plarium Play's update (2026-12-05)
     [InlineData("sc-m09c0s-6 byGjFm", false)]                    // a rating star
+    [InlineData("sc-m09c0s-5 iqUltF", false)]                    // a rating star (2026-12-05)
+    [InlineData("wsb2onw", false)]
     [InlineData("sc-1az45dy-01 x", false)]
     [InlineData(null, false)]
     public void Plarium_Plays_close_component_is_known_by_its_class(string? className, bool close) =>
         Assert.Equal(close, PlariumPopup.IsCloseComponent(className));
+
+    [Theory]
+    [InlineData(24, 24, true)]
+    [InlineData(40, 32, true)]
+    [InlineData(64, 64, true)]
+    [InlineData(230, 50, false)]  // a wide button
+    [InlineData(65, 65, false)]
+    [InlineData(10, 30, false)]   // not square-ish
+    [InlineData(0, 20, false)]
+    public void A_close_icon_is_small_and_about_square(double w, double h, bool icon) =>
+        Assert.Equal(icon, PlariumPopup.IconSized(w, h));
 
     [Fact]
     public void Three_accounts_the_avatar_of_the_profile_known_to_play_the_account_else_one_not_known_never_a_known_other()

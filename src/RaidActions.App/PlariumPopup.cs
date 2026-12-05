@@ -46,7 +46,8 @@ public static class PlariumPopup
             foreach (AutomationElement b in buttons)
             {
                 var (name, id) = (b.Current.Name, b.Current.AutomationId);
-                seen.Add($"'{name}'{(id.Length > 0 ? $" ({id})" : "")}{(name.Trim().Length == 0 ? $" [{b.Current.ClassName}]" : "")}");
+                var rect = b.Current.BoundingRectangle;
+                seen.Add($"'{name}'{(id.Length > 0 ? $" ({id})" : "")}{(name.Trim().Length == 0 ? $" [{b.Current.ClassName}{(rect.IsEmpty ? "" : $" {rect.Width:0}x{rect.Height:0} at {rect.X:0},{rect.Y:0}")}]" : "")}");
                 if (!IsDismiss(name, id) || !b.Current.IsEnabled) continue;
                 if (b.TryGetCurrentPattern(InvokePattern.Pattern, out var p))
                 {
@@ -58,7 +59,9 @@ public static class PlariumPopup
             // component, the same in both (its class sc-1az45dy-0; the page's groups all measure as the whole page, so no box gives a corner).
             foreach (AutomationElement b in buttons)
             {
-                if (b.Current.Name.Trim().Length > 0 || !b.Current.IsEnabled || !IsCloseComponent(b.Current.ClassName)) continue;
+                var box = b.Current.BoundingRectangle;
+                if (b.Current.Name.Trim().Length > 0 || !b.Current.IsEnabled || !IsCloseComponent(b.Current.ClassName)
+                    || (!box.IsEmpty && !IconSized(box.Width, box.Height))) continue;
                 if (b.TryGetCurrentPattern(InvokePattern.Pattern, out var p))
                 {
                     ((InvokePattern)p).Invoke();
@@ -225,7 +228,17 @@ public static class PlariumPopup
 
     /// <summary>Plarium Play's close-button component (a styled component's class; seen on the × of every popup so far, 2026-11-05).</summary>
     public static bool IsCloseComponent(string? className) =>
-        (className ?? "").Split(' ', StringSplitOptions.RemoveEmptyEntries).Contains("sc-1az45dy-0");
+        (className ?? "").Split(' ', StringSplitOptions.RemoveEmptyEntries).Any(CloseComponents.Contains);
+
+    /// <summary>
+    /// The × component's classes seen so far: sc-1az45dy-0 (2026-11-05), sc-1kpw8v5-0 (2026-12-05: the "Enjoying Raid? Rate" box after a Plarium Play update;
+    /// two account switches failed behind it). A styled component's class changes with Plarium Play's builds: a nameless button's class and box are logged
+    /// when nothing closes the popup, to learn the next one.
+    /// </summary>
+    private static readonly string[] CloseComponents = ["sc-1az45dy-0", "sc-1kpw8v5-0"];
+
+    /// <summary>A close icon is small and about square (at most 64 px a side); a known × class on a large button is not pressed.</summary>
+    public static bool IconSized(double w, double h) => w > 0 && h > 0 && w <= 64 && h <= 64 && w <= 2 * h && h <= 2 * w;
 
     /// <summary>
     /// The button is a dialog's corner ×: small and square-ish (at most 80 px, under a tenth of the dialog's width), inside the dialog's top-right corner

@@ -818,8 +818,8 @@ public sealed class EnergyActivity(IEnergyGame game) : IActivity
                 catch (Exception e) when (e is not OperationCanceledException)
                 {
                     // A rank-up that cannot be done (a screen not as expected) pauses rank-ups, never the farm or the other areas.
-                    _rankUpBlockedUntil = ctx.Utc + TimeSpan.FromHours(1);
-                    ctx.Event(AreaId, "error", $"food rank-ups paused for an hour: {e.Message}");
+                    _rankUpBlockedUntil = ctx.Utc + FoodRankUpRunner.PauseAfterFailure;
+                    ctx.Event(AreaId, "error", $"food rank-ups paused for {FoodRankUpRunner.PauseAfterFailure.TotalMinutes:0} minutes: {e.Message}");
                     await game.ReadAccountAsync(ct);
                     return "";
                 }
@@ -828,7 +828,7 @@ public sealed class EnergyActivity(IEnergyGame game) : IActivity
                 ctx.Event(AreaId, ctx.DryRun ? "dry-run" : "rankup", done > 0
                     ? $"ranked up {done} food champion(s) ({due})"
                     : $"no rank-up done ({plan.Food.RankUps.Count} due: {due}){(ctx.DryRun ? ": dry run" : "")}");
-                if (done == 0) _rankUpBlockedUntil = ctx.Utc + TimeSpan.FromHours(1);
+                if (done == 0) _rankUpBlockedUntil = ctx.Utc + FoodRankUpRunner.PauseAfterFailure;
                 _account = await game.ReadAccountAsync(ct);
                 _accountAt = ctx.Utc;
                 return done > 0 ? $"rank-up: {done} food" : "";

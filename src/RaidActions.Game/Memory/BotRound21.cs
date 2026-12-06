@@ -94,7 +94,7 @@ public static class StableReadKinds
     /// <summary>Clicks that change the champions (rank, level, masteries, summons, the Pit): a "stable" read made before them is stale.</summary>
     public static readonly IReadOnlySet<string> ChangeChampions = new HashSet<string>
     {
-        "fastrankup-go", "portal-summon1", "tavern-levelup", "pit-levelup", "pit-confirm", "pit-hero", "mastery-learn", "mastery-buy", "mastery-unlock", "mastery-getmax",
+        "fastrankup-go", "portal-summon1", "tavern-levelup", "tavern-rankup-go", "pit-levelup", "pit-confirm", "pit-hero", "mastery-learn", "mastery-buy", "mastery-unlock", "mastery-getmax",
         "ascend-go", "brew-upgrade", "brew-hero", "market-get",
     };
 

@@ -349,7 +349,7 @@ public static partial class PlayTargets
         "mode-campaign", "campaign-region", "village-tavern", "village-heroes", "champion-tavern", "tavern-rankup-tab", "tavern-fast-rankup", "fastrankup-grade", "fastrankup-item",
         "fastrankup-go", "fastrankup-filter", "food-filter-apply", "village-portal", "portal-shard", "portal-summon1",
         "mode-clan", "clan-quickjoin", "clan-demonlord", "clan-hydra", "clan-chimera", "clan-difficulty", "clan-battle", "clan-collect", "clan-continue", "clan-chests", "clan-score", "clan-chest", "live-open", "live-find", "live-register", "live-reward", "resource-add", "refill-use", "live-state", "live-phase", "live-slot", "live-confirm",
-        "mode-dt", "dt-stage", "dt-final-boss", "live-badge", "pass-card", "menu-open", "menu-item", "menu-close", "reward-claim", "reward-tab", "event-card", "event-claimall", "event-close", "challenge-confirm", "wizard-next", "wizard-arrow", "mastery-tab", "mastery-open", "mastery-node", "mastery-learn", "mastery-getmax", "mastery-buy", "mastery-unlock", "village-academy", "pit-slot", "pit-hero", "pit-confirm", "dt-difficulty", "dt-difficulty-item", "battle-pause", "battle-giveup", "battle-giveup-yes", "battle-resume", "inbox-accept-loss", "village-market", "village-gems", "village-gems-spot", "village-shop", "shop-free", "shop-gift", "shop-claim", "shop-section", "shop-subtab", "village-pass", "village-challenges", "village-clan", "clan-tab", "clan-checkin", "pass-tab", "challenge-tab", "pass-claim", "market-item", "market-get", "tavern-level-tab", "tavern-hero", "tavern-deselect", "tavern-levelup",
+        "mode-dt", "dt-stage", "dt-final-boss", "live-badge", "pass-card", "menu-open", "menu-item", "menu-close", "reward-claim", "reward-tab", "event-card", "event-claimall", "event-close", "challenge-confirm", "wizard-next", "wizard-arrow", "mastery-tab", "mastery-open", "mastery-node", "mastery-learn", "mastery-getmax", "mastery-buy", "mastery-unlock", "village-academy", "pit-slot", "pit-hero", "pit-confirm", "dt-difficulty", "dt-difficulty-item", "battle-pause", "battle-giveup", "battle-giveup-yes", "battle-resume", "inbox-accept-loss", "village-market", "village-gems", "village-gems-spot", "village-shop", "shop-free", "shop-gift", "shop-claim", "shop-section", "shop-subtab", "village-pass", "village-challenges", "village-clan", "clan-tab", "clan-checkin", "pass-tab", "challenge-tab", "pass-claim", "market-item", "market-get", "tavern-level-tab", "tavern-hero", "tavern-deselect", "tavern-levelup", "tavern-rankup-go",
         "village-referral", "referral-getlink", "village-cvc", "cvc-tab", "cvc-claim", "cvc-reward", "cvc-status", "loyalty-claim",
         "village-gifts", "gifts-status", "battle-info", "gift-prize", "village-quests", "quest-tab", "quest-claim-all", "quest-claim", "quest-go", "quest-tab-reward", "challenge-prize", "event-reward", "event-tab", "village-missions", "mission-item",
         "arena-tag", "tag-opponent", "tag-refresh", "arena-defence-slot", "defence-save", "noaura-confirm", "tag-tab", "pit-levelup", "brew-open", "brew-grade", "brew-item", "brew-hero", "brew-upgrade", "brew-close", "ascend-tab", "ascend-max", "ascend-go", "bg-result", "bg-running", "autoclimb-checkbox",
@@ -1995,7 +1995,14 @@ public static partial class PlayTargets
                 else if (x.Name == "AscendButton") targets.Add(Make("ascend-go", "ascend: Ascend", x, x, null));
                 else if (x.Name == "DeselectButton_h") targets.Add(Make("tavern-deselect", "tavern: empty the main slot", x, x, null));
                 else if (x.Name == "LevelUpButton") targets.Add(Make("tavern-levelup", "tavern: Upgrade", x, x, null));
+                // The Rank Up tab's own button (manual rank-ups of grades 3 and 4, 2026-12-07; the name is the Upgrade Level tab's pattern, to confirm live).
+                else if (x.Name is "RankUpButton" or "RankUpButton_h" && x.Path.Contains("RankUp", StringComparison.OrdinalIgnoreCase)
+                    && !x.Path.Contains("Fast", StringComparison.OrdinalIgnoreCase))
+                    targets.Add(Make("tavern-rankup-go", "tavern: Rank Up", x, x, null));
             }
+        if (t.View == TavernView && !targets.Any(x => x.Kind == "tavern-rankup-go") && targets.Any(x => x.Kind == "tavern-rankup-tab" && x.Note == "on"))
+            notes.Add("tavern rank-up buttons: " + string.Join("; ", nodes.Where(x => x.Interactable is not null && x.ActiveInHierarchy && x.Screen is not null
+                && x.Path.Contains("RankUp", StringComparison.OrdinalIgnoreCase)).Select(x => x.Path)));
 
         // The tower's top boss: a fixed spot on the map as it opens with every floor beaten (a 3D scene, seen 2026-10-31).
         if (t.View == "DoomTowerHUD")

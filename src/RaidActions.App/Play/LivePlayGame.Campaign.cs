@@ -185,7 +185,22 @@ public sealed partial class LivePlayGame
         }
     }
 
-    public async Task<int> RankUpFoodAsync(IReadOnlyList<RankUpPlan> rankUps, IReadOnlySet<int> pool, bool dryRun, CancellationToken ct)
+    /// <summary>
+    /// Food rank-ups (Ehsan 2026-12-07): grades 1 and 2 through Fast Rank Up, grades 3 and 4 by hand in the Tavern's Rank Up tab (FoodRankUpRunner
+    /// routes, checks the food rules, counts failures and logs the summary line of each grade).
+    /// </summary>
+    public Task<int> RankUpFoodAsync(IReadOnlyList<RankUpPlan> rankUps, IReadOnlySet<int> pool, bool dryRun, CancellationToken ct) =>
+        FoodRankUpRunner.RunAsync(new RankUpScreens(this), rankUps, pool.Union(_notPickable).ToHashSet(), dryRun, log, ct);
+
+    private sealed class RankUpScreens(LivePlayGame g) : IRankUpScreens
+    {
+        public Task<int> FastAsync(IReadOnlyList<RankUpPlan> plans, IReadOnlySet<int> pool, bool dryRun, CancellationToken ct) => g.FastRankUpFoodAsync(plans, pool, dryRun, ct);
+        public Task<bool> ManualAsync(RankUpPlan plan, bool dryRun, CancellationToken ct) => g.RankUpByHandAsync(plan, dryRun, ct);
+        public async Task<IReadOnlyList<RaidExtractor.ChampionOut>> ChampionsAsync(CancellationToken ct) => (await g.Account(ct)).Data.Champions;
+        public Task FinishAsync(CancellationToken ct) => g.HomeAsync(LivePlayGame.Action("from the Tavern"), ct);
+    }
+
+    private async Task<int> FastRankUpFoodAsync(IReadOnlyList<RankUpPlan> rankUps, IReadOnlySet<int> pool, bool dryRun, CancellationToken ct)
     {
         log($"autoplay: STEP food rank-ups: {string.Join(", ", rankUps.Select(r => $"{Who(r.HeroId)} {r.Rank}* with {string.Join("+", r.FoodIds.Select(Who))}"))}");
         await OpenFastRankUp(ct);
@@ -310,6 +325,100 @@ public sealed partial class LivePlayGame
         }
         await HomeAsync(Action("from the Tavern"), ct);
         return done;
+    }
+
+    /// <summary>
+    /// One champion of grade 3 or 4 ranked up by hand (Ehsan 2026-12-07): the Tavern's Rank Up tab, the champion chosen by the plan, exactly the plan's
+    /// food ticked (checked against the list's selection before pressing), Rank Up, then the account must show the rank up and the food gone.
+    /// Stays in the Tavern for the next entry. True when ranked up; false in a dry run (the click is shown, not pressed).
+    /// </summary>
+    private async Task<bool> RankUpByHandAsync(RankUpPlan plan, bool dryRun, CancellationToken ct)
+    {
+        var champions = (await Account(ct)).Data.Champions;
+        var rank0 = champions.First(c => c.Id == plan.HeroId).Rank;
+        log($"autoplay: STEP manual rank-up: {Who(plan.HeroId)} {plan.Rank}* with {string.Join("+", plan.FoodIds.Select(Who))}");
+        await OpenTavernRankUp(ct);
+        var (_, t0, _) = await Read(ct);
+        if (t0.Any(t => t.Kind == "tavern-deselect" && t.NotClickable is null))
+        {
+            await Click("tavern-deselect", null, (_, _) => true, "the main slot emptied", ct);
+            await Pause(800, ct);
+        }
+        await SelectInTavern(plan.HeroId, ct);
+        foreach (var food in plan.FoodIds) await SelectInTavern(food, ct);
+        await Pause(800, ct);
+        var (_, t1, _) = await Read(ct);
+        // Exactly the plan's champions ticked, nobody else (the game may pick material by itself): otherwise nothing is pressed.
+        var wanted = plan.FoodIds.Append(plan.HeroId).ToHashSet();
+        var ticked = t1.Where(t => t.Kind == "tavern-hero" && t.Note == "selected" && t.Id is not null).Select(t => t.Id!.Value).ToHashSet();
+        if (!ticked.SetEquals(wanted))
+            throw new PlayStopException($"The Tavern's selection is {string.Join(",", ticked.Order().Select(i => "#" + i))}, not the plan's {string.Join(",", wanted.Order().Select(i => "#" + i))}. Screen dump: {DumpScreen("manual rank-up selection")}");
+        var go = t1.FirstOrDefault(t => t.Kind == "tavern-rankup-go");
+        if (go is null || go.NotClickable is not null)
+            throw new PlayStopException($"The Rank Up button is not ready ({go?.NotClickable ?? "not found"}). Screen dump: {DumpScreen("manual rank-up button")}");
+        if (dryRun)
+        {
+            if (go.Rect is { } r) Shot($"autoplay: WOULD CLICK Rank Up, {Who(plan.HeroId)} with {string.Join("+", plan.FoodIds.Select(Who))} (dry run: NOT pressed)", r, always: true);
+            return false;
+        }
+        try { await Click("tavern-rankup-go", null, (s2, _) => Top(s2) == UiState.MessageBoxView, "the rank-up", ct, within: TimeSpan.FromSeconds(4), shot: true); }
+        catch (PlayStopException e) when (e.Message.StartsWith("After clicking", StringComparison.Ordinal)) { }
+        await Pause(1500, ct);
+        var after = await Settled(ct);
+        if (Top(after) == UiState.MessageBoxView)
+        {
+            // A confirmation the dump does not tell: not answered yet; closed, this entry fails.
+            var dump = DumpScreen("manual rank-up message box");
+            await Back(UiState.MessageBoxView, ct);
+            throw new PlayStopException($"The Tavern asked something (closed, nothing ranked up). Screen dump: {dump}");
+        }
+        var now = (await Account(ct)).Data.Champions;
+        var hero = now.FirstOrDefault(c => c.Id == plan.HeroId);
+        if (hero is null || hero.Rank <= rank0 || plan.FoodIds.Any(f => now.Any(c => c.Id == f)))
+            throw new PlayStopException($"Rank Up was pressed but {Who(plan.HeroId)} is {(hero is null ? "gone" : $"rank {hero.Rank}")} and the food {(plan.FoodIds.Any(f => now.Any(c => c.Id == f)) ? "is still there" : "is gone")}. Screen dump: {DumpScreen("manual rank-up not done")}");
+        log($"autoplay: ranked up {Who(plan.HeroId)} to {hero.Rank}*, food gone");
+        await Pause(1200, ct);
+        return true;
+    }
+
+    /// <summary>The Tavern's Rank Up tab on top (village → Tavern → Rank Up tab), by the shortest way from wherever the game is.</summary>
+    private async Task OpenTavernRankUp(CancellationToken ct)
+    {
+        _nav.FitWindow();
+        var failedClicks = 0;
+        for (var hop = 0; hop < 10; hop++)
+        {
+            var s = await Settled(ct);
+            var (_, targets, _) = await Read(ct);
+            if (Has(s, PlayTargets.TavernView))
+            {
+                if (targets.FirstOrDefault(t => t.Kind == "tavern-rankup-tab") is { Note: "off" })
+                {
+                    await Click("tavern-rankup-tab", null, (_, scan) => scan().Targets.Any(t => t.Kind == "tavern-rankup-tab" && t.Note == "on"), "the Rank Up tab", ct);
+                    await Pause(800, ct);
+                    continue;
+                }
+                return;
+            }
+            try
+            {
+                if (targets.Any(t => t.Kind == "champion-tavern"))
+                    await Click("champion-tavern", null, (s2, _) => Has(s2, PlayTargets.TavernView), "the Tavern opens", ct, within: TimeSpan.FromSeconds(10));
+                else if (!Input.NavigatingDriver.AtVillage(s)) await HomeAsync(Action("to the village"), ct);
+                else if (targets.Any(t => t.Kind == "village-tavern" && t.NotClickable is null))
+                    await Click("village-tavern", null, (s2, _) => Has(s2, PlayTargets.TavernView), "the Tavern opens", ct, within: TimeSpan.FromSeconds(10));
+                else
+                    await Click("village-heroes", null, (s2, _) => Has(s2, "HeroesInfoOverlay"), "the champion screen opens", ct, within: TimeSpan.FromSeconds(10));
+            }
+            // 2026-12 logs: "After clicking champion screen: Tavern, expected the Tavern opens; the screen shows HeroesInfoOverlay": the click was too early or
+            // missed. Not an error of the rank-up: home and again, from the village (the village's own Tavern button), up to twice.
+            catch (PlayStopException e) when (e.Message.StartsWith("After clicking", StringComparison.Ordinal) && ++failedClicks <= 2)
+            {
+                log($"autoplay: the Tavern did not open ({e.Message}); going home and trying again");
+                await HomeAsync(Action("to the village"), ct);
+            }
+        }
+        throw new PlayStopException($"The Tavern's Rank Up tab was not reached in 10 steps. Screen dump: {DumpScreen("tavern rank up not reached")}");
     }
 
     /// <summary>

@@ -99,7 +99,10 @@ public static class GearUpOptimiser
         }
         catch (Exception e) when (e is not OperationCanceledException)
         {
-            return new GearUpChoice(Plain("error"), "role", $"gear-up {tag}: {OptimizerWiring.PolicyLine(pol, mode0, why0, cleared)}; the simulated choice failed ({e.GetType().Name}: {e.Message}): the plan with the policy's weights");
+            // Where it failed (2026-12-06 21:11: an index out of range on a one-champion Ogryn Tribes team, with no place to look for it).
+            var at = string.Join(" < ", (e.StackTrace ?? "").Split('\n').Select(l => l.Trim()).Where(l => l.StartsWith("at ", StringComparison.Ordinal)).Take(4)
+                .Select(l => l[3..].Split(" in ")[0]));
+            return new GearUpChoice(Plain("error"), "role", $"gear-up {tag}: {OptimizerWiring.PolicyLine(pol, mode0, why0, cleared)}; the simulated choice failed ({e.GetType().Name}: {e.Message}; at {at}; team of {team.Count}): the plan with the policy's weights");
         }
     }
 }

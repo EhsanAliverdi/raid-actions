@@ -344,13 +344,14 @@ public sealed partial class LivePlayGame
             await Click("tavern-deselect", null, (_, _) => true, "the main slot emptied", ct);
             await Pause(800, ct);
         }
-        await SelectInTavern(plan.HeroId, ct);
-        foreach (var food in plan.FoodIds) await SelectInTavern(food, ct);
+        await SelectInTavern(plan.HeroId, ct, fromTop: true);
+        foreach (var food in plan.FoodIds) await SelectInTavern(food, ct, fromTop: true);
         await Pause(800, ct);
         var (_, t1, _) = await Read(ct);
         // Exactly the plan's champions ticked, nobody else (the game may pick material by itself): otherwise nothing is pressed.
-        var wanted = plan.FoodIds.Append(plan.HeroId).ToHashSet();
-        var ticked = t1.Where(t => t.Kind == "tavern-hero" && t.Note == "selected" && t.Id is not null).Select(t => t.Id!.Value).ToHashSet();
+        // The main champion sits in the main slot, not ticked in the material list (2026-12-07 dry run): the ticks are exactly the plan's food.
+        var wanted = plan.FoodIds.ToHashSet();
+        var ticked = t1.Where(t => t.Kind == "tavern-hero" && t.Active && t.Note == "selected" && t.Id is not null && t.Id != plan.HeroId).Select(t => t.Id!.Value).ToHashSet();
         if (!ticked.SetEquals(wanted))
             throw new PlayStopException($"The Tavern's selection is {string.Join(",", ticked.Order().Select(i => "#" + i))}, not the plan's {string.Join(",", wanted.Order().Select(i => "#" + i))}. Screen dump: {DumpScreen("manual rank-up selection")}");
         var go = t1.FirstOrDefault(t => t.Kind == "tavern-rankup-go");

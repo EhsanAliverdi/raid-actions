@@ -137,25 +137,50 @@ public sealed partial class LivePlayGame : IChoresGame
     }
 
     /// <summary>A champion clicked in the Tavern's list (scrolled to: the 1-stars are far down).</summary>
-    private async Task SelectInTavern(int id, CancellationToken ct)
+    private async Task SelectInTavern(int id, CancellationToken ct, bool fromTop = false)
     {
         bool Mine(UiTarget t) => t.Kind == "tavern-hero" && t.Id == id;
-        for (var i = 0; i < 16; i++)
+        var (w, why) = Game.Window.GameWindow.Find();
+        if (w is null) throw new PlayStopException(why!);
+        // Two lists hold the same champions once a main champion is picked (2026-12-07: the Rank Up tab's HeroesWithMaterialsScroll_h is shown and the
+        // first list stays in memory, hidden): the shown copy of a champion is the one taken.
+        UiTarget? Pick(IReadOnlyList<UiTarget> ts) => ts.Where(Mine).OrderBy(t => t.NotClickable is null ? 0 : t.Active ? 1 : 2).FirstOrDefault();
+        string Visible(IEnumerable<UiTarget> ts) => string.Join(",", ts.Where(t => t.Kind == "tavern-hero" && t.Active).Select(t => t.Id));
+        if (fromTop)
+        {
+            // The list keeps its scroll: a champion above the visible part was never found by scrolling down (2026-12-07 dry run: the food of #18 was
+            // above it). Back to the top first, until the visible champions no longer change.
+            string? seen = null;
+            for (var up = 0; up < 20; up++)
+            {
+                var (_, top, _) = await Read(ct);
+                if (Pick(top) is { NotClickable: null }) break;
+                var now = Visible(top);
+                if (now == seen) break;
+                seen = now;
+                if (Input.MouseInput.Wheel(w, 160, 400, 8) is { } notSentUp) throw new PlayStopException(notSentUp);
+                await Pause(400, ct);
+            }
+        }
+        string? last = null, refused = null;
+        for (var i = 0; i < (fromTop ? 30 : 16); i++)
         {
             var (_, targets, _) = await Read(ct);
-            var row = targets.FirstOrDefault(Mine);
+            var row = Pick(targets);
             if (row is { NotClickable: null })
             {
-                await Click("tavern-hero", Mine, (_, _) => true, $"{Who(id)} selected", ct);
+                await Click("tavern-hero", t => Mine(t) && t.NotClickable is null, (_, _) => true, $"{Who(id)} selected", ct);
                 await Pause(700, ct);
                 return;
             }
-            var (w, why) = Game.Window.GameWindow.Find();
-            if (w is null) throw new PlayStopException(why!);
+            if (row is not null) refused = row.NotClickable;
+            var visible = Visible(targets);
+            if (fromTop && visible == last) break;   // the end of the list
+            last = visible;
             if (Input.MouseInput.Wheel(w, 160, 400, -4) is { } notSent) throw new PlayStopException(notSent);
             await Pause(500, ct);
         }
-        throw new PlayStopException($"{Who(id)} was not found in the Tavern's list. Screen dump: {DumpScreen("tavern list")}");
+        throw new PlayStopException($"{Who(id)} was not found in the Tavern's list{(refused is null ? "" : $" (seen, not clickable: {refused})")}. Screen dump: {DumpScreen("tavern list")}");
     }
 
     private async Task OpenTavernLevel(CancellationToken ct)

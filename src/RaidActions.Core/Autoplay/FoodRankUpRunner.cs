@@ -49,6 +49,8 @@ public static class FoodRankUpRunner
         if (hero.Rank != plan.Rank) return $"#{plan.HeroId} is rank {hero.Rank}, the plan says {plan.Rank}";
         if (!pool.Contains(hero.Id)) return $"#{hero.Id} is not food";
         if (hero.Locked) return $"#{hero.Id} is locked";
+        // The Tavern lists no champion that is in the Vault (2026-12-07 dry run: #12 and #75 and all their food were there and "not found").
+        if (hero.InVault) return $"#{hero.Id} is in the Vault";
         if (!FoodPlanner.Maxed(hero)) return $"#{hero.Id} is level {hero.Level}, not at its rank's maximum";
         if (plan.FoodIds.Count == 0) return $"#{hero.Id} has no food in the plan";
         if (plan.FoodIds.Distinct().Count() != plan.FoodIds.Count) return $"#{hero.Id}: a food champion is named twice";
@@ -58,6 +60,7 @@ public static class FoodRankUpRunner
             if (!byId.TryGetValue(id, out var f)) return $"food #{id} is not in the account";
             if (!pool.Contains(id)) return $"food #{id} is not in the food pool";
             if (f.Locked) return $"food #{id} is locked";
+            if (f.InVault) return $"food #{id} is in the Vault";
             if (!IsFoodRarity(f.Rarity)) return $"food #{id} is {f.Rarity ?? "of unknown rarity"}: only Common and Uncommon are eaten";
             if (f.Level > 1) return $"food #{id} is level {f.Level}, never levelled food only";
             if (f.Rank != plan.Rank) return $"food #{id} is rank {f.Rank}, not {plan.Rank}";

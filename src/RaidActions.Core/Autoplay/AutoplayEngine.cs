@@ -51,9 +51,6 @@ public interface IAutoplayHost
     /// <summary>The areas that want to act now (this loop): only their open tasks can hold the turn past its time (2026-11-20: a vault put-back of an area that was waiting held the turn for nothing).</summary>
     void Acting(IReadOnlySet<string> areaIds) { }
 
-    /// <summary>The energy overflow burn under way (why, and the minutes it may hold the turn past its time); null: none (Ehsan 2026-11-29).</summary>
-    void OverflowHold(string? why, int extraMinutes) { }
-
     /// <summary>The game is stuck on a screen the bot cannot leave: restart it and start a new bot (the live host does not return).</summary>
     void RestartStuckGame(string why) { }
 
@@ -335,7 +332,6 @@ public sealed class AutoplayEngine(IReadOnlyList<IActivity> activities, IPlayGam
                     : FeatureLevels.NotYet(a.Id, accountLevel) is { } closed ? Decision.Off(closed)
                     : ctx.Held(a.Id) is { } held ? Decision.Wait(held.Until, held.Why) : a.Decide(ctx));
                 host.Acting(enabled.Where(a => _decisions[a.Id].Act).Select(a => a.Id).ToHashSet());
-                host.OverflowHold(enabled.OfType<EnergyActivity>().FirstOrDefault()?.OverflowWhy(ctx), settings.Energy.Overflow.ExtraMinutes);
                 if (enabled.Count == 0)
                 {
                     if (once) return Stop("no area is switched on");
@@ -347,7 +343,8 @@ public sealed class AutoplayEngine(IReadOnlyList<IActivity> activities, IPlayGam
                 // or energy before its consumer, a capped resource, a resource that expires at a fixed time, then the rest by value (the page's order).
                 var wanting = enabled.Where(a => _decisions[a.Id].Act).ToList();
                 _due.Update(wanting.Select(a => a.Id), now);
-                var plan = StepPlan.Build(wanting, a => _decisions[a.Id], ctx.QuestLeft, PlanFirst(settings.Planner, enabled, now), a => a.Full(ctx), a => a.KeysExpiring(ctx));
+                var plan = StepPlan.Build(wanting, a => _decisions[a.Id], ctx.QuestLeft, PlanFirst(settings.Planner, enabled, now), a => a.Full(ctx), a => a.KeysExpiring(ctx),
+                    a => a is ClassicArenaActivity arena && arena.NearCap(ctx), _lastArea);
                 _plan = plan;
                 var top = plan.FirstOrDefault();
                 var act = top?.Area;
@@ -360,15 +357,17 @@ public sealed class AutoplayEngine(IReadOnlyList<IActivity> activities, IPlayGam
                 {
                     // The one waiting longest among the low tiers, not the next in line: that one and the leader would take turns and the rest never play (2026-11-02);
                     // after a long quest chain, the plan's next step.
-                    act = (lowTier ? plan.Where(s => s.Area.Id != _lastArea).OrderBy(s => _playedAt.GetValueOrDefault(s.Area.Id)).FirstOrDefault()
-                        : plan.FirstOrDefault(s => s.Area.Id != _lastArea)) is { } other ? other.Area : act;
+                    // Energy is last (owner 2026-12-07): a step aside goes to the limited content first and to energy only when nothing else is left.
+                    var others = plan.Where(s => s.Area.Id != _lastArea).ToList();
+                    if (others.Any(s => s.Tier != StepTier.Energy)) others = others.Where(s => s.Tier != StepTier.Energy).ToList();
+                    act = (lowTier ? others.OrderBy(s => _playedAt.GetValueOrDefault(s.Area.Id)).FirstOrDefault() : others.FirstOrDefault()) is { } other ? other.Area : act;
                     reason = plan.FirstOrDefault(s => s.Area == act)?.Why ?? reason;
                 }
                 // Every fourth turn the area that has waited longest (never played in this run first, in the order): each account's turn is a new bot of
                 // 30 minutes, and the areas at the end of the order never came (2026-11-10). A fair turn taken by an urgent one is owed, not lost.
                 if (_turnNumber % 4 == 3) _fairOwed = true;
                 // Longest by the clock, across this account's bots; only over the low tiers (a quest step, a producer and the rest of the plan's top come first).
-                var waited = !stepAside && lowTier && _fairOwed ? wanting.OrderBy(a => _lastPlayedUtc.GetValueOrDefault(a.Id)).FirstOrDefault() : null;
+                var waited = !stepAside && lowTier && _fairOwed ? wanting.Where(a => !StepPlan.SpendsEnergy(a.Id) || wanting.Count == 1).OrderBy(a => _lastPlayedUtc.GetValueOrDefault(a.Id)).FirstOrDefault() : null;
                 if (waited is not null) { act = waited; reason = "it has waited longest (a fair turn)"; }
                 // The Chores window: Chores with a job due play before full areas (an urgent one still goes first, below).
                 if (!stepAside && ChoresMayPlay(now) && enabled.FirstOrDefault(a => a.Id == ChoresActivity.AreaId && _decisions[a.Id].Act) is { } chores) { act = chores; reason = "its window is open: " + _decisions[chores.Id].Why; }
@@ -383,7 +382,7 @@ public sealed class AutoplayEngine(IReadOnlyList<IActivity> activities, IPlayGam
                 if (act?.Id == ChoresActivity.AreaId && dotChores is null && !enabled.OfType<ChoresActivity>().Any(c => c.MasteryAsked))
                 {
                     var spender = enabled.FirstOrDefault(a => a.Id != ChoresActivity.AreaId && _decisions[a.Id].Act && a.Urgent(ctx))
-                        ?? (ChoresMayPlay(now) ? null : plan.FirstOrDefault(s => s.Area.Id != ChoresActivity.AreaId)?.Area);
+                        ?? (ChoresMayPlay(now) ? null : plan.FirstOrDefault(s => s.Area.Id != ChoresActivity.AreaId && s.Tier != StepTier.Energy)?.Area);   // the daily chores go before energy (owner 2026-12-07)
                     if (spender is not null) { act = spender; reason = plan.FirstOrDefault(s => s.Area == spender)?.Why ?? _decisions[spender.Id].Why; }
                 }
                 // Key and token content that has waited too long (DueTracker) goes before the urgent areas, the chores window and the red-dot rewards: it kept losing every pick.
@@ -392,6 +391,8 @@ public sealed class AutoplayEngine(IReadOnlyList<IActivity> activities, IPlayGam
                     act = overdue;
                     reason = $"it was due for {_due.WaitedMinutes(overdueId, now):0} min and lost every pick to the urgent areas: " + _decisions[overdueId].Why;
                 }
+                // Classic Arena tokens at the cap or within two of it go before everything else (owner 2026-12-07), the urgent areas and the chores window included.
+                if (plan.FirstOrDefault(s => s.Tier == StepTier.NearCap) is { } nearCapStep && act != nearCapStep.Area) { act = nearCapStep.Area; reason = nearCapStep.Why; }
                 if (act is not null) SayChoice(act, reason ?? _decisions[act.Id].Why);
                 if (act?.Id == ChoresActivity.AreaId) ChoresPlayed(now);
                 if (act is not null)
@@ -1081,6 +1082,10 @@ public sealed class AutoplayEngine(IReadOnlyList<IActivity> activities, IPlayGam
         // Only an area the next turn would really give to (2026-11-06: arena tokens full broke every Campaign chain, and the next turn went to Energy again,
         // full too and first in the order): an urgent one, or a full one while this area is not full or comes after it.
         var me = enabled.FirstOrDefault(a => a.Id == self);
+        // Energy is last (owner 2026-12-07): its chain ends for any limited area that wants to act, not only a capped or urgent one.
+        if (StepPlan.SpendsEnergy(self))
+            foreach (var a in enabled.Where(a => a.Id != self && StepPlan.IsLimited(a.Id) && a.Id != ChoresActivity.AreaId))
+                if (ctx.Held(a.Id) is null && a.Decide(ctx) is { Act: true } limited) return $"{a.Name}: {limited.Why} (limited content goes before energy)";
         var meFull = me?.Full(ctx) == true;
         // An urgent chain (energy piled far over its cap) is broken only by another urgent area, not by a full one.
         var meUrgent = me?.Urgent(ctx) == true;
@@ -1093,7 +1098,7 @@ public sealed class AutoplayEngine(IReadOnlyList<IActivity> activities, IPlayGam
             // Chores break a chain only when the pick would give them the turn: their window is open (masteries asked from the app always do).
             if (a is ChoresActivity { MasteryAsked: false } && !ChoresMayPlay(ctx.Utc) && !a.Urgent(ctx)) continue;
             var d = a.Decide(ctx);
-            if (d.Act && (a.Urgent(ctx) || !meUrgent && a.Full(ctx) && (!meFull || i < myIndex))) return $"{a.Name}: {d.Why}";
+            if (d.Act && (a.Urgent(ctx) || !meUrgent && !StepPlan.SpendsEnergy(a.Id) && a.Full(ctx) && (!meFull || i < myIndex)))   // a full energy never ends another area's chain (energy is last) return $"{a.Name}: {d.Why}";
             // The Chores window open and a job due: the pick gives Chores the next turn, so the chain ends (an urgent chain goes on).
             if (d.Act && !meUrgent && a is ChoresActivity && ChoresMayPlay(ctx.Utc)) return $"{a.Name}: {d.Why}";
         }

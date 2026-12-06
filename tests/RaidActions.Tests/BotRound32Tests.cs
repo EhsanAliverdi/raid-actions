@@ -56,7 +56,7 @@ public class BotRound32Tests
         var plan2 = Plan([new Stub("energy", full: true), new Stub("free-rewards")]);
         Assert.Equal(["free-rewards", "energy"], Ids(plan2));
         Assert.Equal(StepTier.Producer, plan2[0].Tier);
-        Assert.Contains("gives keys or energy", plan2[0].Why);
+        Assert.Contains("collected whenever ready", plan2[0].Why);
     }
 
     [Fact]

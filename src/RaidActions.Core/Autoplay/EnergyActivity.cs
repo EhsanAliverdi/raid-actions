@@ -691,7 +691,9 @@ public sealed class EnergyActivity(IEnergyGame game) : IActivity
     /// A pile of energy far over the cap (gifts, quest rewards: 2026-11-16, KaelStormVex at 561 and Smasher8465 at 375 while chores and the other areas
     /// took most of each 30-minute turn; Ehsan: "all the energy build up"): energy goes first, and only another urgent area breaks its chain.
     /// </summary>
-    public bool Urgent(PlayContext ctx) => ctx.LastResources is { } r && r.Energy >= 2 * (r.EnergyCap ?? 124) || OverflowWhy(ctx) is not null;
+    // Owner 2026-12-07: limited content first, energy last. A pile no longer takes the pick or breaks other areas' chains; energy gets the time that is left
+    // (the overflow burn still picks the row that burns it down once energy plays).
+    public bool Urgent(PlayContext ctx) => false;
 
     private bool _overflow;
 

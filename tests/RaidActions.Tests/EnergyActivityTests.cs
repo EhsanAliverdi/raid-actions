@@ -102,19 +102,17 @@ public class EnergyActivityTests
     }
 
     [Fact]
-    public async Task An_area_that_only_wants_a_look_does_not_end_the_chain()
+    public async Task A_limited_area_that_wants_to_act_ends_the_energy_chain_even_when_it_only_wants_a_look()
     {
         var host = new FakeHost(Start) { Settings = new AutoplaySettings { Enabled = true, Pacing = new PacingSettings { SessionMinutes = 0 }, Energy = On(Row("farm", "Hard")) } };
         var game = new FakeEnergyGame(() => host.UtcNow) { Energy = 300, Chain = true };
         var looking = new AlwaysLooking();
         host.OnDelay = h => { if (game.Calls.Count(c => c.StartsWith("run", StringComparison.Ordinal)) >= 12) h.Stop = true; };
-        // Energy first in the list here, so its turn comes; the arena's look must not cut the chain.
+        // Owner 2026-12-07: limited content goes before energy, so the arena's look ends an energy chain.
         var engine = new AutoplayEngine([new EnergyActivity(game), looking], new FakeArenaGame(() => host.UtcNow) { Energy = 50 }, host, false);
         await engine.RunAsync(once: false, Limit());
-        Assert.DoesNotContain(host.Events, e => e.Kind == "chain");
-        var first = host.Events.First(e => e.Kind == "turn" && e.Area == EnergyActivity.AreaId);
-        // All the energy in one go (300 at 48 a Super Raid: six; since 2026-11-12 a stage won every time is farmed with Super Raid whenever it can be paid).
-        Assert.Matches(@"\(([6-9]|\d\d) runs from the result screen\)", first.Text);
+        Assert.Contains(host.Events, e => e.Kind == "chain" && e.Text.Contains("limited content goes before energy", StringComparison.Ordinal));
+        Assert.True(looking.Turns > 0);
     }
 
     /// <summary>An arena at its token cap that wants a look (2026-11-06: it broke every Campaign chain, and Energy, full too and first, played on).</summary>
@@ -130,18 +128,19 @@ public class EnergyActivityTests
     }
 
     [Fact]
-    public async Task A_full_area_after_a_full_energy_row_does_not_end_the_chain()
+    public async Task A_full_area_ends_the_chain_of_a_full_energy_row_limited_content_goes_first()
     {
         var host = new FakeHost(Start) { Settings = new AutoplaySettings { Enabled = true, Pacing = new PacingSettings { SessionMinutes = 0 }, Energy = On(Row("farm", "Hard")) } };
         var game = new FakeEnergyGame(() => host.UtcNow) { Energy = 300, Chain = true };
         host.OnDelay = h => { if (game.Calls.Count(c => c.StartsWith("run", StringComparison.Ordinal)) >= 12) h.Stop = true; };
         var engine = new AutoplayEngine([new EnergyActivity(game), new FullLooking()], new FakeArenaGame(() => host.UtcNow) { Energy = 1000 }, host, false);
         await engine.RunAsync(once: false, Limit());
-        Assert.DoesNotContain(host.Events, e => e.Kind == "chain");
+        Assert.Contains(host.Events, e => e.Kind == "chain");
+        Assert.Equal("classic-arena", host.Events.First(e => e.Kind == "turn").Area);
     }
 
     [Fact]
-    public async Task Energy_piled_far_over_its_cap_goes_first_and_a_full_area_does_not_end_its_chain()
+    public async Task Energy_piled_far_over_its_cap_no_longer_goes_first_limited_content_does()
     {
         // 2026-11-16: KaelStormVex sat on 561 energy while chores and full areas took each turn.
         var host = new FakeHost(Start) { Settings = new AutoplaySettings { Enabled = true, Pacing = new PacingSettings { SessionMinutes = 0 }, Energy = On(Row("farm", "Hard")) } };
@@ -150,8 +149,8 @@ public class EnergyActivityTests
         // The full area comes first in the order: without the pile it would take the first turn and break each chain.
         var engine = new AutoplayEngine([new FullLooking(), new EnergyActivity(game)], new FakeArenaGame(() => host.UtcNow) { Energy = 561 }, host, false);
         await engine.RunAsync(once: false, Limit());
-        Assert.DoesNotContain(host.Events, e => e.Kind == "chain");
-        Assert.Equal(EnergyActivity.AreaId, host.Events.First(e => e.Kind == "turn").Area);
+        Assert.Equal("classic-arena", host.Events.First(e => e.Kind == "turn").Area);
+        Assert.Contains(game.Calls, c => c.StartsWith("run", StringComparison.Ordinal));   // energy still plays: with the time that is left
     }
 
     [Fact]

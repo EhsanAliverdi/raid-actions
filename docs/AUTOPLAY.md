@@ -157,3 +157,7 @@ raid-extractor's plan/gear-optimiser.md (phases 2-8) is connected to the bot's g
   to be worn is not above the area's play threshold; 3 rounds, 2,400 runs, 240 s; the result is used only when separated (phase 5 confidence); the diagnosed cause is logged.
 - **Stage of a farming row**: a dungeon row with no stage of its own (not a push, not food, not a "whichever is open" group, not keys) plays the highest beaten stage at or above the
   policy's farming minimum win rate (`StageEconomy.Rank`, real record and the bot's timed fights in the logged table); a stage the player set is never changed.
+
+## Turn order (owner, 2026-12-07)
+
+Limited content (arenas, Hydra, Chimera, Clan Boss, Faction Wars, Doom Tower, Live Arena, Cursed City, chores, free rewards) goes before energy; energy without a quest is the last tier (`StepTier.Energy`) and gets the time that is left. Classic Arena tokens within 2 of the cap go before everything (`StepTier.NearCap`). A turn ends at its slice: energy no longer extends it. Cursed City plays only new levels (or an open quest) and at most `CursedCityMinutesPerTurn` (bot-options.json, default 10) per turn. Details: raid-extractor plan/autoplay.md, "Turn order".

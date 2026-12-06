@@ -41,6 +41,11 @@ public sealed class ClassicArenaActivity : IActivity
         }
     }
 
+    /// <summary>Tokens this close to the cap (owner 2026-12-07: "Classic Arena tokens at cap" was left undone 14 times in 8 turns) put the arena before everything else.</summary>
+    public const int NearCapMargin = 2;
+
+    public bool NearCap(PlayContext ctx) => ctx.LastResources is { } r && r.Tokens >= (r.TokenCap ?? 10) - NearCapMargin;
+
     public bool Full(PlayContext ctx) => ctx.LastResources is { } r && r.Tokens >= (r.TokenCap ?? 10) - ctx.Settings.Rules.TokenMargin;
 
     /// <summary>

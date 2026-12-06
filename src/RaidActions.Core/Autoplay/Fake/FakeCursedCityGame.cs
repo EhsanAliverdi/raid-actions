@@ -18,6 +18,9 @@ public sealed class FakeCursedCityGame : ICursedCityGame
         public bool Open { get; set; } = true;
     }
 
+    public BotOptions Options { get; set; } = new();
+    public BotOptions LoadBotOptions() => Options;
+
     public List<Level> Levels { get; } = [];
     public double Keys { get; set; } = 5;
     public int WinsUpTo { get; set; } = 99;

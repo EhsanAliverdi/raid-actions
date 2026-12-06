@@ -466,9 +466,6 @@ public sealed class LiveAutoplayHost(string dir, Action<string> print, bool watc
     private IReadOnlySet<string> _acting = new HashSet<string>();
     public void Acting(IReadOnlySet<string> areaIds) => _acting = areaIds;
 
-    private (string? Why, int Extra) _overflow;
-    public void OverflowHold(string? why, int extraMinutes) => _overflow = (why, extraMinutes);
-
     public void RestartStuckGame(string why)
     {
         Event(new AutoplayEvent(DateTime.UtcNow, "engine", "restart", "the game is stuck on a screen: restarting it (" + why + ")"));
@@ -508,8 +505,7 @@ public sealed class LiveAutoplayHost(string dir, Action<string> print, bool watc
     /// <summary>Why the turn goes on past its time (a task in progress, an open follow-up, within the planner's extra minutes); null: it ends.</summary>
     private string? TurnHeldFor(DateTime now, DateTime ends)
     {
-        // The energy overflow burn keeps the turn up to its own extra minutes (Ehsan 2026-11-29: burn it within the turn and a little more).
-        if (_overflow.Why is { } burn && _overflow.Extra > 0 && now < ends.AddMinutes(_overflow.Extra)) return $"{burn}: up to {_overflow.Extra} min more";
+        // Energy never extends a turn (owner 2026-12-07: a turn ends at its slice; the energy overflow burn's extra minutes are gone, energy gets the time that is left).
         var extra = LoadSettings().Planner.TurnExtraMinutes;
         if (extra <= 0 || now >= ends.AddMinutes(extra) || Tasks is not { } book) return null;
         IReadOnlyList<TaskRow> open;

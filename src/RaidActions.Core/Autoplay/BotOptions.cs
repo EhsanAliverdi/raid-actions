@@ -33,6 +33,12 @@ public sealed record BotOptions
     /// <summary>Doom Tower floors judged by the old simulator under "auto": the boss floors whose wave-3 opening the new engine does not play yet (floor 40, three captures, raid-extractor round 42).</summary>
     public List<int> DoomTowerOldFloors { get; init; } = [40];
 
+    /// <summary>
+    /// Owner 2026-12-07: Cursed City only plays to progress (new levels with a winning forecast) or for an open quest, and for at most this many minutes in a turn
+    /// (BlackLord65 spent a quarter of its time on 125 fights of the cleared level 25). 0: Cursed City does not play outside a quest.
+    /// </summary>
+    public int CursedCityMinutesPerTurn { get; init; } = 10;
+
     public static string PathIn(string accountOutputDir) => Path.Combine(accountOutputDir, AutoplaySettings.Folder, "bot-options.json");
 
     public static BotOptions Load(string accountOutputDir)

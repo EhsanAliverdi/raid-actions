@@ -65,15 +65,45 @@ public class CursedCityActivityTests
     }
 
     [Fact]
-    public async Task A_beaten_level_is_gated_too_and_no_champion_level_rule_blocks_it()
+    public async Task A_beaten_level_is_never_farmed_and_the_log_says_nothing_new_can_be_won()
     {
         var (host, game, engine) = Make(stopAfter: TimeSpan.FromHours(3));
-        game.Keys = 1;
-        game.Forecast = 0.2;
+        game.Keys = 5;
+        game.Forecast = 0.9;
         game.Levels.Add(new FakeCursedCityGame.Level { Number = 5, Team = [(1, false), (2, false)], Wins = 3, Open = true });
         await engine.RunAsync(once: false, Limit());
         Assert.DoesNotContain("fight 5", game.Calls);
-        Assert.Contains(host.Events, e => e.Kind == "sim" && e.Text.Contains("beaten", StringComparison.Ordinal));
+        Assert.Empty(game.Simulations);
+        Assert.Contains(host.Events, e => e.Kind == "plan" && e.Text.Contains("nothing new can be won", StringComparison.Ordinal));
+        Assert.Equal(5, game.Keys);
+    }
+
+    [Fact]
+    public async Task A_new_level_that_passes_is_played_and_the_cleared_one_below_it_is_not()
+    {
+        var (_, game, engine) = Make(stopAfter: TimeSpan.FromHours(3));
+        game.Keys = 4;
+        game.Forecast = 0.9;
+        game.WinsUpTo = 6;
+        game.Levels.Add(new FakeCursedCityGame.Level { Number = 5, Team = [(1, false)], Wins = 2 });
+        game.Levels.Add(new FakeCursedCityGame.Level { Number = 6, Team = [(1, false)] });
+        await engine.RunAsync(once: false, Limit());
+        Assert.Equal(["fight 6"], game.Calls.Where(c => c.StartsWith("fight", StringComparison.Ordinal)));
+    }
+
+    [Fact]
+    public async Task Cursed_city_stops_when_its_minutes_of_the_turn_are_used_and_logs_it()
+    {
+        var (host, game, engine) = Make(stopAfter: TimeSpan.FromHours(3));
+        host.Settings = host.Settings with { Pacing = new PacingSettings { SessionMinutes = 0, ThinkMinMs = 60_000, ThinkMaxMs = 60_000 } };
+        game.Options = new BotOptions { CursedCityMinutesPerTurn = 3 };
+        game.Keys = 20;
+        game.Forecast = 0.9;
+        for (var n = 1; n <= 10; n++) game.Levels.Add(new FakeCursedCityGame.Level { Number = n, Team = [(1, false)], Open = n == 1 });
+        await engine.RunAsync(once: false, Limit());
+        var fights = game.Calls.Count(c => c.StartsWith("fight", StringComparison.Ordinal));
+        Assert.InRange(fights, 1, 4);
+        Assert.Contains(host.Events, e => e.Kind == "cap" && e.Text.Contains("of 3 min", StringComparison.Ordinal));
     }
 
     [Fact]
@@ -91,31 +121,6 @@ public class CursedCityActivityTests
         Assert.Equal(3, host.Events.Count(e => e.Kind == "battle" && e.Text.StartsWith("Victory", StringComparison.Ordinal)));
         Assert.Equal(3, host.Last!.Areas.Single().Counters["Levels opened"]);
         Assert.Equal(0, host.Last.Areas.Single().Counters["Geared now"]);
-    }
-
-    [Fact]
-    public async Task Idle_keys_go_to_beaten_levels_with_the_strong_team_and_two_losses_end_it()
-    {
-        var (host, game, engine) = Make(stopAfter: TimeSpan.FromHours(3));
-        host.Settings = host.Settings with { Rules = new BotRules { CursedCityReplayIdleKeys = true } };
-        game.Keys = 8;
-        game.SpareTeamNotReady = true;
-        game.WinsUpTo = 0;
-        game.Levels.Add(new FakeCursedCityGame.Level { Number = 5, Team = [(1, false)], Wins = 1 });
-        await engine.RunAsync(once: false, Limit());
-        Assert.Equal(["fight 5", "fight 5"], game.Calls.Where(c => c.StartsWith("fight", StringComparison.Ordinal)));
-    }
-
-    [Fact]
-    public async Task A_level_lost_twice_is_skipped_and_the_keys_go_to_the_highest_beaten_level()
-    {
-        var (_, game, engine) = Make(stopAfter: TimeSpan.FromHours(3), cc: s => s with { GearUnused = false, LossesToSkip = 2 });
-        game.Keys = 4;
-        game.WinsUpTo = 5;
-        game.Levels.Add(new FakeCursedCityGame.Level { Number = 5, Team = [(1, false)], Wins = 1 });
-        game.Levels.Add(new FakeCursedCityGame.Level { Number = 6, Team = [(1, false)] });
-        await engine.RunAsync(once: false, Limit());
-        Assert.Equal(["fight 6", "fight 6", "fight 5", "fight 5"], game.Calls);
     }
 
     [Fact]

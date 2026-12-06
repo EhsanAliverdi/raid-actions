@@ -25,7 +25,7 @@ public class BotRound25Tests
         host.OnDelay = h => { if (h.UtcNow - start >= TimeSpan.FromMinutes(30)) h.Stop = true; };
         var fw = new FakeFactionWarsGame(() => host.UtcNow) { Delay = host.DelayAsync };
         fw.Open.Add(new FakeFactionWarsGame.Crypt { Faction = "SacredOrder", Keys = 4, HighestPassed = 10, Team = [1, 2, 3] });
-        return (host, fw, new AutoplayEngine([new ClassicArenaActivity(), new FactionWarsActivity(fw)], new FakeArenaGame(() => host.UtcNow), host, false));
+        return (host, fw, new AutoplayEngine([new ClassicArenaActivity(), new FactionWarsActivity(fw)], new FakeArenaGame(() => host.UtcNow) { Tokens = 6 }, host, false));   // tokens below the near-cap margin: the arena is no longer first by itself (owner 2026-12-07)
     }
 
     private static CancellationToken Limit() => new CancellationTokenSource(TimeSpan.FromSeconds(20)).Token;

@@ -5,6 +5,8 @@ namespace RaidActions.Autoplay;
 /// <summary>Why a step is where it is in the plan; a lower tier goes first (bot round 32, owner 26 Nov).</summary>
 public enum StepTier
 {
+    /// <summary>Classic Arena tokens within <see cref="ClassicArenaActivity.NearCapMargin"/> of the cap (owner 2026-12-07): before everything, quests included; they stop regenerating at the cap.</summary>
+    NearCap = -1,
     /// <summary>It advances an open daily / weekly / monthly / advanced quest or mission (or a follow-up task due): a quest that uses energy comes first.</summary>
     Quest = 0,
     /// <summary>It grants keys or energy that another step spends (Tag Team gives the Faction Wars keys; free rewards give energy): before its consumer.</summary>
@@ -15,6 +17,8 @@ public enum StepTier
     Expiring = 2,
     /// <summary>The rest, by value (the order on the Auto Play page).</summary>
     Value = 4,
+    /// <summary>Energy without a quest (owner 2026-12-07: limited content first, energy last): it gets the time that is left, at its cap too.</summary>
+    Energy = 5,
 }
 
 /// <summary>One step of the plan: the area that plays next, its tier and the reason in words.</summary>
@@ -45,6 +49,26 @@ public static class StepPlan
     /// <summary>Areas that spend energy: their quest steps come first inside the quest tier ("a quest that uses energy comes first").</summary>
     public static bool SpendsEnergy(string areaId) => areaId == EnergyActivity.AreaId;
 
+    /// <summary>
+    /// Areas that share a screen (owner 2026-12-07, less travel): among steps of the same tier the one on the screen the last step left goes first
+    /// (Classic Arena then Tag Team from the arena map, Live Arena beside them). Null: no shared screen.
+    /// </summary>
+    public static string? ScreenGroup(string areaId) => areaId switch
+    {
+        ClassicArenaActivity.AreaId or TagArenaActivity.AreaId or LiveArenaActivity.AreaId => "arena-map",
+        HydraActivity.AreaId or ChimeraActivity.AreaId or ClanBossActivity.AreaId => "clan-bosses",
+        FactionWarsActivity.AreaId or DoomTowerActivity.AreaId or CursedCityActivity.AreaId => "battle-menu",
+        _ => null,
+    };
+
+    /// <summary>
+    /// The content with a daily limit or a time limit that goes before energy (owner 2026-12-07): the arenas, Hydra, Chimera, Clan Boss, Faction Wars, Doom Tower,
+    /// Cursed City (progress only), Live Arena, the daily chores and the free rewards. An energy chain ends for any of them that wants to act.
+    /// </summary>
+    public static bool IsLimited(string areaId) => areaId is ClassicArenaActivity.AreaId or TagArenaActivity.AreaId or LiveArenaActivity.AreaId or HydraActivity.AreaId
+        or ChimeraActivity.AreaId or ClanBossActivity.AreaId or FactionWarsActivity.AreaId or DoomTowerActivity.AreaId or CursedCityActivity.AreaId
+        or ChoresActivity.AreaId or FreeRewardsActivity.AreaId;
+
     /// <summary>The areas whose keys or energy this area's step grants (it goes before them); when the quest asks for it or it always does.</summary>
     public static IReadOnlyList<string> Feeds(string areaId, Func<QuestNeedKind, int> questLeft) => areaId switch
     {
@@ -60,24 +84,27 @@ public static class StepPlan
     /// follow-up or a quest task due soon names (the task book); <paramref name="full"/> and <paramref name="expiring"/> say what each area's resource is.
     /// </summary>
     public static List<PlanStep> Build(IReadOnlyList<IActivity> wanting, Func<IActivity, Decision> decide, Func<QuestNeedKind, int> questLeft, IActivity? planned,
-        Func<IActivity, bool> full, Func<IActivity, bool> expiring)
+        Func<IActivity, bool> full, Func<IActivity, bool> expiring, Func<IActivity, bool>? nearCap = null, string? lastArea = null)
     {
+        var lastGroup = lastArea is null ? null : ScreenGroup(lastArea);
         var steps = new List<PlanStep>();
         foreach (var a in wanting)
         {
             var left = QuestKinds(a.Id).Where(k => questLeft(k) > 0).ToList();
-            if (planned == a) steps.Add(new PlanStep(a, StepTier.Quest, "a follow-up or a quest task of it is due"));
+            if (nearCap?.Invoke(a) == true) steps.Add(new PlanStep(a, StepTier.NearCap, "its tokens are at the cap or within " + ClassicArenaActivity.NearCapMargin + " of it: spent before everything else"));
+            else if (planned == a) steps.Add(new PlanStep(a, StepTier.Quest, "a follow-up or a quest task of it is due"));
             else if (left.Count > 0) steps.Add(new PlanStep(a, StepTier.Quest, $"it advances an open quest ({left[0]}, {questLeft(left[0])} left)"));
-            // Ehsan 2026-11-28 ("energies are piled up on all accounts"): energy at its cap goes with the quests, first among them. The 27 Nov turns ended at
-            // 217-493 of 130 energy while an open 28-battle arena quest took the turn time (165001576: 48 energy spent in 46 minutes). The other quest steps
-            // still get their turn when energy steps aside (after six in a row).
-            else if (SpendsEnergy(a.Id) && full(a)) steps.Add(new PlanStep(a, StepTier.Quest, "energy is at its cap and stops regenerating: spent before the other quests"));
+            // Owner 2026-12-07 (replacing Ehsan 2026-11-28's energy-at-cap-first rule): limited content first, energy last; it gets the time that is left. Quests that
+            // spend energy keep their place above.
+            else if (SpendsEnergy(a.Id)) steps.Add(new PlanStep(a, StepTier.Energy, full(a) ? "energy is at its cap: it gets the time the limited content leaves" : decide(a).Why));
+            // The playtime gifts and the quests read are cheap: collected whenever due (owner 2026-12-07), before the rest of the plan.
+            else if (a.Id == FreeRewardsActivity.AreaId) steps.Add(new PlanStep(a, StepTier.Producer, "a gift or the quests are due: cheap, collected whenever ready"));
             else if (full(a)) steps.Add(new PlanStep(a, StepTier.Full, "what it spends is at its cap and stops regenerating"));
             else if (expiring(a)) steps.Add(new PlanStep(a, StepTier.Expiring, "what it spends, or its open window, ends soon"));
             else steps.Add(new PlanStep(a, StepTier.Value, decide(a).Why));
         }
         // Stable order: tier, then energy quests first inside the quest tier, then the page's order.
-        var ordered = steps.Select((s, i) => (s, i)).OrderBy(x => (int)x.s.Tier).ThenBy(x => x.s.Tier == StepTier.Quest && SpendsEnergy(x.s.Area.Id) ? 0 : 1).ThenBy(x => x.i).Select(x => x.s).ToList();
+        var ordered = steps.Select((s, i) => (s, i)).OrderBy(x => (int)x.s.Tier).ThenBy(x => x.s.Tier == StepTier.Quest && SpendsEnergy(x.s.Area.Id) ? 0 : 1).ThenBy(x => x.s.Tier != StepTier.Quest && lastGroup is not null && ScreenGroup(x.s.Area.Id) == lastGroup ? 0 : 1).ThenBy(x => x.i).Select(x => x.s).ToList();
         // Producers before consumers: a producer that stands behind the consumer it feeds moves in front of it, whatever its own tier.
         for (var i = 0; i < ordered.Count; i++)
         {

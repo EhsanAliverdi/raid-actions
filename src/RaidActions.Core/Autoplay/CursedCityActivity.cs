@@ -6,6 +6,9 @@ namespace RaidActions.Autoplay;
 /// <summary>What Cursed City asks of the game (the live game: a fresh account read, Manage team's gear commands, the Cursed City screens).</summary>
 public interface ICursedCityGame
 {
+    /// <summary>The raid-actions options of this account (the Cursed City cap per turn).</summary>
+    BotOptions LoadBotOptions() => new();
+
     /// <summary>The plan from a fresh account read (<see cref="CursedCityPlanner"/>): keys, levels, the next level and its team.</summary>
     /// <param name="forQuest">A quest asks for cleared stages: a beaten level first (<see cref="CursedCityPlanner.Plan"/>).</param>
     Task<CursedCityPlan> PlanAsync(int lossesToSkip, IReadOnlySet<int> skip, bool allowRisky, string? difficulty, bool forQuest, CancellationToken ct);
@@ -100,9 +103,22 @@ public sealed class CursedCityActivity(ICursedCityGame game) : IActivity
         }
     }
 
+    /// <summary>Time this bot has spent playing Cursed City for progress (a bot is one account turn); the cap is <see cref="BotOptions.CursedCityMinutesPerTurn"/>.</summary>
+    private TimeSpan _spent;
+    private bool _capSaid;
+    /// <summary>Nothing new can be won today (the sim's verdict on every open level): not read again before this time (a new day, or 2 hours).</summary>
+    private DateTime _nothingNewUntil = DateTime.MinValue;
+    public static readonly TimeSpan NothingNewRecheck = TimeSpan.FromHours(2);
+
+    private TimeSpan Cap => TimeSpan.FromMinutes(Math.Max(0, game.LoadBotOptions().CursedCityMinutesPerTurn));
+
     public Decision Decide(PlayContext ctx)
     {
         var s = ctx.Settings.CursedCity;
+        // Owner 2026-12-07: progress only, and a share of the turn. A quest's levels are exempt (quests drive the order).
+        var gearOut = s.RemoveGearAfter && _geared.Count > 0;   // gear this bot added still comes off first
+        if (!gearOut && !ForQuest(ctx) && _spent >= Cap) return Decision.Wait(ctx.Utc.AddMinutes(30), $"Cursed City has had its {Cap.TotalMinutes:0} min of this turn");
+        if (!gearOut && !ForQuest(ctx) && ctx.Utc < _nothingNewUntil && _plan is not null) return Decision.Wait(_nothingNewUntil, "nothing new can be won (cleared levels are not farmed)");
         if (_searchWaitUntil > DateTime.MinValue && _plan is not null)
         {
             if (ctx.Utc < _searchWaitUntil) return Decision.Wait(_searchWaitUntil, "team search running in the background");
@@ -123,9 +139,24 @@ public sealed class CursedCityActivity(ICursedCityGame game) : IActivity
 
     public async Task<string> RunTurnAsync(PlayContext ctx, CancellationToken ct)
     {
+        var began = ctx.Utc;
+        try { return await PlayTurnAsync(ctx, ct); }
+        finally
+        {
+            if (!_planForQuest) _spent += ctx.Utc - began;
+            if (!_planForQuest && !_capSaid && _spent >= Cap)
+            {
+                _capSaid = true;
+                ctx.Event(AreaId, "cap", $"stops for this turn: {_spent.TotalMinutes:0.#} of {Cap.TotalMinutes:0} min used");
+            }
+        }
+    }
+
+    private async Task<string> PlayTurnAsync(PlayContext ctx, CancellationToken ct)
+    {
         var s = ctx.Settings.CursedCity;
         _planForQuest = ForQuest(ctx);
-        if (_simDay != DateOnly.FromDateTime(ctx.Utc)) { _simDay = DateOnly.FromDateTime(ctx.Utc); _sim.Clear(); _simOwnTeam.Clear(); _simRefusals.Clear(); _search.Clear(); _simFailed.Clear(); }
+        if (_simDay != DateOnly.FromDateTime(ctx.Utc)) { _nothingNewUntil = DateTime.MinValue; _simDay = DateOnly.FromDateTime(ctx.Utc); _sim.Clear(); _simOwnTeam.Clear(); _simRefusals.Clear(); _search.Clear(); _simFailed.Clear(); }
         _searchWaitUntil = DateTime.MinValue;
         _plan = await game.PlanAsync(Math.Max(1, s.LossesToSkip), _dryShown, s.TryRisky, s.Difficulty, _planForQuest, ct);
         _planAt = ctx.Utc;
@@ -137,17 +168,17 @@ public sealed class CursedCityActivity(ICursedCityGame game) : IActivity
             // The simulator chooses (highest level first, not beaten ones before beaten ones): one new team search per turn, each level once a day.
             var (chosen, searching) = await ChooseBySimAsync(s, ctx, level, ct);
             level = chosen;
+            if (level is null && !searching) _nothingNewUntil = ctx.Utc + NothingNewRecheck;
             if (searching && level is null) _searchWaitUntil = ctx.Utc + SearchRecheck;
             _plan = _plan with { Next = level };   // Decide() and the status follow the simulator's choice
             if (level is null && searching) simWhy = "team search running in the background (looking again in a minute)";
-            else if (level is null) simWhy = "no level the simulator's best team wins over " + PushThreshold.ToString("P0") + " today";
+            else if (level is null) simWhy = "nothing new can be won: no open level the simulator's best team wins over " + PushThreshold.ToString("P0") + " today (cleared levels are not farmed)";
         }
         var playable = level is not null && Spendable(s) >= Cost(level) && level.Team.Feasible && !_dryShown.Contains(level.Stage.Id);
         // Nothing to play: why, once per reason (seen 2026-10-31: a whole day without one line from Cursed City).
         var whyNot = simWhy ?? _plan.Why;
         if (!playable && whyNot != _lastWhy) ctx.Event(AreaId, "plan", $"nothing to play: {whyNot}");
         _lastWhy = playable ? null : whyNot;
-        if (ctx.Settings.Rules.CursedCityReplayIdleKeys && !_planForQuest && !playable && Spendable(s) >= 1 && _questLosses < ctx.Settings.Rules.CursedCityMaxReplayLosses) _idleUntil = ctx.Utc + IdleReplay;
 
         // Gear this bot added that the next level does not use (or all of it when no level is played now): off again.
         var keep = playable ? level!.Team.Members.Select(m => m.Id).ToHashSet() : [];
@@ -259,7 +290,9 @@ public sealed class CursedCityActivity(ICursedCityGame game) : IActivity
     private async Task<(CcLevel? Level, bool Searching)> ChooseBySimAsync(CursedCityPlaySettings s, PlayContext ctx, CcLevel? planned, CancellationToken ct)
     {
         var plan = _plan!;
-        var candidates = plan.Levels.Where(l => l.Stage.Difficulty == plan.Difficulty && l.Reachable && !l.Unbeatable && l.Team.Feasible
+        // Owner 2026-12-07: no farming of a cleared level (BlackLord played level 25 125 times); only levels not beaten yet are candidates.
+        if (planned is { Stage.Beaten: true }) planned = null;
+        var candidates = plan.Levels.Where(l => !l.Stage.Beaten && l.Stage.Difficulty == plan.Difficulty && l.Reachable && !l.Unbeatable && l.Team.Feasible
                 && !_dryShown.Contains(l.Stage.Id) && !_simFailed.Contains(l.Stage.Id) && Spendable(s) >= Cost(l))
             .OrderBy(l => l.Stage.Beaten).ThenBy(l => l.Stage.District.Contains("MainBoss", StringComparison.Ordinal))
             .ThenByDescending(l => l.Stage.Number).ThenByDescending(l => l.Stage.District).ToList();
@@ -327,14 +360,12 @@ public sealed class CursedCityActivity(ICursedCityGame game) : IActivity
     }
 
     /// <summary>The quest "Clear N Stages in the Cursed City" is open (Ehsan 2026-10-31: beaten levels pass it).</summary>
-    private bool ForQuest(PlayContext ctx) => (ctx.QuestLeft(QuestNeedKind.CursedCity) > 0 || ctx.Utc < _idleUntil) && _questLosses < ctx.Settings.Rules.CursedCityMaxReplayLosses;
+    private bool ForQuest(PlayContext ctx) => ctx.QuestLeft(QuestNeedKind.CursedCity) > 0 && _questLosses < ctx.Settings.Rules.CursedCityMaxReplayLosses;
 
     /// <summary>
     /// Keys and nothing the spare team can play (2026-11-01: 8 keys idle; Ehsan: "nothing stays at its cap"): beaten levels with the strong team, as a quest
     /// plays them, for a while; then the plain plan again, so a new rotation's open levels come first.
     /// </summary>
-    private static readonly TimeSpan IdleReplay = TimeSpan.FromHours(6);
-    private DateTime _idleUntil = DateTime.MinValue;
 
     // Quest replays lost (2026-11-01: a spare team lost a beaten level, 20 minutes a try): after Rules.CursedCityMaxReplayLosses the quest is given up.
     private int _questLosses;

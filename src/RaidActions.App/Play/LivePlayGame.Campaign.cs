@@ -200,7 +200,7 @@ public sealed partial class LivePlayGame
         public Task<int> FastAsync(IReadOnlyList<RankUpPlan> plans, IReadOnlySet<int> pool, bool dryRun, CancellationToken ct) => g.FastRankUpFoodAsync(plans, pool, dryRun, ct);
         public Task<bool> ManualAsync(RankUpPlan plan, bool dryRun, CancellationToken ct) => g.RankUpByHandAsync(plan, dryRun, ct);
         public async Task<IReadOnlyList<RaidExtractor.ChampionOut>> ChampionsAsync(CancellationToken ct) => (await g.Account(ct)).Data.Champions;
-        public Task FinishAsync(CancellationToken ct) => g.HomeAsync(LivePlayGame.Action("from the Tavern"), ct);
+        public Task FinishAsync(CancellationToken ct) => g.LeaveTavernAsync(ct);
     }
 
     private async Task<int> FastRankUpFoodAsync(IReadOnlyList<RankUpPlan> rankUps, IReadOnlySet<int> pool, bool dryRun, CancellationToken ct)
@@ -397,6 +397,28 @@ public sealed partial class LivePlayGame
     }
 
     private bool? _tavernVault;
+
+    /// <summary>
+    /// Home from the Tavern. The vault boxes are the game's one champion filter (2026-12-07: left on, the champion screen listed all 116 and a gear run
+    /// lost Lady Annabelle): switched off first.
+    /// </summary>
+    private async Task LeaveTavernAsync(CancellationToken ct)
+    {
+        if (_tavernVault != false)
+            try
+            {
+                // A Vault champion in the main slot keeps the vault boxes on (2026-12-07: the untick did not take): the slot is emptied first.
+                var (_, t0, _) = await Read(ct);
+                if (t0.Any(t => t.Kind == "tavern-deselect" && t.NotClickable is null))
+                {
+                    await Click("tavern-deselect", null, (_, _) => true, "the main slot emptied", ct);
+                    await Pause(800, ct);
+                }
+                await TavernVault(false, ct);
+            }
+            catch (PlayStopException e) { log($"autoplay: the Tavern filter's vault boxes were not switched off: {e.Message}"); }
+        await HomeAsync(Action("from the Tavern"), ct);
+    }
 
     /// <summary>
     /// The Tavern list with the vaults or without (2026-12-07): the filter opened, each vault box set, the panel closed by its Apply (or the filter again).

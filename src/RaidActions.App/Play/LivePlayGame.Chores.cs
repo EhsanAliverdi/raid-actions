@@ -146,7 +146,8 @@ public sealed partial class LivePlayGame : IChoresGame
     {
         var data = await game.Account.ReadAsync(ct);
         foreach (var c in data.Champions) _names[c.Id] = c.Name ?? $"#{c.Id}";
-        var busy = settings.Energy.Targets.SelectMany(t => t.Team).ToHashSet();
+        // The farm teams and the Sparring Pit's champion (2026-12-07 on Eli: a pit champion ticked for a vault asks "remove them from the Pit?").
+        var busy = settings.Energy.Targets.SelectMany(t => t.Team).Concat(PitHeroes()).ToHashSet();
         var moves = RaidActions.Autoplay.VaultCleanup.Pick(data.Champions, settings, data.Teams, busy);
         if (moves.Count == 0) { log("autoplay: champion list clean-up: nothing to move"); return ""; }
         var said = new List<string>();

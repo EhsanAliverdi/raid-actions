@@ -18,6 +18,7 @@ public class VaultCleanupTests
         {
             Hero(1, 3, 30), Hero(2, 4, 1), Hero(3, 3, 1, vault: true),        // stock: #1, #2 move; #3 is there already
             Hero(4, 2, 12), Hero(5, 1, 1),                                    // raw food: stays
+            Hero(8, 3, 11),                                                   // being levelled: stays
             Hero(6, 2, 20, reserve: true),                                    // food in the Reserve Vault: to the Master Vault
             Hero(7, 3, 30, locked: true),                                     // locked: never
         };

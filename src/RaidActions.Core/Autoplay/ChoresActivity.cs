@@ -386,9 +386,10 @@ public sealed class ChoresActivity(IChoresGame game) : IActivity
                 }
                 case "vaults":
                 {
-                    // Tried again after its interval whatever happened (a failed move must not repeat every turn).
-                    _vaultsAt = ctx.Utc + TimeSpan.FromHours(Math.Max(1, ctx.Settings.Vaults.EveryHours));
+                    // A failed run is tried again in 2 hours (never every turn); a run that went through, after its interval.
+                    _vaultsAt = ctx.Utc + TimeSpan.FromHours(2);
                     var moved = await game.TidyVaultsAsync(ctx.Settings, ctx.DryRun, ct);
+                    _vaultsAt = ctx.Utc + TimeSpan.FromHours(Math.Max(1, ctx.Settings.Vaults.EveryHours));
                     return moved.Length == 0 ? "" : Report(ctx, "vaults", moved);
                 }
                 case "cleanup":

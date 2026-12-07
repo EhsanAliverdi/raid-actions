@@ -10,7 +10,7 @@ public sealed record VaultMove(int Id, string Name, VaultPlace To, string Why);
 /// Who the champion list's clean-up moves (Ehsan 2026-12-07, <see cref="VaultCleanupSettings"/>), pure: food stock to <see cref="VaultCleanupSettings.FoodTo"/>,
 /// unused champions to <see cref="VaultCleanupSettings.UnusedTo"/>.
 /// <para>Food stock = food (Common/Uncommon or picked by hand, not locked, not ascended, no gear) of 3★ or more (the sets the food farm made: "all the
-/// champions we created should be moved to master vault"), and any food in the Reserve Vault (the farm cannot level it there). 1★ and 2★ food in the list
+/// champions we created should be moved to master vault"), level 1 or at its rank's maximum (food being levelled stays), and any food in the Reserve Vault (the farm cannot level it there). 1★ and 2★ food in the list
 /// stays: it is the farm's raw material. Never a champion on a team the bot plays (<c>busy</c>: the farm team, the farmers).</para>
 /// <para>Unused = in the list, not food, not locked, not active (a Legendary or Mythical while <see cref="VaultCleanupSettings.LegendaryActive"/>, or marked
 /// in <see cref="VaultCleanupSettings.ActiveIds"/>) and in no active team: the game's saved Dungeon, Arena and Clan Boss teams (areas 2, 3 and 4 of its
@@ -59,7 +59,8 @@ public static class VaultCleanup
             if (IsFood(c, settings.Energy.Food))
             {
                 if (s.FoodTo == VaultPlace.Leave || place == s.FoodTo || teams.Contains(c.Id)) continue;
-                if (c.Rank >= 3 || place == VaultPlace.Reserve)
+                // Food being levelled (past level 1, not at its rank's maximum) is the farm's work in progress: it stays.
+                if ((c.Rank >= 3 || place == VaultPlace.Reserve) && (c.Level <= 1 || FoodPlanner.Maxed(c)))
                     moves.Add(new VaultMove(c.Id, c.Name, s.FoodTo, $"food {c.Rank}* L{c.Level}"));
                 continue;
             }

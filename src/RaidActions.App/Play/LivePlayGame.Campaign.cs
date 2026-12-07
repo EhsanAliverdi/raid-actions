@@ -189,8 +189,11 @@ public sealed partial class LivePlayGame
     /// Food rank-ups (Ehsan 2026-12-07): grades 1 and 2 through Fast Rank Up, grades 3 and 4 by hand in the Tavern's Rank Up tab (FoodRankUpRunner
     /// routes, checks the food rules, counts failures and logs the summary line of each grade).
     /// </summary>
-    public Task<int> RankUpFoodAsync(IReadOnlyList<RankUpPlan> rankUps, IReadOnlySet<int> pool, bool dryRun, CancellationToken ct) =>
-        FoodRankUpRunner.RunAsync(new RankUpScreens(this), rankUps, pool.Union(_notPickable).ToHashSet(), dryRun, log, ct);
+    public Task<int> RankUpFoodAsync(IReadOnlyList<RankUpPlan> rankUps, IReadOnlySet<int> pool, bool dryRun, CancellationToken ct)
+    {
+        _tavernVault = null; // the filter as the game kept it is read again each pass (another account may have left it either way)
+        return FoodRankUpRunner.RunAsync(new RankUpScreens(this), rankUps, pool.Union(_notPickable).ToHashSet(), dryRun, log, ct);
+    }
 
     private sealed class RankUpScreens(LivePlayGame g) : IRankUpScreens
     {
@@ -344,8 +347,19 @@ public sealed partial class LivePlayGame
             await Click("tavern-deselect", null, (_, _) => true, "the main slot emptied", ct);
             await Pause(800, ct);
         }
+        // Vault champions are listed only with the filter's vault boxes on (Ehsan 2026-12-07: "take them out of the vault"); off again for a plan without them.
+        await TavernVault(champions.Any(c => (c.InVault || c.InBathhouse) && (c.Id == plan.HeroId || plan.FoodIds.Contains(c.Id))), ct);
+        if (plan.FoodIds.FirstOrDefault(FoodKept().Contains) is var keptId and > 0)
+            throw new RaidActions.Autoplay.FoodKeptException(keptId, $"{Who(keptId)} fuses another champion (kept out of the food)");
         await SelectInTavern(plan.HeroId, ct, fromTop: true);
-        foreach (var food in plan.FoodIds) await SelectInTavern(food, ct, fromTop: true);
+        // Ticks left from an entry that failed (2026-12-07 dry run: #485 stayed ticked under the next champion) are taken off first.
+        var (_, tm, _) = await Read(ct);
+        foreach (var stray in tm.Where(t => t.Kind == "tavern-hero" && t.Active && t.Note == "selected" && t.Id is { } i && i != plan.HeroId && !plan.FoodIds.Contains(i)).Select(t => t.Id!.Value).Distinct().ToList())
+        {
+            await SelectInTavern(stray, ct, fromTop: true, tick: false);
+            log($"autoplay: {Who(stray)} unticked (left from an earlier entry)");
+        }
+        foreach (var food in plan.FoodIds) await SelectInTavern(food, ct, fromTop: true, tick: true);
         await Pause(800, ct);
         var (_, t1, _) = await Read(ct);
         // Exactly the plan's champions ticked, nobody else (the game may pick material by itself): otherwise nothing is pressed.
@@ -380,6 +394,49 @@ public sealed partial class LivePlayGame
         log($"autoplay: ranked up {Who(plan.HeroId)} to {hero.Rank}*, food gone");
         await Pause(1200, ct);
         return true;
+    }
+
+    private bool? _tavernVault;
+
+    /// <summary>
+    /// The Tavern list with the vaults or without (2026-12-07): the filter opened, each vault box set, the panel closed by its Apply (or the filter again).
+    /// Known state skipped; the first time it is read from the panel.
+    /// </summary>
+    private async Task TavernVault(bool include, CancellationToken ct)
+    {
+        if (_tavernVault == include) return;
+        var (_, targets, _) = await Read(ct);
+        if (!targets.Any(t => t.Kind == "team-filter-vault"))
+        {
+            if (!targets.Any(t => t.Kind == "tavern-filter" && t.NotClickable is null))
+            {
+                if (!include) return;
+                throw new PlayStopException($"The Tavern's champion filter was not found (Vault champions cannot be listed). Screen dump: {DumpScreen("tavern filter")}");
+            }
+            await Click("tavern-filter", null, (_, scan) => scan().Targets.Any(t => t.Kind == "team-filter-vault"), "the filter shows its vault boxes", ct, within: TimeSpan.FromSeconds(6));
+            await Pause(800, ct);
+        }
+        var changed = false;
+        var (from, to) = include ? ("off", "on") : ("on", "off");
+        for (var i = 0; i < 4; i++)
+        {
+            var (_, now, _) = await Read(ct);
+            var box = now.FirstOrDefault(t => t.Kind == "team-filter-vault" && t.Note == from && t.NotClickable is null);
+            if (box is null) break;
+            await Click("team-filter-vault", t => t.Path == box.Path, (_, scan) => scan().Targets.Any(t => t.Kind == "team-filter-vault" && t.Path == box.Path && t.Note == to),
+                $"{box.Name} {(include ? "ticked" : "unticked")}", ct, within: TimeSpan.FromSeconds(5));
+            changed = true;
+        }
+        var (_, after, _) = await Read(ct);
+        var left = after.Count(t => t.Kind == "team-filter-vault" && t.Note == from);
+        log($"autoplay: Tavern filter: vaults {(include ? "included" : "left out")}{(changed ? "" : " already")}{(left > 0 ? $", {left} box(es) not set" : "")}");
+        if (after.FirstOrDefault(t => t.Kind == "tavern-filter-apply" && t.NotClickable is null) is not null)
+            await Click("tavern-filter-apply", null, (_, _) => true, "the filter closes", ct);
+        else if (after.Any(t => t.Kind == "team-filter-vault" && t.NotClickable is null))
+            await Click("tavern-filter", null, (_, _) => true, "the filter closes", ct);
+        await Pause(1200, ct);
+        if (left > 0) throw new PlayStopException($"The Tavern filter's vault boxes could not all be set. Screen dump: {DumpScreen("tavern filter boxes")}");
+        _tavernVault = include;
     }
 
     /// <summary>The Tavern's Rank Up tab on top (village → Tavern → Rank Up tab), by the shortest way from wherever the game is.</summary>

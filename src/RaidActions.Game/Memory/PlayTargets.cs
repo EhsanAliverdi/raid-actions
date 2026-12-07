@@ -122,6 +122,9 @@ public static partial class PlayTargets
     /// <summary>The Classic Arena's defence picker (seen 2026-11-16: the Defence tab's slot opens it; 4 slots under "Squad", the compact list, BTN_2 saves).</summary>
     public const string ArenaDefencePickView = "PickArenaDefenceOverlay";
 
+    /// <summary>The Tavern's warning when a fusion ingredient is ticked as food (2026-12-07).</summary>
+    public const string FuseWarningView = "FuseSacrificeConfirmationOverlay";
+
     /// <summary>Tag Team Arena's dialog and its defence picker (seen 2026-11-17: 3 squads of 4 under "Squads", the compact list, SaveButton).</summary>
     public const string TagDialogView = "Arena3x3Dialog", TagDefencePickView = "PickArena3x3DefenceOverlay";
 
@@ -349,7 +352,7 @@ public static partial class PlayTargets
         "mode-campaign", "campaign-region", "village-tavern", "village-heroes", "champion-tavern", "tavern-rankup-tab", "tavern-fast-rankup", "fastrankup-grade", "fastrankup-item",
         "fastrankup-go", "fastrankup-filter", "food-filter-apply", "village-portal", "portal-shard", "portal-summon1",
         "mode-clan", "clan-quickjoin", "clan-demonlord", "clan-hydra", "clan-chimera", "clan-difficulty", "clan-battle", "clan-collect", "clan-continue", "clan-chests", "clan-score", "clan-chest", "live-open", "live-find", "live-register", "live-reward", "resource-add", "refill-use", "live-state", "live-phase", "live-slot", "live-confirm",
-        "mode-dt", "dt-stage", "dt-final-boss", "live-badge", "pass-card", "menu-open", "menu-item", "menu-close", "reward-claim", "reward-tab", "event-card", "event-claimall", "event-close", "challenge-confirm", "wizard-next", "wizard-arrow", "mastery-tab", "mastery-open", "mastery-node", "mastery-learn", "mastery-getmax", "mastery-buy", "mastery-unlock", "village-academy", "pit-slot", "pit-hero", "pit-confirm", "dt-difficulty", "dt-difficulty-item", "battle-pause", "battle-giveup", "battle-giveup-yes", "battle-resume", "inbox-accept-loss", "village-market", "village-gems", "village-gems-spot", "village-shop", "shop-free", "shop-gift", "shop-claim", "shop-section", "shop-subtab", "village-pass", "village-challenges", "village-clan", "clan-tab", "clan-checkin", "pass-tab", "challenge-tab", "pass-claim", "market-item", "market-get", "tavern-level-tab", "tavern-hero", "tavern-deselect", "tavern-levelup", "tavern-rankup-go",
+        "mode-dt", "dt-stage", "dt-final-boss", "live-badge", "pass-card", "menu-open", "menu-item", "menu-close", "reward-claim", "reward-tab", "event-card", "event-claimall", "event-close", "challenge-confirm", "wizard-next", "wizard-arrow", "mastery-tab", "mastery-open", "mastery-node", "mastery-learn", "mastery-getmax", "mastery-buy", "mastery-unlock", "village-academy", "pit-slot", "pit-hero", "pit-confirm", "dt-difficulty", "dt-difficulty-item", "battle-pause", "battle-giveup", "battle-giveup-yes", "battle-resume", "inbox-accept-loss", "village-market", "village-gems", "village-gems-spot", "village-shop", "shop-free", "shop-gift", "shop-claim", "shop-section", "shop-subtab", "village-pass", "village-challenges", "village-clan", "clan-tab", "clan-checkin", "pass-tab", "challenge-tab", "pass-claim", "market-item", "market-get", "tavern-level-tab", "tavern-hero", "tavern-deselect", "tavern-filter", "tavern-filter-apply", "fuse-cancel", "tavern-levelup", "tavern-rankup-go",
         "village-referral", "referral-getlink", "village-cvc", "cvc-tab", "cvc-claim", "cvc-reward", "cvc-status", "loyalty-claim",
         "village-gifts", "gifts-status", "battle-info", "gift-prize", "village-quests", "quest-tab", "quest-claim-all", "quest-claim", "quest-go", "quest-tab-reward", "challenge-prize", "event-reward", "event-tab", "village-missions", "mission-item",
         "arena-tag", "tag-opponent", "tag-refresh", "arena-defence-slot", "defence-save", "noaura-confirm", "tag-tab", "pit-levelup", "brew-open", "brew-grade", "brew-item", "brew-hero", "brew-upgrade", "brew-close", "ascend-tab", "ascend-max", "ascend-go", "bg-result", "bg-running", "autoclimb-checkbox",
@@ -1959,6 +1962,10 @@ public static partial class PlayTargets
         if (t.View == "MissingResourceOverlay")
             foreach (var x in nodes.Where(x => InboxLoss.IsOkButton(x.Name) && x.Interactable is not null && x.ActiveInHierarchy && x.Screen is not null).Take(1))
                 targets.Add(Make("inbox-accept-loss", "missing resource: OK (claim, losing the rest)", x, x, null));
+        // The Tavern's "this Champion can be used to Fuse another Champion" warning (2026-12-07): only its Cancel (never Sacrifice, named Confirm).
+        if (t.View == PlayTargets.FuseWarningView)
+            foreach (var x in nodes.Where(x => x.Name == "Cancel" && x.Interactable is not null && x.ActiveInHierarchy && x.Screen is not null).Take(1))
+                targets.Add(Make("fuse-cancel", "fuse warning: Cancel", x, x, null));
         if (t.View == UiState.MessageBoxView)
             foreach (var x in nodes.Where(x => x.Name == "1" && x.Context?.Class.EndsWith(".MessageBoxButtonContext", StringComparison.Ordinal) == true && x.Interactable is not null && x.ActiveInHierarchy && x.Screen is not null).Take(1))
                 targets.Add(Make("battle-giveup-yes", "message box: second button", x, x, null));
@@ -1994,6 +2001,9 @@ public static partial class PlayTargets
                 else if (x.Name == "MaxButton" && x.Path.Contains("3_AscendTab_h", StringComparison.Ordinal)) targets.Add(Make("ascend-max", "ascend: MAX", x, x, null));
                 else if (x.Name == "AscendButton") targets.Add(Make("ascend-go", "ascend: Ascend", x, x, null));
                 else if (x.Name == "DeselectButton_h") targets.Add(Make("tavern-deselect", "tavern: empty the main slot", x, x, null));
+                // The champion list's filter (2026-12-07, manual rank-ups of Vault champions): its panel holds the vault boxes (team-filter-vault) and an Apply.
+                else if (x.Name == "HeroFilterButton_h") targets.Add(Make("tavern-filter", "tavern: champion filter", x, x, null));
+                else if (x.Name == "ApplyButton" && x.Path.Contains("Filter", StringComparison.OrdinalIgnoreCase)) targets.Add(Make("tavern-filter-apply", "tavern: filter Apply", x, x, null));
                 else if (x.Name == "LevelUpButton") targets.Add(Make("tavern-levelup", "tavern: Upgrade", x, x, null));
                 // The Rank Up tab's own button (manual rank-ups of grades 3 and 4, 2026-12-07; the name is the Upgrade Level tab's pattern, to confirm live).
                 else if (x.Name is "RankUpButton" or "RankUpButton_h" && x.Path.Contains("RankUp", StringComparison.OrdinalIgnoreCase)

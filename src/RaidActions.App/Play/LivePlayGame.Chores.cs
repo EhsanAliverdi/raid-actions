@@ -137,7 +137,44 @@ public sealed partial class LivePlayGame : IChoresGame
     }
 
     /// <summary>A champion clicked in the Tavern's list (scrolled to: the 1-stars are far down).</summary>
-    private async Task SelectInTavern(int id, CancellationToken ct, bool fromTop = false)
+    /// <summary>
+    /// After a tick in the Tavern: the game's "this Champion can be used to Fuse another Champion" warning is cancelled (never Sacrifice), the champion kept
+    /// out of the food for good (output autoplayuse-kept.json) and the rank-up skipped.
+    /// </summary>
+    private async Task FuseWarning(int id, CancellationToken ct)
+    {
+        await Pause(500, ct);
+        var (s, _, _) = await Read(ct);
+        if (!Has(s, PlayTargets.FuseWarningView)) return;
+        var dump = DumpScreen("fuse warning");
+        await Click("fuse-cancel", null, (s2, _) => !Has(s2, PlayTargets.FuseWarningView), "the fuse warning closes", ct, within: TimeSpan.FromSeconds(5));
+        await Pause(600, ct);
+        KeepFromFood(id);
+        throw new RaidActions.Autoplay.FoodKeptException(id, $"{Who(id)} can be used to fuse another champion (the game's warning, cancelled): kept out of the food from now on. Screen dump: {dump}");
+    }
+
+    private HashSet<int>? _foodKept;
+    private string FoodKeptFile => Path.Combine(ExtractorOutput, "autoplay", "fuse-kept.json");
+
+    public IReadOnlySet<int> FoodKept()
+    {
+        if (_foodKept is null)
+        {
+            try { _foodKept = File.Exists(FoodKeptFile) ? System.Text.Json.JsonSerializer.Deserialize<HashSet<int>>(File.ReadAllText(FoodKeptFile)) ?? [] : []; }
+            catch (Exception e) when (e is IOException or System.Text.Json.JsonException) { _foodKept = []; }
+        }
+        return _foodKept;
+    }
+
+    private void KeepFromFood(int id)
+    {
+        if (!((HashSet<int>)FoodKept()).Add(id)) return;
+        Directory.CreateDirectory(Path.GetDirectoryName(FoodKeptFile)!);
+        File.WriteAllText(FoodKeptFile, System.Text.Json.JsonSerializer.Serialize(_foodKept!.Order()));
+        log($"autoplay: {Who(id)} kept out of the food (it fuses another champion)");
+    }
+
+    private async Task SelectInTavern(int id, CancellationToken ct, bool fromTop = false, bool? tick = null)
     {
         bool Mine(UiTarget t) => t.Kind == "tavern-hero" && t.Id == id;
         var (w, why) = Game.Window.GameWindow.Find();
@@ -163,16 +200,33 @@ public sealed partial class LivePlayGame : IChoresGame
             }
         }
         string? last = null, refused = null;
-        for (var i = 0; i < (fromTop ? 30 : 16); i++)
+        ClientRect? lastRect = null;
+        var misses = 0;
+        for (var i = 0; i < (fromTop ? 40 : 24); i++)
         {
             var (_, targets, _) = await Read(ct);
             var row = Pick(targets);
+            // The list glides on after a wheel turn (2026-12-07: a click on a moving tile missed it): clicked only when the tile stands still.
+            if (row is { NotClickable: null } && row.Rect != lastRect)
+            {
+                lastRect = row.Rect;
+                await Pause(400, ct);
+                continue;
+            }
             if (row is { NotClickable: null })
             {
                 await Click("tavern-hero", t => Mine(t) && t.NotClickable is null, (_, _) => true, $"{Who(id)} selected", ct);
+                await FuseWarning(id, ct);
                 await Pause(700, ct);
-                return;
+                if (tick is null) return;
+                var (_, after, _) = await Read(ct);
+                if (Pick(after) is { } now && (now.Note == "selected") == tick) return;
+                if (++misses > 2) throw new PlayStopException($"{Who(id)} was clicked but is still {(tick == true ? "not ticked" : "ticked")}. Screen dump: {DumpScreen("tavern tick")}");
+                log($"autoplay: {Who(id)} not {(tick == true ? "ticked" : "unticked")} by the click; again");
+                lastRect = null;
+                continue;
             }
+            lastRect = null;
             if (row is not null) refused = row.NotClickable;
             var visible = Visible(targets);
             if (fromTop && visible == last) break;   // the end of the list

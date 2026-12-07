@@ -133,4 +133,31 @@ public class FoodRankUpRunnerTests
             FoodRankUpRunner.Summary(4, "manual", 31, 2, 29, ["27 not due", "#5 failed"], false));
         Assert.Equal("autoplay: food rank-up grade 3 (manual): at max before 0, ranked 0, left 0", FoodRankUpRunner.Summary(3, "manual", 0, 0, 0, [], false));
     }
+
+    [Fact]
+    public void Stuck_food_eats_its_own_grade_newest_kept_vault_eaten_first()
+    {
+        var roster = new List<ChampionOut>
+        {
+            Hero(1, 3, 30), Hero(2, 3, 30), Hero(3, 3, 30), Hero(4, 3, 30) with { InVault = true }, Hero(5, 3, 30), // one group of 4, #5 left
+            Hero(6, 3, 30, "Rare"), Hero(7, 3, 12), Hero(8, 3, 30, locked: true),                                 // never eaten
+            Hero(9, 4, 40), Hero(10, 4, 40), Hero(11, 4, 40), Hero(12, 4, 40),                                    // 4 of grade 4: not enough
+            Hero(20, 3, 30), Hero(21, 3, 1),                                                                      // #20 is planned
+        };
+        var pool = roster.Select(c => c.Id).ToHashSet();
+        var plans = FoodRankUpRunner.StuckPlans(roster, pool, [new RankUpPlan(20, 3, [21])]);
+        var only = Assert.Single(plans);
+        Assert.Equal(5, only.HeroId);
+        Assert.Equal(3, only.Rank);
+        Assert.Equal([4, 1, 2], only.FoodIds);
+        Assert.Null(FoodRankUpRunner.Refuse(only, roster, pool));
+        Assert.Contains("level 12", FoodRankUpRunner.Refuse(new(5, 3, [7, 1, 2]), roster, pool));
+    }
+
+    [Fact]
+    public void Stuck_plans_stop_at_the_pass_limit()
+    {
+        var roster = Enumerable.Range(1, 40).Select(i => Hero(i, 3, 30)).ToList();
+        Assert.Equal(FoodRankUpRunner.MaxStuckPerPass, FoodRankUpRunner.StuckPlans(roster, roster.Select(c => c.Id).ToHashSet(), []).Count);
+    }
 }

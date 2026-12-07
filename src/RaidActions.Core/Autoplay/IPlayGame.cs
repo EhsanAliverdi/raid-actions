@@ -110,6 +110,15 @@ public sealed record StageForecast(double WinRate, string Text);
 /// <summary>The game is not where it should be, or a check failed: nothing more is clicked in this turn.</summary>
 public sealed class PlayStopException(string message) : Exception(message);
 
+/// <summary>
+/// A food champion the game guards (2026-12-07: "This Champion can be used to Fuse another Champion. Are you sure you want to sacrifice this Champion?"):
+/// the warning was cancelled, the champion is kept out of the food from now on, and the rank-up is skipped (not a failure).
+/// </summary>
+public sealed class FoodKeptException(int heroId, string message) : Exception(message)
+{
+    public int HeroId { get; } = heroId;
+}
+
 /// <summary>Bot round 40: a gear move stopped between pieces because the banner asked (Stop, Next account); not an error.</summary>
 public sealed class AreaInterruptedException(string message) : Exception(message);
 

@@ -93,6 +93,9 @@ public interface IEnergyGame : IGearDropGame
     /// <summary>The 3-star rows' sweeps as saved (stages left behind, misses in a row, a stop), by row id; empty when none is saved.</summary>
     IReadOnlyDictionary<string, ThreeStarState> LoadThreeStars() => new Dictionary<string, ThreeStarState>();
 
+    /// <summary>Champions never eaten (the game warned they fuse another champion; see <see cref="FoodKeptException"/>).</summary>
+    IReadOnlySet<int> FoodKept() => new HashSet<int>();
+
     /// <summary>Saves the 3-star rows' sweeps (kept across a restart and for days: a sweep through a difficulty takes many).</summary>
     void SaveThreeStars(IReadOnlyDictionary<string, ThreeStarState> states) { }
 
@@ -778,6 +781,31 @@ public sealed class EnergyActivity(IEnergyGame game) : IActivity
         return runs > 1 ? $"{done} ({runs} runs from the result screen)" : done;
     }
 
+    /// <summary>One food rank-up pass (Fast Rank Up for grades 1 and 2, by hand for 3 and 4); a pass that ranks nothing pauses rank-ups for a while.</summary>
+    private async Task<string> RankUpPass(PlayContext ctx, IReadOnlyList<RankUpPlan> rankUps, IReadOnlySet<int> pool, CancellationToken ct)
+    {
+        await ctx.ThinkAsync(ct);
+        int done;
+        try { done = await game.RankUpFoodAsync(rankUps, pool, ctx.DryRun, ct); }
+        catch (Exception e) when (e is not OperationCanceledException)
+        {
+            // A rank-up that cannot be done (a screen not as expected) pauses rank-ups, never the farm or the other areas.
+            _rankUpBlockedUntil = ctx.Utc + FoodRankUpRunner.PauseAfterFailure;
+            ctx.Event(AreaId, "error", $"food rank-ups paused for {FoodRankUpRunner.PauseAfterFailure.TotalMinutes:0} minutes: {e.Message}");
+            await game.ReadAccountAsync(ct);
+            return "";
+        }
+        _rankedUp += done;
+        var due = string.Join(", ", rankUps.Select(r => $"#{r.HeroId} {r.Rank}*"));
+        ctx.Event(AreaId, ctx.DryRun ? "dry-run" : "rankup", done > 0
+            ? $"ranked up {done} food champion(s) ({due})"
+            : $"no rank-up done ({rankUps.Count} due: {due}){(ctx.DryRun ? ": dry run" : "")}");
+        if (done == 0) _rankUpBlockedUntil = ctx.Utc + FoodRankUpRunner.PauseAfterFailure;
+        _account = await game.ReadAccountAsync(ct);
+        _accountAt = ctx.Utc;
+        return done > 0 ? $"rank-up: {done} food" : "";
+    }
+
     private async Task<string> OneStep(PlayContext ctx, CancellationToken ct)
     {
         NewDay(ctx);
@@ -808,32 +836,25 @@ public sealed class EnergyActivity(IEnergyGame game) : IActivity
         var plan = EnergyPlanner.Plan(Effective(ctx, world), world, EnergyPlanOrder.Rank);
         Publish(ctx, plan, world);
         _plan = plan;
+        // Stuck food (Ehsan 2026-12-07, "option 1"): grade 3 and 4 food at its maximum with no never levelled food for it eats its own kind, also when
+        // the planner has no rank-up due. Every team's farmers are kept out.
+        if (plan.Step != EnergyStep.RankUp && s.Food.RankUp && ctx.Utc >= _rankUpBlockedUntil)
+        {
+            var farmers = s.Targets.SelectMany(t => t.Team).ToHashSet();
+            var kept = game.FoodKept();
+            var pool0 = (_account.Champions ?? []).Where(c => FoodPlanner.IsFood(c, s.Food, farmers) && !kept.Contains(c.Id)).Select(c => c.Id).ToHashSet();
+            if (FoodRankUpRunner.StuckPlans(_account.Champions ?? [], pool0, []) is { Count: > 0 } stuck)
+                return await RankUpPass(ctx, stuck, pool0, ct);
+        }
         switch (plan.Step)
         {
             case EnergyStep.RankUp:
             {
                 var row = plan.Rows[^1].Target;
-                var pool = (_account.Champions ?? []).Where(c => FoodPlanner.IsFood(c, s.Food, row.Team)).Select(c => c.Id).ToHashSet();
-                await ctx.ThinkAsync(ct);
-                int done;
-                try { done = await game.RankUpFoodAsync(plan.Food!.RankUps, pool, ctx.DryRun, ct); }
-                catch (Exception e) when (e is not OperationCanceledException)
-                {
-                    // A rank-up that cannot be done (a screen not as expected) pauses rank-ups, never the farm or the other areas.
-                    _rankUpBlockedUntil = ctx.Utc + FoodRankUpRunner.PauseAfterFailure;
-                    ctx.Event(AreaId, "error", $"food rank-ups paused for {FoodRankUpRunner.PauseAfterFailure.TotalMinutes:0} minutes: {e.Message}");
-                    await game.ReadAccountAsync(ct);
-                    return "";
-                }
-                _rankedUp += done;
-                var due = string.Join(", ", plan.Food.RankUps.Select(r => $"#{r.HeroId} {r.Rank}*"));
-                ctx.Event(AreaId, ctx.DryRun ? "dry-run" : "rankup", done > 0
-                    ? $"ranked up {done} food champion(s) ({due})"
-                    : $"no rank-up done ({plan.Food.RankUps.Count} due: {due}){(ctx.DryRun ? ": dry run" : "")}");
-                if (done == 0) _rankUpBlockedUntil = ctx.Utc + FoodRankUpRunner.PauseAfterFailure;
-                _account = await game.ReadAccountAsync(ct);
-                _accountAt = ctx.Utc;
-                return done > 0 ? $"rank-up: {done} food" : "";
+                var farmers = s.Targets.SelectMany(t => t.Team).Concat(row.Team).ToHashSet();
+                var kept = game.FoodKept();
+                var pool = (_account.Champions ?? []).Where(c => FoodPlanner.IsFood(c, s.Food, farmers) && !kept.Contains(c.Id)).Select(c => c.Id).ToHashSet();
+                return await RankUpPass(ctx, [.. plan.Food!.RankUps, .. FoodRankUpRunner.StuckPlans(_account.Champions ?? [], pool, plan.Food.RankUps)], pool, ct);
             }
             case EnergyStep.Summon:
             {

@@ -49,8 +49,6 @@ public static class FoodRankUpRunner
         if (hero.Rank != plan.Rank) return $"#{plan.HeroId} is rank {hero.Rank}, the plan says {plan.Rank}";
         if (!pool.Contains(hero.Id)) return $"#{hero.Id} is not food";
         if (hero.Locked) return $"#{hero.Id} is locked";
-        // The Tavern lists no champion that is in the Vault (2026-12-07 dry run: #12 and #75 and all their food were there and "not found").
-        if (hero.InVault) return $"#{hero.Id} is in the Vault";
         if (!FoodPlanner.Maxed(hero)) return $"#{hero.Id} is level {hero.Level}, not at its rank's maximum";
         if (plan.FoodIds.Count == 0) return $"#{hero.Id} has no food in the plan";
         if (plan.FoodIds.Distinct().Count() != plan.FoodIds.Count) return $"#{hero.Id}: a food champion is named twice";
@@ -60,13 +58,42 @@ public static class FoodRankUpRunner
             if (!byId.TryGetValue(id, out var f)) return $"food #{id} is not in the account";
             if (!pool.Contains(id)) return $"food #{id} is not in the food pool";
             if (f.Locked) return $"food #{id} is locked";
-            if (f.InVault) return $"food #{id} is in the Vault";
             if (!IsFoodRarity(f.Rarity)) return $"food #{id} is {f.Rarity ?? "of unknown rarity"}: only Common and Uncommon are eaten";
-            if (f.Level > 1) return $"food #{id} is level {f.Level}, never levelled food only";
+            // Never levelled food, or (Ehsan 2026-12-07, "option 1") a champion stuck at its rank's maximum: partly levelled food is never eaten.
+            if (f.Level > 1 && !FoodPlanner.Maxed(f)) return $"food #{id} is level {f.Level}: only never levelled food or food at its rank's maximum";
             if (f.Rank != plan.Rank) return $"food #{id} is rank {f.Rank}, not {plan.Rank}";
             if (f.Ascension != 0 || f.Artifacts.Count > 0) return $"food #{id} is ascended or wears gear";
         }
         return null;
+    }
+
+    /// <summary>How many rank-ups of stuck champions one pass does at most (each is about 40 seconds in the Tavern).</summary>
+    public const int MaxStuckPerPass = 6;
+
+    /// <summary>
+    /// Stuck food eats stuck food (Ehsan 2026-12-07, "option 1"): Common and Uncommon food of grade 3 or 4 at its rank's maximum that the planner left
+    /// (no never levelled food for it), grouped: one champion ranked up with as many others of its grade as its rank. The vaults count (the Tavern's
+    /// filter lists them); champions outside a vault are ranked up first, and the highest ids (the newest) are kept as the champion of a group.
+    /// </summary>
+    public static List<RankUpPlan> StuckPlans(IReadOnlyList<ChampionOut> champions, IReadOnlySet<int> pool, IReadOnlyCollection<RankUpPlan> planned, int max = MaxStuckPerPass)
+    {
+        var taken = planned.SelectMany(p => p.FoodIds.Append(p.HeroId)).ToHashSet();
+        var plans = new List<RankUpPlan>();
+        foreach (var grade in new[] { 3, 4 })
+        {
+            var stuck = champions.Where(c => c.Rank == grade && FoodPlanner.Maxed(c) && pool.Contains(c.Id) && !taken.Contains(c.Id) && !c.Locked
+                    && c.Ascension == 0 && c.Artifacts.Count == 0 && IsFoodRarity(c.Rarity))
+                .OrderBy(c => c.InVault || c.InBathhouse).ThenByDescending(c => c.Id).ToList();
+            while (stuck.Count >= grade + 1 && plans.Count < max)
+            {
+                var hero = stuck[0];
+                var food = stuck.Skip(1).OrderByDescending(c => c.InVault || c.InBathhouse).ThenBy(c => c.Id).Take(grade).ToList();
+                plans.Add(new RankUpPlan(hero.Id, grade, [.. food.Select(c => c.Id)]));
+                stuck.Remove(hero);
+                foreach (var f in food) stuck.Remove(f);
+            }
+        }
+        return plans;
     }
 
     public static bool IsFoodRarity(string? rarity) =>
@@ -125,6 +152,11 @@ public static class FoodRankUpRunner
                         if (await screens.ManualAsync(plan, dryRun, ct)) { ranked++; done++; }
                         else if (dryRun) ranked++;
                         failuresInARow = 0;
+                    }
+                    catch (FoodKeptException e)
+                    {
+                        why.Add($"#{plan.HeroId} skipped: {e.Message}");
+                        log($"autoplay: manual rank-up of #{plan.HeroId} skipped: {e.Message}");
                     }
                     catch (PlayStopException e)
                     {

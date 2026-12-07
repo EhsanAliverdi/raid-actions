@@ -843,7 +843,7 @@ public sealed class EnergyActivity(IEnergyGame game) : IActivity
             var farmers = s.Targets.SelectMany(t => t.Team).ToHashSet();
             var kept = game.FoodKept();
             var pool0 = (_account.Champions ?? []).Where(c => FoodPlanner.IsFood(c, s.Food, farmers) && !kept.Contains(c.Id)).Select(c => c.Id).ToHashSet();
-            if (FoodRankUpRunner.StuckPlans(_account.Champions ?? [], pool0, []) is { Count: > 0 } stuck)
+            if (FoodRankUpRunner.StuckPlans(_account.Champions ?? [], pool0, [], training: s.Food.Training, keepMaxed3: s.Food.HoldSets3 + 1) is { Count: > 0 } stuck)
                 return await RankUpPass(ctx, stuck, pool0, ct);
         }
         switch (plan.Step)
@@ -854,7 +854,7 @@ public sealed class EnergyActivity(IEnergyGame game) : IActivity
                 var farmers = s.Targets.SelectMany(t => t.Team).Concat(row.Team).ToHashSet();
                 var kept = game.FoodKept();
                 var pool = (_account.Champions ?? []).Where(c => FoodPlanner.IsFood(c, s.Food, farmers) && !kept.Contains(c.Id)).Select(c => c.Id).ToHashSet();
-                return await RankUpPass(ctx, [.. plan.Food!.RankUps, .. FoodRankUpRunner.StuckPlans(_account.Champions ?? [], pool, plan.Food.RankUps)], pool, ct);
+                return await RankUpPass(ctx, [.. plan.Food!.RankUps, .. FoodRankUpRunner.StuckPlans(_account.Champions ?? [], pool, plan.Food.RankUps, training: s.Food.Training, keepMaxed3: s.Food.HoldSets3 + 1)], pool, ct);
             }
             case EnergyStep.Summon:
             {

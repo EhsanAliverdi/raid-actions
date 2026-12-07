@@ -75,15 +75,21 @@ public static class FoodRankUpRunner
     /// (no never levelled food for it), grouped: one champion ranked up with as many others of its grade as its rank. The vaults count (the Tavern's
     /// filter lists them); champions outside a vault are ranked up first, and the highest ids (the newest) are kept as the champion of a group.
     /// </summary>
-    public static List<RankUpPlan> StuckPlans(IReadOnlyList<ChampionOut> champions, IReadOnlySet<int> pool, IReadOnlyCollection<RankUpPlan> planned, int max = MaxStuckPerPass)
+    /// <param name="training">
+    /// Training stock on (<see cref="FoodSettings.Training"/>): only grade 3 (a level-40 4★ is a ready set's champion, never eaten), and the oldest
+    /// <paramref name="keepMaxed3"/> level-30 3★ are kept (the held 3★ sets' champions and one more for the food on its way).
+    /// </param>
+    public static List<RankUpPlan> StuckPlans(IReadOnlyList<ChampionOut> champions, IReadOnlySet<int> pool, IReadOnlyCollection<RankUpPlan> planned, int max = MaxStuckPerPass,
+        bool training = false, int keepMaxed3 = 0)
     {
         var taken = planned.SelectMany(p => p.FoodIds.Append(p.HeroId)).ToHashSet();
         var plans = new List<RankUpPlan>();
-        foreach (var grade in new[] { 3, 4 })
+        foreach (var grade in training ? new[] { 3 } : new[] { 3, 4 })
         {
-            var stuck = champions.Where(c => c.Rank == grade && FoodPlanner.Maxed(c) && pool.Contains(c.Id) && !taken.Contains(c.Id) && !c.Locked
-                    && c.Ascension == 0 && c.Artifacts.Count == 0 && IsFoodRarity(c.Rarity))
-                .OrderBy(c => c.InVault || c.InBathhouse).ThenByDescending(c => c.Id).ToList();
+            var all = champions.Where(c => c.Rank == grade && FoodPlanner.Maxed(c) && pool.Contains(c.Id) && !taken.Contains(c.Id) && !c.Locked
+                    && c.Ascension == 0 && c.Artifacts.Count == 0 && IsFoodRarity(c.Rarity)).ToList();
+            var kept = training ? all.OrderBy(c => c.Id).Take(keepMaxed3).Select(c => c.Id).ToHashSet() : [];
+            var stuck = all.Where(c => !kept.Contains(c.Id)).OrderBy(c => c.InVault || c.InBathhouse).ThenByDescending(c => c.Id).ToList();
             while (stuck.Count >= grade + 1 && plans.Count < max)
             {
                 var hero = stuck[0];

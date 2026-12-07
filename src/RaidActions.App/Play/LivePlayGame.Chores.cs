@@ -138,6 +138,30 @@ public sealed partial class LivePlayGame : IChoresGame
 
     /// <summary>A champion clicked in the Tavern's list (scrolled to: the 1-stars are far down).</summary>
     /// <summary>
+    /// The champion list's clean-up (Ehsan 2026-12-07): <see cref="RaidActions.Autoplay.VaultCleanup.Pick"/> on the account as it is now, then the vault moves of
+    /// the remove-gear command (through the Reserve Vault, which takes any gear off: "gear loss is fine"): to the Master Vault, to the Reserve Vault. A dry run
+    /// shows the moves, presses nothing.
+    /// </summary>
+    public async Task<string> TidyVaultsAsync(RaidExtractor.Autoplay.AutoplaySettings settings, bool dryRun, CancellationToken ct)
+    {
+        var data = await game.Account.ReadAsync(ct);
+        foreach (var c in data.Champions) _names[c.Id] = c.Name ?? $"#{c.Id}";
+        var busy = settings.Energy.Targets.SelectMany(t => t.Team).ToHashSet();
+        var moves = RaidActions.Autoplay.VaultCleanup.Pick(data.Champions, settings, data.Teams, busy);
+        if (moves.Count == 0) { log("autoplay: champion list clean-up: nothing to move"); return ""; }
+        var said = new List<string>();
+        foreach (var group in moves.GroupBy(m => m.To))
+        {
+            var where = group.Key == RaidExtractor.Autoplay.VaultPlace.Master ? "master" : "reserve";
+            foreach (var m in group) log($"autoplay: clean-up: {Who(m.Id)} to the {(where == "master" ? "Master" : "Reserve")} Vault ({m.Why})");
+            string[] args = ["remove-gear", .. group.Select(m => m.Id.ToString(System.Globalization.CultureInfo.InvariantCulture)), "--then", where, .. (dryRun ? new[] { "--dry-run" } : [])];
+            await RunCommand(args, ct);
+            said.Add($"{group.Count()} to the {(where == "master" ? "Master" : "Reserve")} Vault");
+        }
+        return $"champion list clean-up{(dryRun ? " (dry run)" : "")}: {string.Join(", ", said)}";
+    }
+
+    /// <summary>
     /// After a tick in the Tavern: the game's "this Champion can be used to Fuse another Champion" warning is cancelled (never Sacrifice), the champion kept
     /// out of the food for good (output autoplayuse-kept.json) and the rank-up skipped.
     /// </summary>

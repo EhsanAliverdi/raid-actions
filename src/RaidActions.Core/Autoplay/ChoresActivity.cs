@@ -35,6 +35,9 @@ public interface IChoresGame : IRefillGame
     /// </summary>
     Task<GemMineOutcome> CollectGemMineAsync(bool dryRun, CancellationToken ct) => Task.FromResult(GemMineOutcome.NotSupported);
 
+    /// <summary>The champion list's clean-up (<see cref="VaultCleanup"/>): food to its vault, unused champions to theirs; what was moved, "" when nothing.</summary>
+    Task<string> TidyVaultsAsync(AutoplaySettings settings, bool dryRun, CancellationToken ct) => Task.FromResult("");
+
     /// <summary>
     /// When the Market refreshes next, from the game (the last refresh time in the account's Market data plus the static refresh period, UTC): a memory read, no
     /// input. Null when it cannot be read (the fixed interval of the settings is used then).
@@ -215,7 +218,7 @@ public sealed class ChoresActivity(IChoresGame game) : IActivity
     /// <summary>The job due now, or null; the quests' first.</summary>
     private static string JobLabel(string job) => job switch
     {
-        "masteries" => "champion masteries", "cleanup" => "gear clean-up", "putback" => "champions back to the vault", "market" => "market shards",
+        "masteries" => "champion masteries", "cleanup" => "gear clean-up", "vaults" => "champion list clean-up", "putback" => "champions back to the vault", "market" => "market shards",
         "referral" => "referral link", "level" => "Tavern level-up", "attempts" or "piece" or "advised" => "gear upgrades", "dots" => "red dots in the village",
         "clan" => "joining a clan", "checkin" => "clan check-in", "inbox" => "inbox items about to expire", "pass" => "pass rewards", "pit" => "Sparring Pit",
         "free" => "free items", "gems" => "gem Mine", "cvc" => "Clan vs Clan rewards", _ => job,
@@ -257,6 +260,8 @@ public sealed class ChoresActivity(IChoresGame game) : IActivity
         if (s.ArtifactUpgrades && ctx.Utc >= _upgradeAt && Open(ctx, "advised")) return "advised";
         // Clan vs Clan rewards (Ehsan 2026-11-19: "there are Clan vs Clan rewards you can collect"): looked at every 6 hours, after the other jobs.
         if (ctx.Utc >= _cvcAt && Open(ctx, "cvc")) return "cvc";
+        // The champion list's clean-up (Ehsan 2026-12-07): food to the Master Vault, unused champions to the Reserve Vault, once a day by default.
+        if (ctx.Settings.Vaults.Enabled && ctx.Utc >= _vaultsAt && Open(ctx, "vaults")) return "vaults";
         return null;
     }
 
@@ -292,10 +297,10 @@ public sealed class ChoresActivity(IChoresGame game) : IActivity
 
     private sealed record Saved(DateTime Market, DateTime Upgrade, DateTime Free, DateTime Inbox, DateTime Pass, DateTime Pit, Dictionary<string, DateTime> Paused, DateTime Clan = default,
         DateOnly? CheckIn = null, DateOnly? Cleanup = null, DateTime CheckInNext = default, DateTime CvcAt = default, Dictionary<string, DateTime>? NotClaimable = null,
-        Dictionary<string, int>? DotClaims = null, List<string>? EmptyRun = null, DateOnly? DotsNotedDay = null, Dictionary<string, int>? EmptyStreak = null, DateTime GemsAt = default);
+        Dictionary<string, int>? DotClaims = null, List<string>? EmptyRun = null, DateOnly? DotsNotedDay = null, Dictionary<string, int>? EmptyStreak = null, DateTime GemsAt = default, DateTime VaultsAt = default);
 
     private DateOnly? _checkInDay, _cleanupDay;
-    private DateTime _cvcAt;
+    private DateTime _cvcAt, _vaultsAt;
     private DateTime _checkInNext, _dotsAt;
     private readonly Dictionary<string, DateOnly> _dotsNoted = [];
 
@@ -305,7 +310,7 @@ public sealed class ChoresActivity(IChoresGame game) : IActivity
 
     // The checks' next times kept for the next bot on the account (2026-11-06: each rotation restarted the bot and every reward page was opened again).
     public string? SaveState() => System.Text.Json.JsonSerializer.Serialize(new Saved(_marketAt, _upgradeAt, _freeAt, _inboxAt, _passAt, _pitAt, new(_paused), _clanAt, _checkInDay, _cleanupDay,
-        _checkInNext, _cvcAt, new(_notClaimable), new(_dotClaims), [.. _emptyRun], null, new(_emptyStreak), _gemsAt), AutoplayJson.Options);
+        _checkInNext, _cvcAt, new(_notClaimable), new(_dotClaims), [.. _emptyRun], null, new(_emptyStreak), _gemsAt, _vaultsAt), AutoplayJson.Options);
 
     public void LoadState(string json, DateTime utc)
     {
@@ -315,7 +320,7 @@ public sealed class ChoresActivity(IChoresGame game) : IActivity
         foreach (var (k, v) in s.Paused) _paused[k] = v;
         // Bot round 7: what the last bot learnt about the dots and the timed visits (a restart used to forget them: the Pass, the clan check-in and the
         // Clan vs Clan page were opened again at every start, 9 of 29 starts the pass visit claimed nothing).
-        (_checkInNext, _cvcAt, _gemsAt) = (s.CheckInNext, s.CvcAt, s.GemsAt);
+        (_checkInNext, _cvcAt, _gemsAt, _vaultsAt) = (s.CheckInNext, s.CvcAt, s.GemsAt, s.VaultsAt);
         // A hold never runs past the next UTC reset now (2026-11-29); one that does was saved under the old 3-day rule: dropped, the dot is visited again.
         foreach (var (k, v) in s.NotClaimable ?? []) if (v <= utc.Date.AddDays(1)) _notClaimable[k] = v;
         foreach (var (k, v) in s.DotClaims ?? []) _dotClaims[k] = v;
@@ -378,6 +383,13 @@ public sealed class ChoresActivity(IChoresGame game) : IActivity
                     _paused["putback"] = ctx.Utc + TimeSpan.FromMinutes(30);
                     var done = await game.PutBackAsync(PutBackAfter, ctx.DryRun, ct);
                     return done.Length == 0 ? "" : Report(ctx, "putback", done);
+                }
+                case "vaults":
+                {
+                    // Tried again after its interval whatever happened (a failed move must not repeat every turn).
+                    _vaultsAt = ctx.Utc + TimeSpan.FromHours(Math.Max(1, ctx.Settings.Vaults.EveryHours));
+                    var moved = await game.TidyVaultsAsync(ctx.Settings, ctx.DryRun, ct);
+                    return moved.Length == 0 ? "" : Report(ctx, "vaults", moved);
                 }
                 case "cleanup":
                 {

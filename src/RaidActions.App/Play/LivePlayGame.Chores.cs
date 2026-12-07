@@ -1343,9 +1343,11 @@ public sealed partial class LivePlayGame : IChoresGame
             if (Top(await ReadState(ct)) != PlayTargets.ShopView) { log("autoplay: the Shop closed under an offer: its walk ends here"); break; }
             await Click("shop-section", t => t.Note == section, (_, _) => true, $"the Shop's {section}", ct);
             await Pause(1500, ct);
-            claimed += await ClaimShopFree(dryRun, ct);
+            var onPage = await ClaimShopFree(dryRun, ct);
+            claimed += onPage;
             // Only the tabs with a red dot, plus every tab once a day (2026-11-20: all 11 tabs every visit took 30 s).
             var fullWalk = _shopWalkDay != DateOnly.FromDateTime(DateTime.UtcNow);
+            if (onPage == 0 && fullWalk) log($"autoplay: the Shop's {section} page, nothing free found: {DumpScreen($"shop {section}: nothing free")}");
             foreach (var tab in (await Read(ct)).Targets.Where(t => t.Kind == "shop-subtab" && (fullWalk || t.Name.EndsWith(PlayTargets.ShopDotSuffix, StringComparison.Ordinal))).Select(t => t.Id).ToList())
             {
                 // A tab read with the section can be gone by its turn (2026-11-16: the Daily tabs scrolled; "not on screen"): skipped.
@@ -1353,7 +1355,12 @@ public sealed partial class LivePlayGame : IChoresGame
                 try { await Click("shop-subtab", t => t.Id == tab, (_, _) => true, $"{section} tab {tab}", ct); }
                 catch (PlayStopException e) when (e.Message.Contains("not on screen", StringComparison.Ordinal)) { log($"autoplay: the Shop's {section} tab {tab}: {e.Message}"); continue; }
                 await Pause(1200, ct);
-                claimed += await ClaimShopFree(dryRun, ct);
+                var got = await ClaimShopFree(dryRun, ct);
+                claimed += got;
+                // A tab with a red dot and nothing taken (2026-12-08, Ehsan: the Limited tab's daily "Winter Gift" was never claimed, the dot stayed lit
+                // 100+ times): its screen is dumped (the context types) so the offer the bot does not know can be added.
+                if (got == 0 && (await Read(ct)).Targets.Any(t => t.Kind == "shop-subtab" && t.Id == tab && t.Name.EndsWith(PlayTargets.ShopDotSuffix, StringComparison.Ordinal)))
+                    log($"autoplay: the Shop's {section} tab {tab} has a red dot and nothing free was found: {DumpScreen($"shop {section} tab {tab}: dot, nothing free")}");
             }
         }
         _shopWalkDay = DateOnly.FromDateTime(DateTime.UtcNow);

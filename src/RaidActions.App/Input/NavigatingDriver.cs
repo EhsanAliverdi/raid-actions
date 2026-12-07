@@ -954,6 +954,9 @@ public sealed partial class NavigatingDriver(LiveGame game, UnityUi ui, Plan? pl
             if (i > 0 && seen != lastSeen) net += lastMove;
             var turnedAround = false;
             if (same >= 2) { down = !down; same = 0; turnedAround = true; }
+            // No tile in view at all: the list is scrolled past its end (2026-12-07 on Smasher: after 15 champions left the list it kept its
+            // old place, showed empty rows only, and the search turned round every two turns between them). Up until tiles show.
+            if (known is null && est is null && seen.Length == 0) { down = false; same = 0; turnedAround = false; }
             lastSeen = seen;
             // At an end of the list: one jump back over what was seen, not a retrace a viewport at a time (bot round 26).
             if (turnedAround && known is null && picker && PickerScroll.JumpBackNotches(net, down, blind) is > 0 and var jump)

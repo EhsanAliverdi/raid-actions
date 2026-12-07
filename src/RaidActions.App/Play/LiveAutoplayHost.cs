@@ -518,6 +518,9 @@ public sealed class LiveAutoplayHost(string dir, Action<string> print, bool watc
     public static List<AutoplayEvent> Today(string dir) => Day(dir, DateTime.Now);
 
     /// <summary>Yesterday's and today's events: for a day that does not start at local midnight (the Clan Boss's).</summary>
+    /// <summary>The events of the last <paramref name="days"/> days, oldest first (the Faction Wars record).</summary>
+    public static List<AutoplayEvent> LastDays(string dir, int days) => [.. Enumerable.Range(0, Math.Max(1, days)).Reverse().SelectMany(d => Day(dir, DateTime.Now.AddDays(-d)))];
+
     public static List<AutoplayEvent> Recent(string dir) => [.. Day(dir, DateTime.Now.AddDays(-1)), .. Day(dir, DateTime.Now)];
 
     private static List<AutoplayEvent> Day(string dir, DateTime day)

@@ -181,6 +181,7 @@ public static class AutoplayCommand
             var game = new LivePlayGame(live, ui, folder, policy, GameLog, GameCommands.LivePaths(outDir).RaidExtractorRoot, outDir) { SetsDefence = !dry };
             var fwActivity = new FactionWarsActivity(game);
             fwActivity.Restore(LiveAutoplayHost.Today(dir), DateOnly.FromDateTime(DateTime.UtcNow));
+            fwActivity.Record.Load(LiveAutoplayHost.LastDays(dir, CryptRecord.Days));
             var ccActivity = new CursedCityActivity(game);
             ccActivity.Restore(LiveAutoplayHost.Today(dir));
             var energyActivity = new EnergyActivity(game);

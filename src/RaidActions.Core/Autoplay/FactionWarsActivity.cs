@@ -266,6 +266,8 @@ public sealed class FactionWarsActivity(IFactionWarsGame game) : IActivity
             {
                 var c = step.Crypt!;
                 var (stage, super) = Run(c, s) ?? (Stage(c, s), false);
+                if (_recordSaid.Add(c.Name) && c.HighestPassed >= 1 && stage < c.HighestPassed && !Record.Holds(c.Name, c.HighestPassed))
+                    ctx.Event(AreaId, "record", $"{c.Name}: farms stage {stage}, not {c.HighestPassed} ({Record.Text(c.Name, c.HighestPassed)})");
                 // A quest asks for a Faction Wars boss (stages 7, 14, 21): the highest boss any open crypt's team is simulated to beat (ResolveBossAsync).
                 if (_bossPick is { } bp && bp.Crypt == c.Name && ctx.QuestLeft(QuestNeedKind.FactionWarsBoss) > 0)
                 {
@@ -345,7 +347,9 @@ public sealed class FactionWarsActivity(IFactionWarsGame game) : IActivity
                 }
                 var asSuper = super && !outcome.Text.Contains(", normal run", StringComparison.Ordinal);
                 var keysAfter = Math.Max(0, keysBefore - spent);
-                ctx.Event(AreaId, "battle", $"{outcome.Result} vs {c.Name} stage {stage}{(asSuper ? $" (Super Raid x{SuperRaidMultiplier})" : " (x1)")}, keys {keysBefore} -> {keysAfter}. {outcome.Text}{outcome.TeamTag}");
+                var battleText = $"{outcome.Result} vs {c.Name} stage {stage}{(asSuper ? $" (Super Raid x{SuperRaidMultiplier})" : " (x1)")}, keys {keysBefore} -> {keysAfter}. {outcome.Text}{outcome.TeamTag}";
+                ctx.Event(AreaId, "battle", battleText);
+                if (!ctx.DryRun) Record.Add(battleText);
                 // The result screen stays open for a Replay of the same run; the gear check waits for the chain's end (RunTurnAsync closes it).
                 if (outcome.Result == BattleResult.Victory && !ctx.DryRun && outcome.Text.Contains(ResultOpenMark, StringComparison.Ordinal))
                 {
@@ -442,7 +446,7 @@ public sealed class FactionWarsActivity(IFactionWarsGame game) : IActivity
     /// <summary>The next run with the keys there are (<see cref="CryptKeys"/>); null: no stage the keys pay for.</summary>
     private (int Stage, bool SuperRaid)? Run(CryptPlan c, FactionWarsSettings s)
     {
-        var newLevel = !_farmAt.ContainsKey(c.Name) && s.Stage != CryptStage.FarmHighest && c.HighestPassed < c.StageCount;
+        var newLevel = !_farmAt.ContainsKey(c.Name) && s.Stage != CryptStage.FarmHighest && c.HighestPassed < c.StageCount && !Record.NeverWon(c.Name, c.NextStage);
         var run = CryptKeyPlan.Next(c, c.Keys - Math.Max(0, KeepFor(c, s)), newLevel ? c.NextStage : Stage(c, s), newLevel,
             s.SuperRaid && !_noSuper.Contains(c.Name) ? SuperRaidMultiplier : 1);
         return run is null ? null : (run.Stage, run.SuperRaid);
@@ -535,8 +539,21 @@ public sealed class FactionWarsActivity(IFactionWarsGame game) : IActivity
     /// <summary>A Super Raid's keys: twice the stage's (the game's DoubleRun, as in Campaign and dungeons).</summary>
     public const int SuperRaidMultiplier = 2;
 
-    private int Stage(CryptPlan c, FactionWarsSettings s) =>
-        _farmAt.TryGetValue(c.Name, out var farm) ? farm : s.Stage == CryptStage.FarmHighest ? Math.Max(1, c.HighestPassed) : c.NextStage;
+    /// <summary>The real results per crypt and stage of the last days (loaded at the start; each battle added).</summary>
+    public CryptRecord Record { get; } = new();
+
+    private readonly HashSet<string> _recordSaid = [];
+
+    /// <summary>
+    /// The stage to play: the day's farm stage or the next unbeaten one, then the real results (<see cref="CryptRecord"/>): a beaten stage lost too often
+    /// gives way to the highest one below that holds; a new stage never won after two tries is not played again (the farm stage instead).
+    /// </summary>
+    private int Stage(CryptPlan c, FactionWarsSettings s)
+    {
+        var st = _farmAt.TryGetValue(c.Name, out var farm) ? farm : s.Stage == CryptStage.FarmHighest ? Math.Max(1, c.HighestPassed) : c.NextStage;
+        if (st > c.HighestPassed) return Record.NeverWon(c.Name, st) ? Record.FarmStage(c.Name, Math.Max(1, c.HighestPassed)) : st;
+        return Record.FarmStage(c.Name, st);
+    }
 
     private void NewDay(PlayContext ctx)
     {
@@ -544,7 +561,7 @@ public sealed class FactionWarsActivity(IFactionWarsGame game) : IActivity
         if (today == _date) return;
         _date = today;
         _stripped = false;
-        _geared.Clear(); _gearSkipped.Clear(); _gearDeferred.Clear(); _removed.Clear(); _forecast.Clear(); _farmAt.Clear(); _noSuper.Clear(); _rates.Clear(); _bossPick = null; _bossGaveUp = false; _dryShown.Clear(); _defeatsInARow.Clear();
+        _geared.Clear(); _gearSkipped.Clear(); _gearDeferred.Clear(); _removed.Clear(); _forecast.Clear(); _farmAt.Clear(); _noSuper.Clear(); _rates.Clear(); _bossPick = null; _bossGaveUp = false; _dryShown.Clear(); _defeatsInARow.Clear(); _recordSaid.Clear();
         _battles = _wins = _losses = 0;
         _day = null;
     }

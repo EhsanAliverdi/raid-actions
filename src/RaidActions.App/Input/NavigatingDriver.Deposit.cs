@@ -49,7 +49,10 @@ public sealed partial class NavigatingDriver
         var (_, t0) = await Read(ct);
         if (!VaultsOpen(t0)) await OpenVaults(a, ct);
 
+        LastSkipped.Clear();
         if (inList.Count > 0) await ListToReserve(a, inList, champions, real, ct);
+        // Champions the game would not let go of without a question (pit, arena defence): left where they are, the rest moved.
+        if (LastSkipped.Count > 0) ids = [.. ids.Except(LastSkipped)];
         if (inMaster.Count > 0) await MasterToReserve(a, inMaster, champions, real, ct);
         if (real)
         {
@@ -75,10 +78,15 @@ public sealed partial class NavigatingDriver
         {
             var tile = await ListTile(a, id, ct);
             if (!Marked(tile))
-                await Click(a, "champion-tile", id, null, (_, t) => t.Any(x => IsListTile(x, id) && Marked(x)), $"{champions[id].Name} is ticked", ct,
-                    view: UiState.ChampionScreenView);
+            {
+                await Click(a, "champion-tile", id, null, (s1, t) => s1.Top?.Name == UiState.MessageBoxView || t.Any(x => IsListTile(x, id) && Marked(x)),
+                    $"{champions[id].Name} is ticked (or the game asks)", ct, view: UiState.ChampionScreenView);
+                if (await InUsePrompt(a, id, champions[id].Name, ct)) continue;
+            }
             log($"remove-gear: {champions[id].Name} (#{id}) ticked in the champion list");
         }
+        ids = [.. ids.Except(LastSkipped)];
+        if (ids.Count == 0) { log("remove-gear: nobody left to move from the champion list"); return; }
         var (_, tt) = await Read(ct);
         var extra = tt.Where(x => x.Kind == "champion-tile" && !x.Path.Contains("/StorageWindow/", StringComparison.Ordinal) && Marked(x)
             && x.Id is { } xi && !ids.Contains(xi)).Select(x => x.Id).ToList();
@@ -205,6 +213,32 @@ public sealed partial class NavigatingDriver
         _once = "vault-gear-remove";
         await Click(a, "vault-gear-remove", null, null, (s2, _) => s2.Top?.Name != GearRemovalView, "the prompt closes", ct, view: GearRemovalView);
         await Ready(ct, floorMs: 250);
+    }
+
+    /// <summary>The champions the last remove-gear left where they were because the game asked first (read by the vault clean-up, which keeps them out).</summary>
+    public static readonly List<int> LastSkipped = [];
+
+    /// <summary>
+    /// A tick that brought up the game's "This Champion is currently in ..." question (2026-12-07: the Sparring Pit on Eli; 2026-12-08: the Tag
+    /// Arena defence on 165514614): Cancel pressed, the champion left out. True when that happened; any other question stops.
+    /// </summary>
+    private async Task<bool> InUsePrompt(UiAction a, int id, string name, CancellationToken ct)
+    {
+        var s = await Ready(ct, floorMs: 300);
+        if (s.Top?.Name != UiState.MessageBoxView) return false;
+        var text = $"{s.MessageBox?.Title} {s.MessageBox?.Message}".Trim();
+        if (!text.Contains("currently in", StringComparison.OrdinalIgnoreCase)) throw new StopException($"Unexpected question on ticking #{id} (left open): \"{text}\".");
+        var (_, t) = await Read(ct);
+        var cancel = t.Where(x => x.Kind == "message-button" && x.NotClickable is null && string.Equals(x.Note?.Trim(), "Cancel", StringComparison.OrdinalIgnoreCase)).ToList();
+        if (cancel.Count != 1) throw new StopException($"The question's Cancel is not clear (left open): \"{text}\".");
+        _once = "message-button";
+        await Click(a, "message-button", cancel[0].Id, null, (s2, _) => s2.Top?.Name != UiState.MessageBoxView, "the question closes", ct, view: UiState.MessageBoxView);
+        await Ready(ct, floorMs: 250);
+        var (_, t2) = await Read(ct);
+        if (t2.Any(x => IsListTile(x, id) && Marked(x))) throw new StopException($"{name} (#{id}) is still ticked after Cancel.");
+        log($"remove-gear: {name} (#{id}) left out: the game asked \"{text}\" (Cancel pressed)");
+        LastSkipped.Add(id);
+        return true;
     }
 
     /// <summary>A game prompt after a vault move: confirmed only when it is about gear (its OK/Confirm/Yes/Move/Continue button); any other stops.</summary>

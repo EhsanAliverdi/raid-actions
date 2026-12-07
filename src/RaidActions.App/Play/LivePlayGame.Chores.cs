@@ -147,7 +147,11 @@ public sealed partial class LivePlayGame : IChoresGame
         var data = await game.Account.ReadAsync(ct);
         foreach (var c in data.Champions) _names[c.Id] = c.Name ?? $"#{c.Id}";
         // The farm teams and the Sparring Pit's champion (2026-12-07 on Eli: a pit champion ticked for a vault asks "remove them from the Pit?").
-        var busy = settings.Energy.Targets.SelectMany(t => t.Team).Concat(PitHeroes()).ToHashSet();
+        // The arena defences too (2026-12-08 on 165514614: Graybeard in the Tag Arena defence asked "edit your Tag Arena Defense?"), and every champion
+        // the game asked about before (vault-kept.json: the Tag defence is not read from memory yet).
+        var busy = settings.Energy.Targets.SelectMany(t => t.Team).Concat(PitHeroes())
+            .Concat(data.Progress?.ClassicArena?.DefenseHeroIds ?? []).Concat(data.Progress?.TagArena?.DefenseHeroIds ?? [])
+            .Concat(VaultKept()).ToHashSet();
         var moves = RaidActions.Autoplay.VaultCleanup.Pick(data.Champions, settings, data.Teams, busy);
         if (moves.Count == 0) { log("autoplay: champion list clean-up: nothing to move"); return ""; }
         var said = new List<string>();
@@ -159,10 +163,29 @@ public sealed partial class LivePlayGame : IChoresGame
             var order = data.Champions.ToDictionary(c => c.Id, c => c.InGameOrder);
             var ids = group.OrderBy(m => order.GetValueOrDefault(m.Id, int.MaxValue)).Select(m => m.Id.ToString(System.Globalization.CultureInfo.InvariantCulture));
             string[] args = ["remove-gear", .. ids, "--then", where, .. (dryRun ? new[] { "--dry-run" } : [])];
-            await RunCommand(args, ct);
-            said.Add($"{group.Count()} to the {(where == "master" ? "Master" : "Reserve")} Vault");
+            try { await RunCommand(args, ct); }
+            finally { if (!dryRun && Input.NavigatingDriver.LastSkipped.Count > 0) KeepInList(Input.NavigatingDriver.LastSkipped); }
+            var left = dryRun ? 0 : group.Count(m => Input.NavigatingDriver.LastSkipped.Contains(m.Id));
+            said.Add($"{group.Count() - left} to the {(where == "master" ? "Master" : "Reserve")} Vault" + (left > 0 ? $" ({left} in use, left)" : ""));
         }
         return $"champion list clean-up{(dryRun ? " (dry run)" : "")}: {string.Join(", ", said)}";
+    }
+
+    private string VaultKeptFile => Path.Combine(ExtractorOutput, "autoplay", "vault-kept.json");
+
+    /// <summary>Champions the game asked about when the clean-up ticked them (in the pit, an arena defence, ...): never picked again.</summary>
+    private HashSet<int> VaultKept()
+    {
+        try { return File.Exists(VaultKeptFile) ? System.Text.Json.JsonSerializer.Deserialize<HashSet<int>>(File.ReadAllText(VaultKeptFile)) ?? [] : []; }
+        catch (Exception e) when (e is IOException or System.Text.Json.JsonException) { return []; }
+    }
+
+    private void KeepInList(IEnumerable<int> ids)
+    {
+        var all = VaultKept();
+        all.UnionWith(ids);
+        try { Directory.CreateDirectory(Path.GetDirectoryName(VaultKeptFile)!); File.WriteAllText(VaultKeptFile, System.Text.Json.JsonSerializer.Serialize(all)); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { log($"autoplay: the clean-up's kept champions not saved: {e.Message}"); }
     }
 
     /// <summary>

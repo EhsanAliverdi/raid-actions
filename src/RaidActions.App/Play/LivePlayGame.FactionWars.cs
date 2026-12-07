@@ -57,6 +57,7 @@ public sealed partial class LivePlayGame : IFactionWarsGame
     public async Task<FactionWarsDay> PlanDayAsync(CancellationToken ct)
     {
         var (data, gd, ratings, locks) = await Account(ct);
+        data = FwRoster(data);
         var day = FactionWarsPlanner.Plan(data, gd, extractorRoot, ratings, locks, DateTime.UtcNow);
         // A faction set to "the bot picks the best" (Ehsan 2026-11-13: every account): the crypt team is the bot's pick (your saved crypt team as it is,
         // else the built members of the suggestion, vaults included), so the team geared is the team played.
@@ -77,6 +78,15 @@ public sealed partial class LivePlayGame : IFactionWarsGame
             })],
         };
     }
+
+    /// <summary>
+    /// The roster the bot builds crypt teams from: without Common and Uncommon champions when the Faction Wars setting says so (on by default; Ehsan
+    /// 2026-12-08: "on faction wars you should never use common and uncommon").
+    /// </summary>
+    private RaidExtractor.SavedExport FwRoster(RaidExtractor.SavedExport data) =>
+        AutoplaySettings.Load(ExtractorOutput).FactionWars.NoLowRarity ? data with { Champions = [.. data.Champions.Where(c => !LowRarity(c.Rarity))] } : data;
+
+    private static bool LowRarity(string? rarity) => rarity is "Common" or "Uncommon";
 
     /// <summary>The team choice for a faction's crypt: its own on the Faction Wars page, else the area's.</summary>
     private TeamChoice? FactionChoice(string faction) => TeamsOf($"faction-wars:{faction}")?.Default ?? TeamsOf("faction-wars")?.Default;
@@ -347,6 +357,7 @@ public sealed partial class LivePlayGame : IFactionWarsGame
             var (fd, _, _, _) = await Account(ct);
             var key = $"faction-wars|{crypt.Name} stage {stage}";
             var tried = LoadTries().GetValueOrDefault(key) ?? [];
+            fd = FwRoster(fd);
             var variants = new List<List<int>> { crypt.Team }.Concat(TeamTries.Variants(fd.Champions.Where(c => c.Faction == crypt.Faction).ToList(), Math.Max(1, crypt.Team.Count))).ToList();
             if (TeamTries.Pick(variants, tried) is not { } choice)
             {
@@ -360,7 +371,7 @@ public sealed partial class LivePlayGame : IFactionWarsGame
         // the team's best aura first; with none in the team, its weakest swapped for the faction's best built aura champion.
         {
             var (ld, lgd, _, _) = await Account(ct);
-            var facPool = ld.Champions.Where(c => c.Faction == crypt.Faction && !c.InVault && !c.InBathhouse).ToList();
+            var facPool = FwRoster(ld).Champions.Where(c => c.Faction == crypt.Faction && !c.InVault && !c.InBathhouse).ToList();
             var led = RaidExtractor.Autoplay.BotTeams.Led([.. wanted], ld, lgd, "factionwars", facPool);
             if (!led.SequenceEqual(wanted))
             {

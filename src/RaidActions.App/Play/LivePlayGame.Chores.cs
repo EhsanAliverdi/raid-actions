@@ -155,7 +155,10 @@ public sealed partial class LivePlayGame : IChoresGame
         {
             var where = group.Key == RaidExtractor.Autoplay.VaultPlace.Master ? "master" : "reserve";
             foreach (var m in group) log($"autoplay: clean-up: {Who(m.Id)} to the {(where == "master" ? "Master" : "Reserve")} Vault ({m.Why})");
-            string[] args = ["remove-gear", .. group.Select(m => m.Id.ToString(System.Globalization.CultureInfo.InvariantCulture)), "--then", where, .. (dryRun ? new[] { "--dry-run" } : [])];
+            // In the game's list order (2026-12-07 on Smasher: by id, #684 sat above #669 in the list and the search, gone down for #669, never found it).
+            var order = data.Champions.ToDictionary(c => c.Id, c => c.InGameOrder);
+            var ids = group.OrderBy(m => order.GetValueOrDefault(m.Id, int.MaxValue)).Select(m => m.Id.ToString(System.Globalization.CultureInfo.InvariantCulture));
+            string[] args = ["remove-gear", .. ids, "--then", where, .. (dryRun ? new[] { "--dry-run" } : [])];
             await RunCommand(args, ct);
             said.Add($"{group.Count()} to the {(where == "master" ? "Master" : "Reserve")} Vault");
         }

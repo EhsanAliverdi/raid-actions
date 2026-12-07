@@ -13,7 +13,9 @@ public sealed class DueTracker
     public static readonly TimeSpan Wait = TimeSpan.FromMinutes(5);
 
     /// <summary>The areas this applies to: the key and token content (Tag Team before Faction Wars: its quest pays the crypt keys).</summary>
-    public static bool IsContent(string id) => id is TagArenaActivity.AreaId or FactionWarsActivity.AreaId or HydraActivity.AreaId or ChimeraActivity.AreaId or CursedCityActivity.AreaId;
+    /// Clan Boss too, first (Ehsan 2026-12-08: "on all account we should start doing clan boss properly": on 165001576, 165078741 and 165181897 the keys sat
+    /// full at 2 from 5 Dec, the area wanting to act every turn and never picked).
+    public static bool IsContent(string id) => id is ClanBossActivity.AreaId or TagArenaActivity.AreaId or FactionWarsActivity.AreaId or HydraActivity.AreaId or ChimeraActivity.AreaId or CursedCityActivity.AreaId;
 
     private readonly Dictionary<string, DateTime> _since = [];
 
@@ -28,10 +30,10 @@ public sealed class DueTracker
     /// <summary>The area played its turn (or was picked): its wait starts again.</summary>
     public void Played(string id) => _since.Remove(id);
 
-    /// <summary>The area that has waited longest over <see cref="Wait"/> (Tag Team first), other than <paramref name="except"/>; null: none.</summary>
+    /// <summary>The area that has waited longest over <see cref="Wait"/> (Clan Boss, then Tag Team, first), other than <paramref name="except"/>; null: none.</summary>
     public string? Overdue(DateTime now, string? except = null) => _since
         .Where(kv => kv.Key != except && now - kv.Value >= Wait)
-        .OrderBy(kv => kv.Key == TagArenaActivity.AreaId ? 0 : 1).ThenBy(kv => kv.Value).Select(kv => kv.Key).FirstOrDefault();
+        .OrderBy(kv => kv.Key == ClanBossActivity.AreaId ? 0 : kv.Key == TagArenaActivity.AreaId ? 1 : 2).ThenBy(kv => kv.Value).Select(kv => kv.Key).FirstOrDefault();
 
     /// <summary>Minutes an area has waited (0: not waiting).</summary>
     public double WaitedMinutes(string id, DateTime now) => _since.TryGetValue(id, out var s) ? (now - s).TotalMinutes : 0;

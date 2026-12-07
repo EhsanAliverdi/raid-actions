@@ -20,6 +20,7 @@ public class ContentFixTests
     [Fact]
     public void Only_key_and_token_content_is_tracked()
     {
+        Assert.True(DueTracker.IsContent(ClanBossActivity.AreaId));
         Assert.True(DueTracker.IsContent(FactionWarsActivity.AreaId));
         Assert.True(DueTracker.IsContent(TagArenaActivity.AreaId));
         Assert.True(DueTracker.IsContent(HydraActivity.AreaId));
@@ -53,6 +54,9 @@ public class ContentFixTests
         Assert.Null(t.Overdue(Start + TimeSpan.FromMinutes(6)));
         t.Update([TagArenaActivity.AreaId, FactionWarsActivity.AreaId], Start + TimeSpan.FromMinutes(5));
         Assert.Equal(TagArenaActivity.AreaId, t.Overdue(Start + TimeSpan.FromMinutes(20)));
+        // Clan Boss goes before both (2026-12-08: its keys sat full for days).
+        t.Update([TagArenaActivity.AreaId, FactionWarsActivity.AreaId, ClanBossActivity.AreaId], Start + TimeSpan.FromMinutes(21));
+        Assert.Equal(ClanBossActivity.AreaId, t.Overdue(Start + TimeSpan.FromMinutes(30)));
     }
 
     /// <summary>An area that is urgent all the time (the quest read, an arena's free refresh, a full tower).</summary>

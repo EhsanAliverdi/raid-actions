@@ -110,7 +110,9 @@ public sealed partial class LivePlayGame : IClanBossGame
     {
         // The boss's team geared first when it asks for it (Ehsan 2026-11-13).
         var gearArea = enemyType == 3 ? "chimera" : enemyType == 2 ? "hydra" : "clan-boss";
-        var gearChoice = TeamsOf(gearArea)?.Default;
+        // The difficulty's own team when it has one (Ehsan 2026-12-09: "different team for different difficulty, ... NM and UNM in BlackLord"), else the area's.
+        var teamKey = enemyType == 1 ? $"clan-boss:{ClanBossRules.Difficulties.FirstOrDefault(d => ClanBossRules.Same(d, difficulty)) ?? difficulty}" : null;
+        var gearChoice = (teamKey is null ? null : TeamsOf(teamKey))?.Default ?? TeamsOf(gearArea)?.Default;
         await PrepareTeam(label, gearArea, BotTeams.ContentArea(gearArea), gearArea == "hydra" ? 6 : 5, gearChoice, dryRun, ct);
         var started = DateTime.UtcNow;
         log($"autoplay: STEP {label} {difficulty}");
@@ -149,7 +151,7 @@ public sealed partial class LivePlayGame : IClanBossGame
         }
         var teamView = Top(after) ?? "";
         if (!PlayTargets.IsTeamView(teamView)) await Refuse(after, $"{label} {difficulty}", ct);
-        if (!await ApplyDefaultTeam(enemyType == 3 ? "chimera" : enemyType == 2 ? "hydra" : "clan-boss", teamView, ct))
+        if (!await ApplyDefaultTeam(enemyType == 3 ? "chimera" : enemyType == 2 ? "hydra" : "clan-boss", teamView, ct, key: teamKey))
             return new BattleOutcome(BattleResult.NotStarted, "the Teams card's team was refused here");
         // An empty team screen (no team ever saved there; seen 2026-10-31 on the Hydra): nothing to start with, the row waits.
         if (((await Read(ct)).Play.TeamIds ?? []).Count == 0)

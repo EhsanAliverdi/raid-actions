@@ -393,6 +393,14 @@ public sealed class AutoplayEngine(IReadOnlyList<IActivity> activities, IPlayGam
                 }
                 // Classic Arena tokens at the cap or within two of it go before everything else (owner 2026-12-07), the urgent areas and the chores window included.
                 if (plan.FirstOrDefault(s => s.Tier == StepTier.NearCap) is { } nearCapStep && act != nearCapStep.Area) { act = nearCapStep.Area; reason = nearCapStep.Why; }
+                // A Doom Tower auto-climb holds every battle area the game stops while it runs (2026-12-08 20:38-21:30 live, BlackLord65: a full Clan Boss key
+                // waited a whole turn behind two climbs): the keyed areas it would hold, with something to play now, go first.
+                if (act is DoomTowerActivity && _decisions[act.Id].Why.StartsWith("climbing", StringComparison.Ordinal)
+                    && wanting.FirstOrDefault(a => HeldByClimb.Contains(a.Id) && _decisions[a.Id].Act) is { } keyed)
+                {
+                    act = keyed;
+                    reason = "it goes before the Doom Tower auto-climb, which would hold it: " + _decisions[keyed.Id].Why;
+                }
                 if (act is not null) SayChoice(act, reason ?? _decisions[act.Id].Why);
                 if (act?.Id == ChoresActivity.AreaId) ChoresPlayed(now);
                 if (act is not null)
@@ -595,6 +603,8 @@ public sealed class AutoplayEngine(IReadOnlyList<IActivity> activities, IPlayGam
     /// </summary>
     private IEnumerable<string> BattleAreas => activities.Select(a => a.Id).Where(BackgroundRules.Blocks);
 
+    /// <summary>The keyed areas played before a Doom Tower auto-climb starts (the climb holds them; their keys regenerate to a cap).</summary>
+    private static readonly HashSet<string> HeldByClimb = [ClanBossActivity.AreaId, HydraActivity.AreaId, ChimeraActivity.AreaId, FactionWarsActivity.AreaId];
     // The areas this engine holds for a background battle (their holds are lifted when the battle is over), the battle keys already said, and whether one ran at the last look.
     private readonly HashSet<string> _bgHeld = [];
     private readonly HashSet<string> _bgSaid = [];

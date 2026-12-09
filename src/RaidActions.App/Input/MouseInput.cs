@@ -286,8 +286,10 @@ public static class MouseInput
         {
             var why = PrepareOnce(w, x, y);
             // A cursor move refused while a remote viewer shares the mouse (RemoteViewer, 2026-12-09): waited and tried again, up to five times.
-            var viewer = why is not null && why.StartsWith("Could not move the cursor", StringComparison.Ordinal) && RemoteViewer.Connected();
-            if (why is null || attempt == (viewer ? 5 : 2) || !(viewer || why.StartsWith("Could not bring", StringComparison.Ordinal) || why.StartsWith("The window under", StringComparison.Ordinal)))
+            // A refused move without a viewer (2026-12-09 15:14, BlackLord's vault scroll; the PC was loaded by a crash loop) is tried again too.
+            var cursor = why is not null && why.StartsWith("Could not move the cursor", StringComparison.Ordinal);
+            var viewer = cursor && RemoteViewer.Connected();
+            if (why is null || attempt == (viewer ? 5 : 2) || !(cursor || why.StartsWith("Could not bring", StringComparison.Ordinal) || why.StartsWith("The window under", StringComparison.Ordinal)))
                 return why;
             Thread.Sleep(3000);
             if (Game.Window.GameWindow.Find().Window is { } now && (now.Handle != w.Handle || now.Client != w.Client))
@@ -311,7 +313,9 @@ public static class MouseInput
             if (under != w.Handle) return $"The window under ({sx},{sy}) is not the game.";
             var moved = SetCursorPos(sx, sy);
             LastSentUtc = DateTime.UtcNow;
-            if (!moved || !GetCursorPos(out var at) || at.X != sx || at.Y != sy) return "Could not move the cursor to the point.";
+            if (!moved) return $"Could not move the cursor to the point ({sx},{sy}): SetCursorPos refused, error {Marshal.GetLastWin32Error()}.";
+            if (!GetCursorPos(out var at) || at.X != sx || at.Y != sy)
+                return $"Could not move the cursor to the point ({sx},{sy}): it is at ({at.X},{at.Y}).";
             (_nx, _ny) = ((int)Math.Round((sx - vx) * 65535.0 / Math.Max(1, vw - 1)), (int)Math.Round((sy - vy) * 65535.0 / Math.Max(1, vh - 1)));
         }
         finally
@@ -336,7 +340,7 @@ public static class MouseInput
     }
 
     [DllImport("user32.dll")] private static extern void mouse_event(uint flags, int dx, int dy, int data, IntPtr extra);
-    [DllImport("user32.dll")] private static extern bool SetCursorPos(int x, int y);
+    [DllImport("user32.dll", SetLastError = true)] private static extern bool SetCursorPos(int x, int y);
     [DllImport("user32.dll")] private static extern bool GetCursorPos(out POINT p);
     [DllImport("user32.dll")] private static extern int GetSystemMetrics(int index);
     [DllImport("user32.dll")] private static extern IntPtr WindowFromPoint(POINT p);

@@ -203,12 +203,19 @@ public sealed class BackgroundInput(IBackgroundNative n)
         }
         finally
         {
-            if (hadOld) n.SetCursor(ox, oy);
+            // Unity reads the press's position from the real cursor in its next frame: a cursor put back onto the game itself, before a slow frame,
+            // moved the tap there (2026-12-09: the cursor rested on the game's top-right close/chat corner, and taps opened the chat or closed
+            // screens; 0 battles in whole turns). Put back only when it was off the game; there it stays on the point just tapped.
+            if (hadOld && !OnGame(game, ox, oy)) n.SetCursor(ox, oy);
             if (!had && previous != IntPtr.Zero) n.GiveFocus(previous);
             _lastFlickEndTick = n.TickMs();
         }
         return null;
     }
+
+    /// <summary>Whether a screen point lies on the game window (a cursor put back there would move the game's next tap to it).</summary>
+    private bool OnGame(IntPtr game, int x, int y) =>
+        n.ReadWindow(game) is { } w && x >= w.Window.X && y >= w.Window.Y && x < w.Window.X + w.Window.Width && y < w.Window.Y + w.Window.Height;
 
     /// <summary>
     /// Takes the focus, and when Windows refuses (the foreground lock: the person is typing or just clicked elsewhere) waits for the person's idle and tries again,

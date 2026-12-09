@@ -54,6 +54,25 @@ public class CampaignActivityTests
         Assert.Equal(0, game.MysteryShards);
     }
 
+    [Fact]
+    public async Task A_rank_up_pass_that_ranks_nothing_does_not_end_the_turn_the_runs_follow()
+    {
+        // Live 10 Dec 06:41, 165181897: energy at its cap, the turn's chain did "no rank-up done (1 due)" and ended with 0 runs.
+        var (host, game, engine) = Make(On(Farm), TimeSpan.FromHours(1));
+        game.Energy = 300;
+        game.Chain = true;
+        game.RankUpNone = true;
+        game.Champions = [Hero(Kael, 6, 60, "Rare", locked: true), Hero(10, 1, 1), Hero(11, 1, 1), Hero(12, 1, 1), Hero(13, 1, 1)];
+        host.OnDelay = h => { if (h.Events.Any(e => e.Kind == "turn")) h.Stop = true; };
+        await engine.RunAsync(once: true, new CancellationTokenSource(TimeSpan.FromSeconds(20)).Token);
+        Assert.Contains(game.Calls, c => c.StartsWith("rank-up", StringComparison.Ordinal));
+        Assert.Contains(game.Calls, c => c.StartsWith("run Brutal 3", StringComparison.Ordinal));
+        var rankUp = game.Calls.FindIndex(c => c.StartsWith("rank-up", StringComparison.Ordinal));
+        Assert.Contains(game.Calls.Skip(rankUp + 1), c => c.StartsWith("run Brutal 3", StringComparison.Ordinal));   // the runs follow the empty pass
+        var turn = host.Events.First(e => e.Area == EnergyActivity.AreaId && e.Kind == "turn" && e.Text.StartsWith("rank-up", StringComparison.Ordinal));
+        Assert.Contains("runs from the result screen", turn.Text, StringComparison.Ordinal);   // in the same turn
+    }
+
     /// <summary>The Campaign's Hard: every stage beaten with 1 star; Normal all 3 stars.</summary>
     private static AreaProgressOut HardOneStar() => new("Story", "Campaign", [.. Enumerable.Range(1, 12).Select(c => new RegionProgressOut($"Region{c}", null,
     [

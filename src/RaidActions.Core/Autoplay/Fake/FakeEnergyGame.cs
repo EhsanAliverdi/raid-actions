@@ -126,10 +126,13 @@ public sealed class FakeEnergyGame(Func<DateTime> now) : IEnergyGame
         return Task.FromResult(new BattleOutcome(LoseAll ? BattleResult.Defeat : BattleResult.Victory, $"{RunTime.TotalSeconds:0} s"));
     }
 
+    /// <summary>A rank-up pass that ranks nothing (the game's screen did not take it; live 10 Dec 06:41).</summary>
+    public bool RankUpNone { get; set; }
+
     public Task<int> RankUpFoodAsync(IReadOnlyList<RankUpPlan> rankUps, IReadOnlySet<int> pool, bool dryRun, CancellationToken ct)
     {
         Calls.Add(dryRun ? "show rank-up" : $"rank-up {string.Join(",", rankUps.Select(r => r.HeroId))}");
-        if (dryRun || Champions is null) return Task.FromResult(0);
+        if (dryRun || Champions is null || RankUpNone) return Task.FromResult(0);
         var done = 0;
         foreach (var r in rankUps)
         {

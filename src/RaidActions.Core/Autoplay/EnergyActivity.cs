@@ -810,7 +810,7 @@ public sealed class EnergyActivity(IEnergyGame game) : IActivity
             _rankUpBlockedUntil = ctx.Utc + FoodRankUpRunner.PauseAfterFailure;
             ctx.Event(AreaId, "error", $"food rank-ups paused for {FoodRankUpRunner.PauseAfterFailure.TotalMinutes:0} minutes: {e.Message}");
             await game.ReadAccountAsync(ct);
-            return "";
+            return "rank-up: paused";   // groundwork: the turn goes on to its runs (live 10 Dec 06:41, 165181897: a turn of 0 runs)
         }
         _rankedUp += done;
         var due = string.Join(", ", rankUps.Select(r => $"#{r.HeroId} {r.Rank}*"));
@@ -820,7 +820,9 @@ public sealed class EnergyActivity(IEnergyGame game) : IActivity
         if (done == 0) _rankUpBlockedUntil = ctx.Utc + FoodRankUpRunner.PauseAfterFailure;
         _account = await game.ReadAccountAsync(ct);
         _accountAt = ctx.Utc;
-        return done > 0 ? $"rank-up: {done} food" : "";
+        // Nothing ranked is groundwork too (rank-ups are paused now): the turn goes on to its runs. Live 10 Dec 06:41, 165181897: the turn's energy chain at the cap
+        // ended with "" after "no rank-up done", 0 runs.
+        return done > 0 ? $"rank-up: {done} food" : "rank-up: none done";
     }
 
     private async Task<string> OneStep(PlayContext ctx, CancellationToken ct)

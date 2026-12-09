@@ -1389,7 +1389,10 @@ public sealed partial class LivePlayGame(LiveGame game, UnityUi ui, string folde
         var bgClosed = false;
         var answered = System.Diagnostics.Stopwatch.StartNew();
 
-        var until = DateTime.UtcNow + (within ?? TimeSpan.FromSeconds(8));
+        // The village's Battle can take over 8 s to open its menu (2026-12-09: MoneyMaker's turn 13:16-13:45, 0 battles, every error a Battle tap
+        // "changed nothing" and the menu up a moment later; the tap sent again then met it opening): 20 s for it before it counts as lost.
+        var wait = within ?? (target.Kind == "village-battle" ? TimeSpan.FromSeconds(20) : TimeSpan.FromSeconds(8));
+        var until = DateTime.UtcNow + wait;
         while (DateTime.UtcNow < until)
         {
             await Task.Delay(70, ct); // bot round 20: was 100 ms
@@ -1411,14 +1414,14 @@ public sealed partial class LivePlayGame(LiveGame game, UnityUi ui, string folde
                 await Pause(600, ct);
                 if (!expect(await ReadState(ct), () => ReadSync().Play) && MouseInput.Click(w, x, y, _random) is { } again)
                     log($"autoplay: the tap again was not sent: {again}");
-                until = DateTime.UtcNow + (within ?? TimeSpan.FromSeconds(8));
+                until = DateTime.UtcNow + wait;
                 continue;
             }
             // A tutorial step, level-up or intro the click brought (a new account, 2026-11-03): answered, then the click's screen is waited for again.
             if (target.Kind is not ("wizard-next" or "wizard-arrow") && (Top(s2) == "WizardView" || TapAway(Top(s2))))
             {
                 await DismissLevelUp(ct);
-                until = DateTime.UtcNow + (within ?? TimeSpan.FromSeconds(8));
+                until = DateTime.UtcNow + wait;
             }
         }
         // A tutorial over the screen (its arrow or Next, not on top) takes every tap until it is followed: followed, then the click's answer is

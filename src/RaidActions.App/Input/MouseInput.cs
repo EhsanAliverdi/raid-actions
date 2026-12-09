@@ -283,7 +283,9 @@ public static class MouseInput
         for (var attempt = 0; ; attempt++)
         {
             var why = PrepareOnce(w, x, y);
-            if (why is null || attempt == 2 || !(why.StartsWith("Could not bring", StringComparison.Ordinal) || why.StartsWith("The window under", StringComparison.Ordinal)))
+            // A cursor move refused while a remote viewer shares the mouse (RemoteViewer, 2026-12-09): waited and tried again, up to five times.
+            var viewer = why is not null && why.StartsWith("Could not move the cursor", StringComparison.Ordinal) && RemoteViewer.Connected();
+            if (why is null || attempt == (viewer ? 5 : 2) || !(viewer || why.StartsWith("Could not bring", StringComparison.Ordinal) || why.StartsWith("The window under", StringComparison.Ordinal)))
                 return why;
             Thread.Sleep(3000);
             if (Game.Window.GameWindow.Find().Window is { } now && (now.Handle != w.Handle || now.Client != w.Client))

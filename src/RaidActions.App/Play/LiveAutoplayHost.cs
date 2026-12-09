@@ -31,7 +31,10 @@ public sealed class LiveAutoplayHost(string dir, Action<string> print, bool watc
         s = overrideSettings is null ? s : overrideSettings(s);
         // "Use the PC" (bot round 31): the setting is read live; in that mode the bot never yields to the person (its clicks wait for idle input instead).
         RaidActions.App.Input.BackgroundMode.Live = s.UseThePc;
-        return s.UseThePc && s.Pacing.YieldToPersonMinutes != 0 ? s with { Pacing = s.Pacing with { YieldToPersonMinutes = 0 } } : s;
+        if (s.UseThePc) return s.Pacing.YieldToPersonMinutes != 0 ? s with { Pacing = s.Pacing with { YieldToPersonMinutes = 0 } } : s;
+        // A remote viewer connected (Chrome Remote Desktop; RemoteViewer): the bot yields to the person's input even with --no-yield.
+        return s.Pacing.YieldToPersonMinutes == 0 && RaidActions.App.Input.RemoteViewer.Connected()
+            ? s with { Pacing = s.Pacing with { YieldToPersonMinutes = RaidActions.App.Input.RemoteViewer.YieldMinutes } } : s;
     }
 
     public bool StopRequested() => File.Exists(AutoplayStatus.StopPathIn(dir));
@@ -123,7 +126,7 @@ public sealed class LiveAutoplayHost(string dir, Action<string> print, bool watc
 
     public DateTime? PersonLastInputUtc()
     {
-        if (!watchPerson) return null;
+        if (!watchPerson && !RaidActions.App.Input.RemoteViewer.Connected()) return null;
         var info = new LastInputInfo { cbSize = (uint)Marshal.SizeOf<LastInputInfo>() };
         if (!GetLastInputInfo(ref info)) return null;
         var ago = TimeSpan.FromMilliseconds(unchecked((uint)Environment.TickCount - info.dwTime));

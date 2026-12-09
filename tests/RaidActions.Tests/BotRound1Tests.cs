@@ -12,6 +12,15 @@ public class BotRound1Tests
         new([.. views.Select((v, i) => new OpenView(i, v, "Active", true))], blocking, null);
 
     [Fact]
+    public void The_battles_connection_box_is_on_top_even_under_the_validation_overlay()
+    {
+        // 2026-12-09 22:31 BlackLord, Doom Tower: the view order put BattleValidationDialog after AlwaysVisibleMessageBox.
+        var s = State(0, "BlockingView", "Battle", "BattleHUD", "AlwaysVisibleMessageBox", "BattleValidationDialog");
+        Assert.Equal("AlwaysVisibleMessageBox", s.Top?.Name);
+        Assert.Equal("BattleValidationDialog", State(0, "Battle", "BattleHUD", "BattleValidationDialog").Top?.Name);
+    }
+
+    [Fact]
     public async Task A_tap_waits_until_the_games_ui_is_not_blocked()
     {
         var reads = new Queue<UiState>([State(2, "VillageHUD"), State(1, "VillageHUD"), State(0, "VillageHUD")]);

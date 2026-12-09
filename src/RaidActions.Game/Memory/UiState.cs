@@ -155,9 +155,13 @@ public sealed record UiState(IReadOnlyList<OpenView> Views, int BlockingEvents, 
 
     /// <summary>
     /// The view on top: a visible message box (modal, always drawn above the rest; 2026-11-04 "Unfinished battle" came before an offer in the view
-    /// master's order, so the bot clicked the offer's X under it), else the last visible active view.
+    /// master's order, so the bot clicked the offer's X under it), else the last visible active view. The battle's AlwaysVisibleMessageBox counts as
+    /// on top too (2026-12-09 22:31 BlackLord, Doom Tower: the connection error box came under a BattleValidationDialog in the view order; the bot
+    /// never saw it, Retry was never pressed, and the battle could not end).
     /// </summary>
-    public OpenView? Top => Active.LastOrDefault(v => v.Visible && v.Name == MessageBoxView) ?? Active.LastOrDefault(v => v.Visible);
+    public OpenView? Top => Active.LastOrDefault(v => v.Visible && v.Name is MessageBoxView or AlwaysVisibleMessageBoxView) ?? Active.LastOrDefault(v => v.Visible);
+
+    public const string AlwaysVisibleMessageBoxView = "AlwaysVisibleMessageBox";
 
     public bool ChampionScreenOpen => Active.Any(v => v.Name == ChampionScreenView);
 }

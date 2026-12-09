@@ -236,6 +236,8 @@ public static partial class PlayTargets
     private const string SummonTab = "Client.ViewModel.Contextes.PortalDialog.Summon.SummonTabContext";
     // Clan Boss (plan/clan-boss.md; from the dump 2026-10-31).
     private const string ClanMap = "Client.ViewModel.Contextes.AllianceActivityMap.AllianceActivityMapContext";
+    private const string ClanTeamDialog = "Client.ViewModel.Contextes.HeroesSelectionDialog.HeroesSelectionAllianceBossDialogContext";
+    private const string ClanQuickBox = "Client.ViewModel.Contextes.HeroesSelectionDialog.QuickBattle.AllianceBossQuickBattleCheckboxContext";
     private const string ClanMapItem = "Client.ViewModel.Contextes.AllianceActivityMap.AllianceEnemyMapItemContext";
     // The Doom Tower's team screen: the stage it opened (2026-11-13: which floor a tap on the map opened).
     private const string DtSelection = "Client.ViewModel.Contextes.HeroesSelectionDialog.HeroesSelectionDoomTowerDialogContext";
@@ -573,6 +575,17 @@ public static partial class PlayTargets
                 targets.Add(Make("super-raid", $"team screen: Super Raid ({x.Name})", x, x, x.IsOn == true ? "on" : "off"));
             else if (t.View.Contains("Dungeon", StringComparison.Ordinal) && DifficultyName().Match(x.Path) is { Success: true } dm)
                 targets.Add(Make("dungeon-difficulty", $"dungeon: {dm.Value} ({x.Name})", x, x, $"{dm.Value} {(x.IsOn == true ? "on" : "off")}"));
+        }
+        // The Clan Boss team screen's QUICK BATTLE box (owner 2026-12-10: "always untick quick battle unless we are sure we will pass one key"; 10 Dec 01:54 a
+        // Nightmare key went on a Quick Battle the box was left ticked for): its tick is the dialog context's _quickBattleCheckbox._active, the box is the
+        // QuickBattleCheckbox_h node (seen in the 1 Nov screen dumps). The note is "on", "off", or "unknown" when the tick cannot be read.
+        foreach (var n in nodes.Where(n => n.Context?.Class == ClanTeamDialog).Take(1))
+        {
+            var box = Try(() => g.Ref(n.Context!.Address, ClanTeamDialog, "_quickBattleCheckbox"), 0UL, notes, "HeroesSelectionAllianceBossDialogContext._quickBattleCheckbox");
+            var on = box == 0 ? null : Try(() => BoolValue(g, g.Ref(box, ClanQuickBox, "_active")), null, notes, "AllianceBossQuickBattleCheckboxContext._active");
+            var locked = box == 0 ? null : Try(() => BoolValue(g, g.Ref(box, ClanQuickBox, "_locked")), null, notes, "AllianceBossQuickBattleCheckboxContext._locked");
+            if (nodes.FirstOrDefault(x => x.Name == "QuickBattleCheckbox_h" && x.ActiveInHierarchy && x.Screen is not null) is { } node)
+                targets.Add(Make("clan-quick-battle", $"clan team screen: Quick Battle box{(locked == true ? " (locked)" : "")}", node, node, on is null ? "unknown" : on.Value ? "on" : "off"));
         }
         // A Campaign chapter's stage list (StorylineRegionDialogContext; its difficulty is a Dropdown like the dungeons').
         var storyDialog = nodes.Any(x => x.Context?.Class == StoryRegionDialog);

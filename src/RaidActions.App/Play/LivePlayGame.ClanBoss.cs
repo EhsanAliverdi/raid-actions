@@ -24,8 +24,7 @@ public sealed partial class LivePlayGame : IClanBossGame
 
     public Task<BattleOutcome> FightClanBossAsync(string difficulty, bool quick, bool dryRun, CancellationToken ct)
     {
-        if (quick) log("autoplay: Quick Battle asked: not explored yet, a normal battle");
-        return FightAllianceAsync("Clan Boss", "clan-demonlord", 1, PlayTargets.ClanResultView, difficulty, dryRun, ct);
+        return FightAllianceAsync("Clan Boss", "clan-demonlord", 1, PlayTargets.ClanResultView, difficulty, dryRun, ct, quick);
     }
 
     public async Task<ClanStanding?> ReadClanStandingAsync(string difficulty, CancellationToken ct)
@@ -106,7 +105,7 @@ public sealed partial class LivePlayGame : IClanBossGame
     }
 
     /// <summary>One alliance boss battle: the map item (Demon Lord, Hydra), the row of its enemy type and difficulty, Battle, Start, result.</summary>
-    private async Task<BattleOutcome> FightAllianceAsync(string label, string mapKind, int enemyType, string resultView, string difficulty, bool dryRun, CancellationToken ct)
+    private async Task<BattleOutcome> FightAllianceAsync(string label, string mapKind, int enemyType, string resultView, string difficulty, bool dryRun, CancellationToken ct, bool quick = false)
     {
         // The boss's team geared first when it asks for it (Ehsan 2026-11-13).
         var gearArea = enemyType == 3 ? "chimera" : enemyType == 2 ? "hydra" : "clan-boss";
@@ -201,6 +200,8 @@ public sealed partial class LivePlayGame : IClanBossGame
             await Back(teamView, ct);
             return new BattleOutcome(BattleResult.NotStarted, start?.NotClickable is null && start is not null ? "Start shown, not pressed" : $"Start not identified: {start?.Note ?? "no team-start target"}");
         }
+        // The QUICK BATTLE box set to what the activity asked (owner 2026-12-10: untick it unless one key surely passes; it is the game's remembered setting).
+        if (enemyType == 1) await SetClanQuickBattle(quick, ct);
         // The team that fights, for the calibration record (Ehsan 2026-11-17: every Clan Boss fight recorded to calibrate the simulator).
         var fightTeam = (await Read(ct)).Play.TeamIds?.ToList() ?? [];
         // The boss's affinity as the fight starts (Ehsan 2026-11-18: it changes as the clan's boss loses HP, several in one day, not per day).
@@ -420,5 +421,32 @@ public sealed partial class LivePlayGame : IClanBossGame
             await Click("village-battle", null, (s2, _) => Has(s2, PlayTargets.BattleMenuView), "the battle menu opens", ct);
         }
         throw new PlayStopException($"{mapKind} was not reached in 10 steps. Screen dump: {DumpScreen("clan boss not reached")}");
+    }
+
+    /// <summary>
+    /// The Clan Boss team screen's QUICK BATTLE box on or off (owner 2026-12-10: "always untick quick battle unless we are sure we will pass one key"; 10 Dec 01:54
+    /// BlackLord: the box was left ticked and a Nightmare key went on a Quick Battle, about 34M where a fight did 41.3M). Its tick is read from the dialog's context;
+    /// a box that cannot be read is not clicked (a click could tick it) and a shot is kept.
+    /// </summary>
+    private async Task SetClanQuickBattle(bool wanted, CancellationToken ct)
+    {
+        await Pause(600, ct);
+        var box = (await Read(ct)).Targets.FirstOrDefault(t => t.Kind == "clan-quick-battle");
+        var want = wanted ? "on" : "off";
+        if (box is null)
+        {
+            // The box shows only where the game offers Quick Battle on that difficulty: none, no quick battle.
+            if (wanted) log("autoplay: Quick Battle asked but the box is not on the team screen: a normal battle");
+            return;
+        }
+        if (box.Note == want) { log($"autoplay: Quick Battle box is {want}"); return; }
+        if (box.Note is not ("on" or "off"))
+        {
+            log($"autoplay: Quick Battle box state not read ({box.Note}): left as it is. Screen dump: {DumpScreen("clan quick battle")}");
+            return;
+        }
+        log($"autoplay: STEP Quick Battle box {box.Note} -> {want}");
+        await Click("clan-quick-battle", t => t.Path == box.Path, (_, scan) => scan().Targets.Any(t => t.Kind == "clan-quick-battle" && t.Note == want),
+            $"the Quick Battle box turns {want}", ct, within: TimeSpan.FromSeconds(5), shot: true);
     }
 }

@@ -246,6 +246,7 @@
                   "Client.ViewModel.Contextes.HourlyGiftsButtonContext":  [ "_indicator", "_timerEnded", "_timer" ],
                   "Client.ViewModel.Contextes.IndicatorContext":  [ "_isActive" ],
                   "Client.ViewModel.Contextes.Village.GemMineBuildingContext":  [ "_locked", "_isFull", "_collectAvailable", "_minedGems", "_maxMinedGems" ],
+                  "Client.ViewModel.Contextes.HeroesSelectionDialog.HeroesSelectionAllianceBossDialogContext":  [ "_quickBattleCheckbox" ],
                   "Client.ViewModel.Contextes.VillageContext":  [ "_gemMine" ],
                   "Client.ViewModel.Contextes.VillageHUDContext":  [ "_hourlyGiftsButtonContext" ],
                   "Client.ViewModel.Contextes.Quests.QuestClaimAllButtonContext":  [ "_available" ],

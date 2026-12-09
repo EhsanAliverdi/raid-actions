@@ -218,9 +218,24 @@ public class ClanBossActivityTests
     public async Task Kept_keys_are_never_spent_and_quick_battle_only_where_the_game_allows()
     {
         var (_, game, engine) = Make(new ClanBossSettings { Enabled = true, KeepKeys = 1, Difficulty = "Brutal", QuickBattle = true }, TimeSpan.FromHours(1));
+        game.Standing["Brutal"] = new ClanStanding(0, 0, 10_000_000);   // 90% of the stored 16M clears the 10M top chest: Quick Battle
         await engine.RunAsync(once: false, Limit());
         Assert.Equal(["fight Brutal quick"], game.Calls);
         Assert.Equal(1, game.Keys);
+    }
+
+    [Theory]
+    [InlineData(20_000_000L)]   // 90% of the stored 16M does not reach the top chest
+    [InlineData(null)]          // the top chest is not read: not sure
+    public async Task Quick_battle_only_when_one_key_surely_passes_the_top_chest(long? top)
+    {
+        // Owner 2026-12-10: "always untick quick battle unless we are sure we will pass one key" (10 Dec 01:54 BlackLord: a Nightmare key on Quick Battle, ~34M
+        // where a fight did 41.3M).
+        var (host, game, engine) = Make(new ClanBossSettings { Enabled = true, KeepKeys = 1, Difficulty = "Brutal", QuickBattle = true }, TimeSpan.FromHours(1));
+        game.Standing["Brutal"] = new ClanStanding(0, 0, top);
+        await engine.RunAsync(once: false, Limit());
+        Assert.Equal(["fight Brutal"], game.Calls);
+        Assert.Contains(host.Events, e => e.Kind == "quick" && e.Text.StartsWith("Brutal: a real fight, not Quick Battle", StringComparison.Ordinal));
     }
 
     [Fact]

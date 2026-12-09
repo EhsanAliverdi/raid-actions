@@ -215,6 +215,22 @@ public sealed class ClanBossActivity(IClanBossGame game) : IActivity
 
     /// <summary>Each difficulty's top chest as last read, kept over restarts (2026-11-01: the read failed once, and the value was only in memory).</summary>
     private readonly Dictionary<string, long> _knownTop = [];
+    /// <summary>Quick Battle's result is about the game's stored best damage (10 Dec: 34M from 35.5M stored, 96%): it surely passes when 90% of it reaches
+    /// the top chest from today's damage.</summary>
+    public const double QuickShare = 0.9;
+
+    private bool QuickSurelyPasses(string difficulty, out string why)
+    {
+        var best = _account.BestDamage.FirstOrDefault(kv => ClanBossRules.Same(kv.Key, difficulty)).Value;
+        if (!_knownTop.TryGetValue(difficulty, out var top)) { why = "the top chest is not read"; return false; }
+        var need = top - _damageRead.GetValueOrDefault(difficulty);
+        var sure = best * QuickShare;
+        why = $"stored best {best:N0}, 90% {sure:N0} vs {need:N0} to the top chest";
+        return best > 0 && sure > need;
+    }
+
+    /// <summary>My damage today per difficulty, from the last standing read (for the Quick Battle check).</summary>
+    private readonly Dictionary<string, long> _damageRead = [];
     private DateOnly? _day;
     private DateOnly? _refillDay;
     private int _lockedSteps;
@@ -324,6 +340,7 @@ public sealed class ClanBossActivity(IClanBossGame game) : IActivity
             {
                 if (read.TopChest is { } topRead) _knownTop[difficulty] = topRead;
                 var standing = _knownTop.TryGetValue(difficulty, out var known) ? read with { TopChest = known } : read;
+                _damageRead[difficulty] = standing.Damage;
                 _today[difficulty] = Math.Max(_today.GetValueOrDefault(difficulty), standing.KeysSpent);
                 ctx.Event(AreaId, "standing", $"{difficulty}: {standing.Damage:N0} damage today, top chest {standing.TopChest?.ToString("N0") ?? "not read"}, {standing.KeysSpent} key(s)");
                 if (standing.Full)
@@ -344,7 +361,14 @@ public sealed class ClanBossActivity(IClanBossGame game) : IActivity
             break;
         }
         if (difficulty is null || _topChest.Contains(difficulty)) return "";
+        // Quick Battle only when one key of it surely clears the top chest (owner 2026-12-10: "always untick quick battle unless we are sure we will pass one
+        // key"); else the box is unticked and the key is a real fight.
         var quick = ClanBossRules.Quick(s, difficulty, _account.MaxQuick);
+        if (quick && !QuickSurelyPasses(difficulty, out var quickWhy))
+        {
+            quick = false;
+            ctx.Event(AreaId, "quick", $"{difficulty}: a real fight, not Quick Battle: {quickWhy}");
+        }
         await ctx.ThinkAsync(ct);
         var keys = Math.Floor(_account.Keys);
         BattleOutcome outcome;

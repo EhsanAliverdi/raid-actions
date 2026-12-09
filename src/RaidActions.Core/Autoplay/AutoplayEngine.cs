@@ -126,10 +126,12 @@ public sealed class AutoplayEngine(IReadOnlyList<IActivity> activities, IPlayGam
     private readonly DueTracker _due = new();
     private int _turnNumber;
     private bool _fairOwed;
-    // The one chain of energy runs this turn (one bot run is one account's turn) that went before chores, quest reads and red dots (owner 2026-12-10).
-    private bool _energyChainGiven;
-    // That chain is under way: chores, quest reads and red dots do not break it (limited and overdue content still do).
+    // Energy at its cap played no run twice in this bot run: it no longer takes every pick (owner 2026-12-10 rule, guarded against starving the other areas).
+    private bool _energyStalled;
+    // A chain at the cap is under way: only Clan Boss, Tag Team Arena, Classic Arena near its cap and overdue content end it.
     private bool _protectedChain;
+    // Energy turns at the cap that played no run in this bot run.
+    private int _energyNoRun;
     /// <summary>When each area last had a turn on this account, kept across bots (each account's 30 minutes is a new bot, so the turn numbers start over).</summary>
     private Dictionary<string, DateTime> _lastPlayedUtc = [];
     private const string PlayedKey = "engine:played";
@@ -389,16 +391,16 @@ public sealed class AutoplayEngine(IReadOnlyList<IActivity> activities, IPlayGam
                         ?? (ChoresMayPlay(now) ? null : plan.FirstOrDefault(s => s.Area.Id != ChoresActivity.AreaId && s.Tier != StepTier.Energy)?.Area);   // the daily chores go before energy (owner 2026-12-07)
                     if (spender is not null) { act = spender; reason = plan.FirstOrDefault(s => s.Area == spender)?.Why ?? _decisions[spender.Id].Why; }
                 }
-                // Energy at its cap gets one chain of runs per turn before chores, quest reads and red dots (owner 2026-12-10: referral accounts sat at 400-900 of 130
-                // while every pick went to chores and quest reads); overdue key and token content and Classic Arena near its cap still go first (below).
+                // No account sits at its energy cap (owner 2026-12-10: "no account should stuck at max energy, never the less over the cap"; MoneyMaker001 sat at
+                // 339 of 130 for five turns, killer8465 at 914): energy at or over its cap takes every pick until it is under the cap. Only Clan Boss, Tag Team Arena
+                // and overdue key and token content go first, and Classic Arena near its token cap (below).
                 _protectedChain = false;
-                if (!_energyChainGiven && act is ChoresActivity or FreeRewardsActivity
+                if (!_energyStalled && act is not null && act.Id != EnergyActivity.AreaId && act is not (ClanBossActivity or TagArenaActivity)
                     && enabled.FirstOrDefault(a => a.Id == EnergyActivity.AreaId && _decisions[a.Id].Act && ctx.Held(a.Id) is null && a.Full(ctx)) is { } energy)
                 {
-                    var before = dotChores is not null ? "the red dots" : act is ChoresActivity ? "the chores" : "the quest reads";
+                    var before = dotChores is not null ? "the red dots" : act.Name;
                     act = energy;
-                    reason = $"energy is at its cap: one chain of runs this turn before {before}";
-                    _energyChainGiven = true;
+                    reason = $"energy is at its cap: spent under the cap before {before}";
                     _protectedChain = true;
                 }
                 // Key and token content that has waited too long (DueTracker) goes before the urgent areas, the chores window and the red-dot rewards: it kept losing every pick.
@@ -417,8 +419,7 @@ public sealed class AutoplayEngine(IReadOnlyList<IActivity> activities, IPlayGam
                     act = keyed;
                     reason = "it goes before the Doom Tower auto-climb, which would hold it: " + _decisions[keyed.Id].Why;
                 }
-                // The energy chain taken over by overdue or near-cap content (above) is not used up: it comes at the next chores or quest-read pick.
-                if (_protectedChain && act?.Id != EnergyActivity.AreaId) (_protectedChain, _energyChainGiven) = (false, false);
+                if (_protectedChain && act?.Id != EnergyActivity.AreaId) _protectedChain = false;
                 if (act is not null) SayChoice(act, reason ?? _decisions[act.Id].Why);
                 if (act?.Id == ChoresActivity.AreaId) ChoresPlayed(now);
                 if (act is not null)
@@ -473,6 +474,13 @@ public sealed class AutoplayEngine(IReadOnlyList<IActivity> activities, IPlayGam
                     _areaErrors.Remove(act.Id);
                     _homeFailures = 0;
                     if (done.Length > 0) Remember(new AutoplayEvent(host.UtcNow, act.Id, "turn", done));
+                    // An energy turn at the cap that played no run, twice in this bot run (an empty rank-up, a row that cannot start): energy stops taking every
+                    // pick until the next bot run, so the other areas are not starved by an energy that cannot be spent.
+                    if (_protectedChain && act.Id == EnergyActivity.AreaId && !PlayedARun(done) && ++_energyNoRun >= 2)
+                    {
+                        _energyStalled = true;
+                        Remember(new AutoplayEvent(host.UtcNow, act.Id, "warn", "energy at its cap played no run twice: it no longer goes before the other areas this run"));
+                    }
                     if (game.TakeClickTiming() is { } timing) Remember(new AutoplayEvent(host.UtcNow, act.Id, "timing", timing));
                     SaveStates();
                 }
@@ -1096,6 +1104,10 @@ public sealed class AutoplayEngine(IReadOnlyList<IActivity> activities, IPlayGam
     /// first") goes on past this area: only Clan Boss, Tag Team Arena and Classic Arena with its tokens near the cap end it (overdue content is checked before this).
     /// Live 10 Dec 06:10, 165078741: the first such chain ended after 1 run for Classic Arena "looking at the arena".
     /// </summary>
+    /// <summary>An energy turn's result that played at least one run ("Victory: ...", "Defeat: ...", or groundwork followed by "(N runs from the result screen)").</summary>
+    public static bool PlayedARun(string done) =>
+        done.Contains("Victory", StringComparison.Ordinal) || done.Contains("Defeat", StringComparison.Ordinal) || done.Contains("runs from the result screen", StringComparison.Ordinal);
+
     private bool ChainKeeps(IActivity a, PlayContext ctx, string self) =>
         _protectedChain && self == EnergyActivity.AreaId
         && a is not (ClanBossActivity or TagArenaActivity) && !(a is ClassicArenaActivity arena && arena.NearCap(ctx));

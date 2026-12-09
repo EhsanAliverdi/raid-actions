@@ -144,29 +144,31 @@ public class EnergyActivityTests
     }
 
     [Fact]
-    public async Task A_full_area_ends_the_chain_of_a_full_energy_row_limited_content_goes_first()
+    public async Task A_full_area_waits_while_the_energy_is_at_its_cap()
     {
+        // Owner 2026-12-10: no account sits at its energy cap; only Clan Boss, Tag Team, Classic Arena near its token cap and overdue content go first
+        // (this full area is a plain one). Before: limited content went first (owner 2026-12-07).
         var host = new FakeHost(Start) { Settings = new AutoplaySettings { Enabled = true, Pacing = new PacingSettings { SessionMinutes = 0 }, Energy = On(Row("farm", "Hard")) } };
         var game = new FakeEnergyGame(() => host.UtcNow) { Energy = 300, Chain = true };
         host.OnDelay = h => { if (game.Calls.Count(c => c.StartsWith("run", StringComparison.Ordinal)) >= 12) h.Stop = true; };
         var engine = new AutoplayEngine([new EnergyActivity(game), new FullLooking()], new FakeArenaGame(() => host.UtcNow) { Energy = 1000 }, host, false);
         await engine.RunAsync(once: false, Limit());
-        Assert.Contains(host.Events, e => e.Kind == "chain");
-        Assert.Equal("classic-arena", host.Events.First(e => e.Kind == "turn").Area);
+        Assert.Equal(EnergyActivity.AreaId, host.Events.First(e => e.Kind == "turn").Area);
+        Assert.Contains(host.Events, e => e.Kind == "order" && e.Text.Contains("energy is at its cap: spent under the cap", StringComparison.Ordinal));
     }
 
     [Fact]
-    public async Task Energy_piled_far_over_its_cap_no_longer_goes_first_limited_content_does()
+    public async Task Energy_piled_far_over_its_cap_goes_first_again()
     {
         // 2026-11-16: KaelStormVex sat on 561 energy while chores and full areas took each turn.
         var host = new FakeHost(Start) { Settings = new AutoplaySettings { Enabled = true, Pacing = new PacingSettings { SessionMinutes = 0 }, Energy = On(Row("farm", "Hard")) } };
         var game = new FakeEnergyGame(() => host.UtcNow) { Energy = 561, Chain = true };
         host.OnDelay = h => { if (game.Calls.Count(c => c.StartsWith("run", StringComparison.Ordinal)) >= 12) h.Stop = true; };
-        // The full area comes first in the order: without the pile it would take the first turn and break each chain.
+        // The full area comes first in the order; the energy at its cap still goes first (owner 2026-12-10), and its chain is not broken by the full area.
         var engine = new AutoplayEngine([new FullLooking(), new EnergyActivity(game)], new FakeArenaGame(() => host.UtcNow) { Energy = 561 }, host, false);
         await engine.RunAsync(once: false, Limit());
-        Assert.Equal("classic-arena", host.Events.First(e => e.Kind == "turn").Area);
-        Assert.Contains(game.Calls, c => c.StartsWith("run", StringComparison.Ordinal));   // energy still plays: with the time that is left
+        Assert.Equal(EnergyActivity.AreaId, host.Events.First(e => e.Kind == "turn").Area);
+        Assert.Contains("runs from the result screen", host.Events.First(e => e.Kind == "turn").Text, StringComparison.Ordinal);
     }
 
     [Fact]

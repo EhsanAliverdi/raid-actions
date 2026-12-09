@@ -4,7 +4,7 @@ using RaidExtractor.Autoplay;
 
 namespace RaidActions.Tests;
 
-/// <summary>Owner 2026-12-10: energy at its cap gets one chain of runs per turn before chores, quest reads and red dots.</summary>
+/// <summary>Owner 2026-12-10: no account sits at its energy cap; energy at the cap goes before everything but Clan Boss, Tag Team, Classic Arena near its cap and overdue content.</summary>
 public class EnergyAtCapTests
 {
     private static readonly DateTime Start = new(2026, 12, 10, 1, 0, 0, DateTimeKind.Utc);
@@ -44,10 +44,9 @@ public class EnergyAtCapTests
         await engine.RunAsync(once: false, new CancellationTokenSource(TimeSpan.FromSeconds(20)).Token);
         var turns = host.Events.Where(e => e.Kind == "turn").ToList();
         Assert.Equal(EnergyActivity.AreaId, turns[0].Area);
-        Assert.Contains(host.Events, e => e.Kind == "order" && e.Text.Contains("energy is at its cap: one chain of runs this turn", StringComparison.Ordinal));
+        Assert.Contains(host.Events, e => e.Kind == "order" && e.Text.Contains("energy is at its cap: spent under the cap", StringComparison.Ordinal));
         // A chain, not one run: the quest read (urgent at a new run) does not break it; then the quest read has its turn.
         Assert.Contains("runs from the result screen", turns[0].Text, StringComparison.Ordinal);
-        Assert.Single(host.Events, e => e.Kind == "order" && e.Text.Contains("one chain of runs this turn", StringComparison.Ordinal));
         Assert.Contains(host.Events, e => e.Kind == "order" && e.Text.Contains("Free rewards", StringComparison.Ordinal));
     }
 
@@ -70,4 +69,17 @@ public class EnergyAtCapTests
         Assert.DoesNotContain(host.Events, e => e.Kind == "chain" && e.Text.StartsWith("back after 1 run(s): Classic Arena", StringComparison.Ordinal));
         Assert.Contains("runs from the result screen", chain!.Text, StringComparison.Ordinal);
     }
+}
+
+public class EnergyChainUsedTests
+{
+    [Theory]
+    [InlineData("Victory: Campaign 12: Brimstone Path Brutal 12-3 (Super Raid): 16 Energy", true)]
+    [InlineData("rank-up: none done (4 runs from the result screen)", true)]
+    [InlineData("Defeat: Dragon's Lair Hard stage 6", true)]
+    [InlineData("rank-up: none done", false)]
+    [InlineData("summon: 1 Mystery shard", false)]
+    public void Only_a_run_uses_up_the_turns_chain_at_the_cap(string done, bool ran) =>
+        // Live 10 Dec 07:31, MoneyMaker001 at 339 of 130: "rank-up: none done" then the chain ended; the turn had no other chance.
+        Assert.Equal(ran, RaidActions.Autoplay.AutoplayEngine.PlayedARun(done));
 }

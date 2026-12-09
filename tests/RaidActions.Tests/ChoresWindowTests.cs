@@ -21,7 +21,7 @@ public class ChoresWindowTests
         public List<string> Breaks { get; } = [];
         public bool IsEnabled(AutoplaySettings settings) => true;
         public Decision Decide(PlayContext ctx) => Decision.Now("energy full");
-        public bool Full(PlayContext ctx) => true;
+        public bool Full(PlayContext ctx) => Runs < 10;   // spent under the cap after 10 runs (owner 2026-12-10: energy at the cap goes before the chores)
         public async Task<string> RunTurnAsync(PlayContext ctx, CancellationToken ct)
         {
             // A chain of up to 5 runs, ended by what the engine says.
@@ -31,7 +31,7 @@ public class ChoresWindowTests
                 await host.DelayAsync(TimeSpan.FromMinutes(3), ct);
                 if (ctx.ChainBreak?.Invoke(Id) is { } why) { Breaks.Add(why); break; }
             }
-            return "ran";
+            return "Victory: ran";
         }
         public AreaStatus Status(PlayContext ctx, Decision decision) => new(Id, Name, true, AreaState.Playing, "", null, [], []);
     }

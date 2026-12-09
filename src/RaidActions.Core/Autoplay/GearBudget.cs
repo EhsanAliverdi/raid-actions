@@ -26,6 +26,10 @@ public static class GearBudget
     /// <summary>At least this many battles must fit after the move (in the turn's time left), or it buys nothing.</summary>
     public const int MinBattles = 1;
 
+    /// <summary>Faction Wars: a gear-up starts only when the turn's time left fits at least this many battles after it (owner 2026-12-10: a 15-min gear-up for 1 battle
+    /// used half a 30-min turn).</summary>
+    public const int FactionWarsMinBattles = 4;
+
     /// <summary>The move may cost up to this many times the time of the battles it serves (a move for a few keys is not worth a long climb of gear).</summary>
     public const double CostRatio = 3;
 
@@ -53,7 +57,8 @@ public static class GearBudget
     /// <param name="battlesServed">The battles the area can play with its resource after the move.</param>
     /// <param name="turnLeft">Time left in the turn; null: no limit known.</param>
     /// <param name="forecastWinsNow">The simulated win rate with the current gear is already over the threshold.</param>
-    public static (bool Start, string Why) Decide(int pieces, int battlesServed, TimeSpan? turnLeft, double pieceSeconds, double battleSeconds, bool forecastWinsNow = false)
+    /// <param name="minFit">Battles the turn's time left must hold after the move (<see cref="MinBattles"/>; Faction Wars <see cref="FactionWarsMinBattles"/>).</param>
+    public static (bool Start, string Why) Decide(int pieces, int battlesServed, TimeSpan? turnLeft, double pieceSeconds, double battleSeconds, bool forecastWinsNow = false, int minFit = MinBattles)
     {
         if (pieces <= 0) return (true, "no piece to move");
         if (forecastWinsNow) return (false, "the forecast already wins with the gear the team has: no gear move needed");
@@ -63,7 +68,7 @@ public static class GearBudget
         if (turnLeft is { } left)
         {
             var fit = (int)Math.Floor((left - gear).TotalSeconds / battle.TotalSeconds);
-            if (fit < MinBattles) return (false, $"the gear move ({gear.TotalMinutes:0} min for {pieces} piece(s)) leaves room for {Math.Max(0, fit)} battle(s) in the {left.TotalMinutes:0} min of the turn that are left");
+            if (fit < Math.Max(MinBattles, minFit)) return (false, $"the gear move ({gear.TotalMinutes:0} min for {pieces} piece(s)) leaves room for {Math.Max(0, fit)} battle(s) in the {left.TotalMinutes:0} min of the turn that are left (needs {Math.Max(MinBattles, minFit)})");
             serve = Math.Min(serve, fit);
         }
         if (serve < MinBattles) return (false, $"only {serve} battle(s) would follow the {gear.TotalMinutes:0}-min gear move");

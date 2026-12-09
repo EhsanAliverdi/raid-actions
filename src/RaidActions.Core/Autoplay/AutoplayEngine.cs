@@ -126,6 +126,10 @@ public sealed class AutoplayEngine(IReadOnlyList<IActivity> activities, IPlayGam
     private readonly DueTracker _due = new();
     private int _turnNumber;
     private bool _fairOwed;
+    // The one chain of energy runs this turn (one bot run is one account's turn) that went before chores, quest reads and red dots (owner 2026-12-10).
+    private bool _energyChainGiven;
+    // That chain is under way: chores, quest reads and red dots do not break it (limited and overdue content still do).
+    private bool _protectedChain;
     /// <summary>When each area last had a turn on this account, kept across bots (each account's 30 minutes is a new bot, so the turn numbers start over).</summary>
     private Dictionary<string, DateTime> _lastPlayedUtc = [];
     private const string PlayedKey = "engine:played";
@@ -385,6 +389,18 @@ public sealed class AutoplayEngine(IReadOnlyList<IActivity> activities, IPlayGam
                         ?? (ChoresMayPlay(now) ? null : plan.FirstOrDefault(s => s.Area.Id != ChoresActivity.AreaId && s.Tier != StepTier.Energy)?.Area);   // the daily chores go before energy (owner 2026-12-07)
                     if (spender is not null) { act = spender; reason = plan.FirstOrDefault(s => s.Area == spender)?.Why ?? _decisions[spender.Id].Why; }
                 }
+                // Energy at its cap gets one chain of runs per turn before chores, quest reads and red dots (owner 2026-12-10: referral accounts sat at 400-900 of 130
+                // while every pick went to chores and quest reads); overdue key and token content and Classic Arena near its cap still go first (below).
+                _protectedChain = false;
+                if (!_energyChainGiven && act is ChoresActivity or FreeRewardsActivity
+                    && enabled.FirstOrDefault(a => a.Id == EnergyActivity.AreaId && _decisions[a.Id].Act && ctx.Held(a.Id) is null && a.Full(ctx)) is { } energy)
+                {
+                    var before = dotChores is not null ? "the red dots" : act is ChoresActivity ? "the chores" : "the quest reads";
+                    act = energy;
+                    reason = $"energy is at its cap: one chain of runs this turn before {before}";
+                    _energyChainGiven = true;
+                    _protectedChain = true;
+                }
                 // Key and token content that has waited too long (DueTracker) goes before the urgent areas, the chores window and the red-dot rewards: it kept losing every pick.
                 if (_due.Overdue(now) is { } overdueId && wanting.FirstOrDefault(a => a.Id == overdueId) is { } overdue && act != overdue)
                 {
@@ -401,6 +417,8 @@ public sealed class AutoplayEngine(IReadOnlyList<IActivity> activities, IPlayGam
                     act = keyed;
                     reason = "it goes before the Doom Tower auto-climb, which would hold it: " + _decisions[keyed.Id].Why;
                 }
+                // The energy chain taken over by overdue or near-cap content (above) is not used up: it comes at the next chores or quest-read pick.
+                if (_protectedChain && act?.Id != EnergyActivity.AreaId) (_protectedChain, _energyChainGiven) = (false, false);
                 if (act is not null) SayChoice(act, reason ?? _decisions[act.Id].Why);
                 if (act?.Id == ChoresActivity.AreaId) ChoresPlayed(now);
                 if (act is not null)
@@ -1094,7 +1112,8 @@ public sealed class AutoplayEngine(IReadOnlyList<IActivity> activities, IPlayGam
         var me = enabled.FirstOrDefault(a => a.Id == self);
         // Energy is last (owner 2026-12-07): its chain ends for any limited area that wants to act, not only a capped or urgent one.
         if (StepPlan.SpendsEnergy(self))
-            foreach (var a in enabled.Where(a => a.Id != self && StepPlan.IsLimited(a.Id) && a.Id != ChoresActivity.AreaId))
+            foreach (var a in enabled.Where(a => a.Id != self && StepPlan.IsLimited(a.Id) && a.Id != ChoresActivity.AreaId
+                && !(_protectedChain && a is FreeRewardsActivity)))   // the turn's chain at the cap goes before the quest reads (owner 2026-12-10)
                 if (ctx.Held(a.Id) is null && a.Decide(ctx) is { Act: true } limited) return $"{a.Name}: {limited.Why} (limited content goes before energy)";
         var meFull = me?.Full(ctx) == true;
         // An urgent chain (energy piled far over its cap) is broken only by another urgent area, not by a full one.
@@ -1103,6 +1122,8 @@ public sealed class AutoplayEngine(IReadOnlyList<IActivity> activities, IPlayGam
         foreach (var (a, i) in enabled.Select((a, i) => (a, i)).Where(x => x.a.Id != self))
         {
             if (ctx.Held(a.Id) is not null) continue;
+            // The turn's energy chain at the cap (owner 2026-12-10) goes before chores, quest reads and red dots: they do not end it.
+            if (_protectedChain && self == EnergyActivity.AreaId && a is ChoresActivity or FreeRewardsActivity) continue;
             // Rewards a village red dot brought end any chain (Ehsan 2026-11-25).
             if (a is ChoresActivity dotted && dotted.RewardsBrought(ctx) && a.Decide(ctx) is { Act: true } brought) return $"{a.Name}: {brought.Why}";
             // Chores break a chain only when the pick would give them the turn: their window is open (masteries asked from the app always do).

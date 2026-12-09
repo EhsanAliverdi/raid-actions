@@ -496,7 +496,7 @@ public sealed class FactionWarsActivity(IFactionWarsGame game) : IActivity
         var pieces = Math.Max(1, c.Team.Count) * (AutoEquipPlan.Uses(s) ? 2 : 6);   // Auto-Equip: two presses a champion
         var recent = ctx.Host.RecentEvents();
         var (go, why) = GearBudget.Decide(pieces, RunsLeft(c, s, out _), ctx.TurnLeft, GearBudget.PieceSeconds(recent.Where(e => e.Kind == "timing").Select(e => e.Text)),
-            GearBudget.BattleSeconds(recent, AreaId), winsNow);
+            GearBudget.BattleSeconds(recent, AreaId), winsNow, GearBudget.FactionWarsMinBattles);
         if (go) return null;
         if (winsNow) { _gearSkipped.Add(c.Name); _geared.Add(c.Name); }
         else _gearDeferred[c.Name] = ctx.Utc + GearBudget.Defer;

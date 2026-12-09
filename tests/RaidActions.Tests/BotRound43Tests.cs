@@ -82,6 +82,17 @@ public class BotRound43Tests
     }
 
     [Fact]
+    public void A_faction_wars_gear_up_needs_room_for_four_battles()
+    {
+        // Owner 2026-12-10: a 15-min gear-up for 1 battle used half a 30-min turn. 6 min of gear in 12 min left: 3 battles fit, not enough for Faction Wars.
+        var (go, why) = GearBudget.Decide(18, 10, TimeSpan.FromMinutes(12), 20, 120, minFit: GearBudget.FactionWarsMinBattles);
+        Assert.False(go);
+        Assert.Contains("room for 3 battle(s)", why, StringComparison.Ordinal);
+        Assert.True(GearBudget.Decide(18, 10, TimeSpan.FromMinutes(14), 20, 120, minFit: GearBudget.FactionWarsMinBattles).Start);   // 4 fit
+        Assert.True(GearBudget.Decide(18, 10, TimeSpan.FromMinutes(12), 20, 120).Start);   // other areas keep one battle
+    }
+
+    [Fact]
     public void Gear_move_needs_time_for_itself_and_its_battles()
     {
         Assert.True(GearBudget.Decide(18, 10, TimeSpan.FromMinutes(12), 20, 120).Start);        // 6 min of gear, 3 battles fit

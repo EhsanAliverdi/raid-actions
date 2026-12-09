@@ -177,7 +177,9 @@ public static class MouseInput
         if (RaidActions.Autoplay.PauseGate.Check() is { } paused) return paused;
         if (TryBackground(Gesture.Click, w, () => Background.Click(w, x, y, random), out var bg)) return bg;
         if (Prepare(w, x, y) is { } problem) return problem;
-        mouse_event(LeftDown, 0, 0, 0, IntPtr.Zero);
+        // The press carries the point itself (an absolute move with the button): a press after a bare cursor move was read by the game at the
+        // previous click's point (2026-12-09 13:53, Eli1990: the Shop tap at (80,465) opened the chat, the last click having been at (853,32)).
+        mouse_event(LeftDown | AtPoint, _nx, _ny, 0, IntPtr.Zero);
         Thread.Sleep(random.Next(45, 80)); // bot round 20: was 45-95 ms
         mouse_event(LeftUp, 0, 0, 0, IntPtr.Zero);
         LastSentUtc = DateTime.UtcNow;
@@ -310,16 +312,21 @@ public static class MouseInput
             var moved = SetCursorPos(sx, sy);
             LastSentUtc = DateTime.UtcNow;
             if (!moved || !GetCursorPos(out var at) || at.X != sx || at.Y != sy) return "Could not move the cursor to the point.";
+            (_nx, _ny) = ((int)Math.Round((sx - vx) * 65535.0 / Math.Max(1, vw - 1)), (int)Math.Round((sy - vy) * 65535.0 / Math.Max(1, vh - 1)));
         }
         finally
         {
             if (old != IntPtr.Zero) SetThreadDpiAwarenessContext(old);
         }
-        Thread.Sleep(40); // bot round 20: was 60 ms (the game reads the pointer once a frame)
+        Thread.Sleep(80); // the game reads the pointer once a frame (bot round 20 cut it to 40 ms; 2026-12-09 taps read at the old point)
         return null;
     }
 
     private const uint LeftDown = 0x0002, LeftUp = 0x0004, WheelFlag = 0x0800, KeyUp = 0x0002;
+    /// <summary>MOVE | ABSOLUTE | VIRTUALDESK: the event moves the cursor to (dx, dy), normalised 0-65535 over all screens.</summary>
+    private const uint AtPoint = 0x0001 | 0x8000 | 0x4000;
+    /// <summary>The last point Prepare moved the cursor to, normalised for <see cref="AtPoint"/>.</summary>
+    private static int _nx, _ny;
     private const byte VkMenu = 0x12;
 
     [StructLayout(LayoutKind.Sequential)]

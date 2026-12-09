@@ -17,7 +17,7 @@ public class EnergyAtCapTests
         public Task<QuestPass> QuestPassAsync(bool claim, bool dryRun, CancellationToken ct, bool claimMissions = true) { Passes++; return Task.FromResult(new QuestPass(0, [])); }
     }
 
-    private static (FakeHost Host, AutoplayEngine Engine) Make(double energy)
+    private static (FakeHost Host, AutoplayEngine Engine) Make(double energy, bool arena = false, double tokens = 2)
     {
         var host = new FakeHost(Start)
         {
@@ -25,12 +25,15 @@ public class EnergyAtCapTests
             {
                 Enabled = true, Pacing = new PacingSettings { SessionMinutes = 0 }, FreeRewards = new FreeRewardsSettings { Enabled = true },
                 Energy = new EnergyPlaySettings { Enabled = true, Targets = [new EnergyTarget { Id = "farm", Difficulty = "Hard" }] },
+                ClassicArena = new ClassicArenaSettings { Enabled = arena },
             },
         };
         var game = new FakeEnergyGame(() => host.UtcNow) { Energy = energy, Chain = true };
         host.OnDelay = h => { if (h.Events.Count(e => e.Kind == "turn") >= 2) h.Stop = true; };
-        var engine = new AutoplayEngine([new FreeRewardsActivity(new QuietRewards()), new EnergyActivity(game)],
-            new FakeArenaGame(() => host.UtcNow) { Energy = energy }, host, false);
+        IActivity[] areas = arena
+            ? [new FreeRewardsActivity(new QuietRewards()), new ClassicArenaActivity(), new EnergyActivity(game)]
+            : [new FreeRewardsActivity(new QuietRewards()), new EnergyActivity(game)];
+        var engine = new AutoplayEngine(areas, new FakeArenaGame(() => host.UtcNow) { Energy = energy, Tokens = tokens }, host, false);
         return (host, engine);
     }
 
@@ -54,5 +57,17 @@ public class EnergyAtCapTests
         var (host, engine) = Make(60);
         await engine.RunAsync(once: false, new CancellationTokenSource(TimeSpan.FromSeconds(20)).Token);
         Assert.DoesNotContain(host.Events, e => e.Kind == "order" && e.Text.Contains("energy is at its cap", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task A_classic_arena_look_does_not_end_the_chain_only_tokens_near_the_cap_do()
+    {
+        // Live 10 Dec 06:10, 165078741: the first chain at the cap ended after 1 run for Classic Arena "looking at the arena" (2 tokens).
+        var (host, engine) = Make(300, arena: true, tokens: 2);
+        await engine.RunAsync(once: false, new CancellationTokenSource(TimeSpan.FromSeconds(20)).Token);
+        var chain = host.Events.FirstOrDefault(e => e.Kind == "turn" && e.Area == EnergyActivity.AreaId);
+        Assert.NotNull(chain);
+        Assert.DoesNotContain(host.Events, e => e.Kind == "chain" && e.Text.StartsWith("back after 1 run(s): Classic Arena", StringComparison.Ordinal));
+        Assert.Contains("runs from the result screen", chain!.Text, StringComparison.Ordinal);
     }
 }

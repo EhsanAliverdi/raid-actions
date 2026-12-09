@@ -1091,6 +1091,15 @@ public sealed class AutoplayEngine(IReadOnlyList<IActivity> activities, IPlayGam
     /// What ends a chain of runs (Ehsan 2026-11-06: "the only time you go back to base is when something more critical is due, e.g. the Arena refresh"):
     /// an area that wants to act and is urgent (<see cref="IActivity.Urgent"/>) or at its cap (<see cref="IActivity.Full"/>), or the account's turn is over.
     /// </summary>
+    /// <summary>
+    /// The turn's energy chain at the cap (owner 2026-12-10: "one chain of runs per turn ahead of chores, quest reads and red dots; arena tokens, Clan Boss and Tag Team still
+    /// first") goes on past this area: only Clan Boss, Tag Team Arena and Classic Arena with its tokens near the cap end it (overdue content is checked before this).
+    /// Live 10 Dec 06:10, 165078741: the first such chain ended after 1 run for Classic Arena "looking at the arena".
+    /// </summary>
+    private bool ChainKeeps(IActivity a, PlayContext ctx, string self) =>
+        _protectedChain && self == EnergyActivity.AreaId
+        && a is not (ClanBossActivity or TagArenaActivity) && !(a is ClassicArenaActivity arena && arena.NearCap(ctx));
+
     private string? ChainBreak(PlayContext ctx, IReadOnlyList<IActivity> enabled, string self, bool once)
     {
         // Stop asked (2026-11-14 07:41: a Dragon's Lair chain started run after run while the app asked it to stop).
@@ -1112,8 +1121,7 @@ public sealed class AutoplayEngine(IReadOnlyList<IActivity> activities, IPlayGam
         var me = enabled.FirstOrDefault(a => a.Id == self);
         // Energy is last (owner 2026-12-07): its chain ends for any limited area that wants to act, not only a capped or urgent one.
         if (StepPlan.SpendsEnergy(self))
-            foreach (var a in enabled.Where(a => a.Id != self && StepPlan.IsLimited(a.Id) && a.Id != ChoresActivity.AreaId
-                && !(_protectedChain && a is FreeRewardsActivity)))   // the turn's chain at the cap goes before the quest reads (owner 2026-12-10)
+            foreach (var a in enabled.Where(a => a.Id != self && StepPlan.IsLimited(a.Id) && a.Id != ChoresActivity.AreaId && !ChainKeeps(a, ctx, self)))
                 if (ctx.Held(a.Id) is null && a.Decide(ctx) is { Act: true } limited) return $"{a.Name}: {limited.Why} (limited content goes before energy)";
         var meFull = me?.Full(ctx) == true;
         // An urgent chain (energy piled far over its cap) is broken only by another urgent area, not by a full one.
@@ -1123,13 +1131,14 @@ public sealed class AutoplayEngine(IReadOnlyList<IActivity> activities, IPlayGam
         {
             if (ctx.Held(a.Id) is not null) continue;
             // The turn's energy chain at the cap (owner 2026-12-10) goes before chores, quest reads and red dots: they do not end it.
-            if (_protectedChain && self == EnergyActivity.AreaId && a is ChoresActivity or FreeRewardsActivity) continue;
+            if (ChainKeeps(a, ctx, self)) continue;
             // Rewards a village red dot brought end any chain (Ehsan 2026-11-25).
             if (a is ChoresActivity dotted && dotted.RewardsBrought(ctx) && a.Decide(ctx) is { Act: true } brought) return $"{a.Name}: {brought.Why}";
             // Chores break a chain only when the pick would give them the turn: their window is open (masteries asked from the app always do).
             if (a is ChoresActivity { MasteryAsked: false } && !ChoresMayPlay(ctx.Utc) && !a.Urgent(ctx)) continue;
             var d = a.Decide(ctx);
-            if (d.Act && (a.Urgent(ctx) || !meUrgent && !StepPlan.SpendsEnergy(a.Id) && a.Full(ctx) && (!meFull || i < myIndex)))   // a full energy never ends another area's chain (energy is last) return $"{a.Name}: {d.Why}";
+            // A full energy never ends another area's chain (energy is last). (From 7 Dec to 10 Dec the return sat inside this comment: urgent and full areas never ended a chain.)
+            if (d.Act && (a.Urgent(ctx) || !meUrgent && !StepPlan.SpendsEnergy(a.Id) && a.Full(ctx) && (!meFull || i < myIndex))) return $"{a.Name}: {d.Why}";
             // The Chores window open and a job due: the pick gives Chores the next turn, so the chain ends (an urgent chain goes on).
             if (d.Act && !meUrgent && a is ChoresActivity && ChoresMayPlay(ctx.Utc)) return $"{a.Name}: {d.Why}";
         }

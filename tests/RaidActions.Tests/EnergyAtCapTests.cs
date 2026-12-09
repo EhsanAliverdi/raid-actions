@@ -83,3 +83,47 @@ public class EnergyChainUsedTests
         // Live 10 Dec 07:31, MoneyMaker001 at 339 of 130: "rank-up: none done" then the chain ended; the turn had no other chance.
         Assert.Equal(ran, RaidActions.Autoplay.AutoplayEngine.PlayedARun(done));
 }
+
+public class EnergyAtCapTagFirstTests
+{
+    private static readonly DateTime Start = new(2026, 12, 10, 0, 40, 0, DateTimeKind.Utc);
+
+    private sealed class Tag(List<string> log) : ITagArenaGame
+    {
+        public double Tokens { get; set; } = 2;
+        private List<ArenaOpponentInfo> _board = [.. Enumerable.Range(1, 8).Select(i => new ArenaOpponentInfo(i, $"o{i}", 100_000 + i, OpponentStatus.None, true))];
+        public Task<double> ReadTagTokensAsync(CancellationToken ct) => Task.FromResult(Tokens);
+        public Task<ArenaBoard> OpenTagArenaAsync(CancellationToken ct) => Task.FromResult(new ArenaBoard(DateTime.UtcNow, [.. _board], false, null));
+        public Task<BattleOutcome> FightTagOpponentAsync(long userId, bool dryRun, CancellationToken ct)
+        {
+            log.Add("tag");
+            Tokens--;
+            _board = [.. _board.Select(o => o.UserId == userId ? o with { Status = OpponentStatus.Defeated } : o)];
+            return Task.FromResult(new BattleOutcome(BattleResult.Victory, "3 rounds"));
+        }
+        public Task<ArenaBoard?> RefreshTagFreeAsync(bool dryRun, CancellationToken ct) => Task.FromResult<ArenaBoard?>(null);
+    }
+
+    [Fact]
+    public async Task Tag_team_wanting_to_play_goes_before_the_energy_at_its_cap_then_the_energy_runs()
+    {
+        // Live 10 Dec 08:42, 165001576: energy took each pick, the Tag Team look ended it before a run, and Tag Team never had the pick.
+        var host = new FakeHost(Start)
+        {
+            Settings = new AutoplaySettings
+            {
+                Enabled = true, Pacing = new PacingSettings { SessionMinutes = 0 },
+                Energy = new EnergyPlaySettings { Enabled = true, Targets = [new EnergyTarget { Id = "farm", Difficulty = "Hard" }] },
+                TagArena = new ClassicArenaSettings { Enabled = true, MaxOpponentPower = 300_000 },
+            },
+        };
+        var log = new List<string>();
+        var energy = new FakeEnergyGame(() => host.UtcNow) { Energy = 300, Chain = true };
+        host.OnDelay = h => { if (h.Events.Count(e => e.Kind == "turn") >= 3) h.Stop = true; };
+        var engine = new AutoplayEngine([new EnergyActivity(energy), new TagArenaActivity(new Tag(log))], new FakeArenaGame(() => host.UtcNow) { Energy = 300 }, host, false);
+        await engine.RunAsync(once: false, new CancellationTokenSource(TimeSpan.FromSeconds(20)).Token);
+        var turns = host.Events.Where(e => e.Kind == "turn").ToList();
+        Assert.Equal(TagArenaActivity.AreaId, turns[0].Area);
+        Assert.Contains(turns, e => e.Area == EnergyActivity.AreaId && e.Text.Contains("runs from the result screen", StringComparison.Ordinal));
+    }
+}

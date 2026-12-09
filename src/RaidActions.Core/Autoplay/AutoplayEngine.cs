@@ -395,6 +395,14 @@ public sealed class AutoplayEngine(IReadOnlyList<IActivity> activities, IPlayGam
                 // 339 of 130 for five turns, killer8465 at 914): energy at or over its cap takes every pick until it is under the cap. Only Clan Boss, Tag Team Arena
                 // and overdue key and token content go first, and Classic Arena near its token cap (below).
                 _protectedChain = false;
+                // Clan Boss or Tag Team wanting to act take the pick themselves (10 Dec 08:42, 165001576: energy took each pick, the Tag Team look ended its turn
+                // after a rank-up and before a run, and Tag Team never got the pick).
+                var firstAnyway = enabled.FirstOrDefault(a => a is ClanBossActivity or TagArenaActivity && _decisions[a.Id].Act && ctx.Held(a.Id) is null);
+                if (firstAnyway is not null && act is not (ClanBossActivity or TagArenaActivity) && enabled.Any(a => a.Id == EnergyActivity.AreaId && a.Full(ctx)))
+                {
+                    act = firstAnyway;
+                    reason = "it goes before the energy at its cap: " + _decisions[firstAnyway.Id].Why;
+                }
                 if (!_energyStalled && act is not null && act.Id != EnergyActivity.AreaId && act is not (ClanBossActivity or TagArenaActivity)
                     && enabled.FirstOrDefault(a => a.Id == EnergyActivity.AreaId && _decisions[a.Id].Act && ctx.Held(a.Id) is null && a.Full(ctx)) is { } energy)
                 {

@@ -104,8 +104,10 @@ public class EnergyAtCapTagFirstTests
         public Task<ArenaBoard?> RefreshTagFreeAsync(bool dryRun, CancellationToken ct) => Task.FromResult<ArenaBoard?>(null);
     }
 
-    [Fact]
-    public async Task Tag_team_wanting_to_play_goes_before_the_energy_at_its_cap_then_the_energy_runs()
+    [Theory]
+    [InlineData(10, true)]   // tokens at their cap: Tag Team first, then the energy
+    [InlineData(2, false)]   // a few tokens, no quest: the energy at its cap first (10 Dec 09:52-10:21: 7 Tag Team battles took the turn, energy none)
+    public async Task Tag_team_goes_before_the_energy_at_its_cap_only_with_its_tokens_near_their_cap(double tokens, bool tagFirst)
     {
         // Live 10 Dec 08:42, 165001576: energy took each pick, the Tag Team look ended it before a run, and Tag Team never had the pick.
         var host = new FakeHost(Start)
@@ -119,11 +121,15 @@ public class EnergyAtCapTagFirstTests
         };
         var log = new List<string>();
         var energy = new FakeEnergyGame(() => host.UtcNow) { Energy = 300, Chain = true };
-        host.OnDelay = h => { if (h.Events.Count(e => e.Kind == "turn") >= 3) h.Stop = true; };
-        var engine = new AutoplayEngine([new EnergyActivity(energy), new TagArenaActivity(new Tag(log))], new FakeArenaGame(() => host.UtcNow) { Energy = 300 }, host, false);
+        host.OnDelay = h => { if (h.Events.Any(e => e.Kind == "turn" && e.Area == EnergyActivity.AreaId) || h.Events.Count(e => e.Kind == "turn") >= 15) h.Stop = true; };
+        var engine = new AutoplayEngine([new EnergyActivity(energy), new TagArenaActivity(new Tag(log) { Tokens = tokens })], new FakeArenaGame(() => host.UtcNow) { Energy = 300 }, host, false);
         await engine.RunAsync(once: false, new CancellationTokenSource(TimeSpan.FromSeconds(20)).Token);
-        var turns = host.Events.Where(e => e.Kind == "turn").ToList();
-        Assert.Equal(TagArenaActivity.AreaId, turns[0].Area);
-        Assert.Contains(turns, e => e.Area == EnergyActivity.AreaId && e.Text.Contains("runs from the result screen", StringComparison.Ordinal));
+        // Tag Team looks first either way (its tokens are not known before); it fights before the energy only with its tokens near their cap.
+        var energyTurn = host.Events.FirstOrDefault(e => e.Kind == "turn" && e.Area == EnergyActivity.AreaId);
+        Assert.NotNull(energyTurn);
+        Assert.Contains("runs from the result screen", energyTurn!.Text, StringComparison.Ordinal);
+        var tagTurnsBefore = host.Events.TakeWhile(e => e != energyTurn).Count(e => e.Kind == "turn" && e.Area == TagArenaActivity.AreaId);
+        if (tagFirst) Assert.True(log.Count >= 3, $"tag battles before the energy: {log.Count}");
+        else Assert.True(tagTurnsBefore <= 1, $"tag turns before the energy: {tagTurnsBefore}");   // only its first look (tokens not read yet)
     }
 }

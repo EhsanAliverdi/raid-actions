@@ -80,6 +80,9 @@ public sealed class TagArenaActivity(ITagArenaGame game) : IActivity
 
     public bool Full(PlayContext ctx) => _tokens >= 10 - ctx.Settings.Rules.TokenMargin;
 
+    /// <summary>The tokens have been read (a look done, in this run or saved from the last one).</summary>
+    public bool TokensKnown => _tokens is not null;
+
     private readonly RefillTaker _refill = new("Arena3x3Token");
 
     public Decision Decide(PlayContext ctx)

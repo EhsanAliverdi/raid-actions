@@ -397,13 +397,14 @@ public sealed class AutoplayEngine(IReadOnlyList<IActivity> activities, IPlayGam
                 _protectedChain = false;
                 // Clan Boss or Tag Team wanting to act take the pick themselves (10 Dec 08:42, 165001576: energy took each pick, the Tag Team look ended its turn
                 // after a rank-up and before a run, and Tag Team never got the pick).
-                var firstAnyway = enabled.FirstOrDefault(a => a is ClanBossActivity or TagArenaActivity && _decisions[a.Id].Act && ctx.Held(a.Id) is null);
-                if (firstAnyway is not null && act is not (ClanBossActivity or TagArenaActivity) && enabled.Any(a => a.Id == EnergyActivity.AreaId && a.Full(ctx)))
+                // Tag Team only with its tokens near the cap or for a quest (10 Dec 09:52-10:21, 165078741 at 326 of 130: 7 Tag Team battles took the turn, energy none).
+                var firstAnyway = enabled.FirstOrDefault(a => (a is ClanBossActivity || a is TagArenaActivity && TagGoesFirst(a, ctx)) && _decisions[a.Id].Act && ctx.Held(a.Id) is null);
+                if (firstAnyway is not null && act != firstAnyway && act is not ClanBossActivity && enabled.Any(a => a.Id == EnergyActivity.AreaId && a.Full(ctx)))
                 {
                     act = firstAnyway;
                     reason = "it goes before the energy at its cap: " + _decisions[firstAnyway.Id].Why;
                 }
-                if (!_energyStalled && act is not null && act.Id != EnergyActivity.AreaId && act is not (ClanBossActivity or TagArenaActivity)
+                if (!_energyStalled && act is not null && act.Id != EnergyActivity.AreaId && act is not ClanBossActivity && !(act is TagArenaActivity && TagGoesFirst(act, ctx))
                     && enabled.FirstOrDefault(a => a.Id == EnergyActivity.AreaId && _decisions[a.Id].Act && ctx.Held(a.Id) is null && a.Full(ctx)) is { } energy)
                 {
                     var before = dotChores is not null ? "the red dots" : act.Name;
@@ -427,7 +428,8 @@ public sealed class AutoplayEngine(IReadOnlyList<IActivity> activities, IPlayGam
                     act = keyed;
                     reason = "it goes before the Doom Tower auto-climb, which would hold it: " + _decisions[keyed.Id].Why;
                 }
-                if (_protectedChain && act?.Id != EnergyActivity.AreaId) _protectedChain = false;
+                // Any energy chain that starts at the cap is protected, however it got the pick (the plan's own order included).
+                _protectedChain = !_energyStalled && act?.Id == EnergyActivity.AreaId && act.Full(ctx);
                 if (act is not null) SayChoice(act, reason ?? _decisions[act.Id].Why);
                 if (act?.Id == ChoresActivity.AreaId) ChoresPlayed(now);
                 if (act is not null)
@@ -1118,7 +1120,11 @@ public sealed class AutoplayEngine(IReadOnlyList<IActivity> activities, IPlayGam
 
     private bool ChainKeeps(IActivity a, PlayContext ctx, string self) =>
         _protectedChain && self == EnergyActivity.AreaId
-        && a is not (ClanBossActivity or TagArenaActivity) && !(a is ClassicArenaActivity arena && arena.NearCap(ctx));
+        && a is not ClanBossActivity && !(a is TagArenaActivity && TagGoesFirst(a, ctx)) && !(a is ClassicArenaActivity arena && arena.NearCap(ctx));
+
+    /// <summary>Tag Team goes before the energy at its cap only with its tokens near their cap or for an open quest (owner 2026-12-10: no account sits at its energy cap).</summary>
+    private bool TagGoesFirst(IActivity tag, PlayContext ctx) =>
+        tag is TagArenaActivity { TokensKnown: false } || tag.Full(ctx) || _plan.Any(s => s.Area.Id == tag.Id && s.Tier == StepTier.Quest);   // not read yet: one look
 
     private string? ChainBreak(PlayContext ctx, IReadOnlyList<IActivity> enabled, string self, bool once)
     {

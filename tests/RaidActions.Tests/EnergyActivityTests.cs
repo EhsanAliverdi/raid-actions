@@ -40,6 +40,22 @@ public class EnergyActivityTests
     }
 
     [Fact]
+    public async Task Groundwork_does_not_end_the_pick_the_runs_follow_in_the_same_turn()
+    {
+        // 2026-12-09 18:06 BlackLord: a pick spent on groundwork handed over with no run while energy was over its cap.
+        var row = Row("kael", "Hard") with { Team = [1, 3], GearEveryHours = 2 };
+        var (host, game, engine) = Make(On(row));
+        game.Energy = 300;
+        game.Chain = true;
+        host.OnDelay = h => { if (h.Events.Any(e => e.Kind == "turn")) h.Stop = true; };
+        await engine.RunAsync(once: true, Limit());
+        Assert.Equal("gear 1,3", game.Calls[0]);
+        Assert.True(game.Calls.Count(c => c.StartsWith("run", StringComparison.Ordinal)) >= 10);
+        var turn = host.Events.First(e => e.Area == EnergyActivity.AreaId && e.Kind == "turn");
+        Assert.StartsWith("Victory", turn.Text, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task Runs_that_can_start_from_the_result_screen_go_on_in_one_turn_until_the_energy_is_used()
     {
         var (host, game, engine) = Make(On(Row("farm", "Hard")));

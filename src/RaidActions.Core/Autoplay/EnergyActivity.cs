@@ -760,6 +760,19 @@ public sealed class EnergyActivity(IEnergyGame game) : IActivity
         await game.GearAfterAsync(ctx, AreaId, null, ct); // gear that came from elsewhere since is not this area's drop
         ctx.Report("Energy: chain of runs", _plan?.Why ?? "spending energy", 1, MaxChain, "one run from the village, the next from the result screen");
         var done = await OneStep(ctx, ct);
+        // Groundwork (a rank-up, a summon, a gear review) is not the pick's end (2026-12-09 18:06, BlackLord: energy at 253 of 130, the pick ranked up
+        // food for 5 min and handed over with no run; energy came back 33 min later): the runs follow in the same pick, after at most 3 such steps.
+        for (var prep = 0; prep < 3 && !ctx.DryRun && IsGroundwork(done); prep++)
+        {
+            if (ctx.ChainBreak?.Invoke(Id) is { } why)
+            {
+                ctx.Event(AreaId, "chain", $"back after {done}: {why}");
+                return done;
+            }
+            var after = await OneStep(ctx, ct);
+            if (after.Length == 0) break;
+            done = after;
+        }
         var runs = 1;
         while (runs < MaxChain && !ctx.DryRun && (done.StartsWith("Victory", StringComparison.Ordinal) || done.StartsWith("Defeat", StringComparison.Ordinal)) && _account is { } account)
         {
@@ -780,6 +793,10 @@ public sealed class EnergyActivity(IEnergyGame game) : IActivity
         }
         return runs > 1 ? $"{done} ({runs} runs from the result screen)" : done;
     }
+
+    private static bool IsGroundwork(string done) =>
+        done.StartsWith("rank-up:", StringComparison.Ordinal) || done.StartsWith("summon:", StringComparison.Ordinal)
+        || done.StartsWith("quest summon:", StringComparison.Ordinal) || done.StartsWith("gear review:", StringComparison.Ordinal);
 
     /// <summary>One food rank-up pass (Fast Rank Up for grades 1 and 2, by hand for 3 and 4); a pass that ranks nothing pauses rank-ups for a while.</summary>
     private async Task<string> RankUpPass(PlayContext ctx, IReadOnlyList<RankUpPlan> rankUps, IReadOnlySet<int> pool, CancellationToken ct)

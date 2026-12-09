@@ -555,6 +555,7 @@ public sealed partial class LivePlayGame : IDoomTowerGame
     private async Task OpenDoomTower(CancellationToken ct)
     {
         _nav.FitWindow();
+        var cardTries = 0;
         for (var hop = 0; hop < 10; hop++)
         {
             var s = await Settled(ct);
@@ -572,6 +573,9 @@ public sealed partial class LivePlayGame : IDoomTowerGame
                 catch (PlayStopException)
                 {
                     if (Top(await ReadState(ct)) != PlayTargets.BattleMenuView) throw;
+                    // A press the slow game lost (2026-12-09 06:47 and 15:08, BlackLord at 2-9 fps: held as locked till the reset with 10 of 10
+                    // keys) is pressed once more before the tower counts as locked.
+                    if (cardTries++ == 0) { log("autoplay: the Doom Tower card did not open the tower: pressed once more"); await Pause(2000, ct); continue; }
                     // The card was pressed and the battle menu stayed (2026-11-05/06: KaelStormVex, a new account, every 4 minutes): the tower is not open
                     // on this account yet; the area rests (the engine's hold for a locked area), not an error each turn.
                     throw new AreaLockedException($"the Doom Tower card did not open the tower (locked on this account). Screen dump: {DumpScreen("doom tower locked")}");

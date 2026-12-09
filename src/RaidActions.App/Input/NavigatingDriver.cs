@@ -736,7 +736,8 @@ public sealed partial class NavigatingDriver(LiveGame game, UnityUi ui, Plan? pl
                 if (expect(s2, new LazyTargets(() => Screen.Targets(game, ui, s2)))) return;
             }
             var (sEnd, tEnd) = await Read(ct);
-            var shows = $"the screen shows {sEnd.Top?.Name}, champion #{sEnd.ChampionScreen?.Champion}, artifact #{sEnd.ChampionScreen?.InventoryArtifactId}";
+            var shows = $"the screen shows {sEnd.Top?.Name}, champion #{sEnd.ChampionScreen?.Champion}, artifact #{sEnd.ChampionScreen?.InventoryArtifactId}"
+                + (sEnd.MessageBox is { } mb && (mb.Title ?? mb.Message) is not null ? $" (\"{mb.Title}\": \"{mb.Message}\")" : "");
             if (attempt >= attempts)
                 throw new StopException($"After clicking {t.Name}{(attempts > 1 ? $" {attempts} times" : "")}, expected {expected}; {shows}." +
                     (attempts > 1 ? " The game may be stuck: run restart-game, then go-home." : ""));

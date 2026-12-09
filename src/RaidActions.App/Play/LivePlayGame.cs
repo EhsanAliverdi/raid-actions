@@ -1440,7 +1440,9 @@ public sealed partial class LivePlayGame(LiveGame game, UnityUi ui, string folde
         // Clan Boss, Hydra and Chimera without a clan (2026-11-04, a new account): the same quiet wait; joining a clan is Ehsan's.
         if (Top(end)?.EndsWith("AllianceLessDialog", StringComparison.Ordinal) == true) throw new AreaLockedException($"{target.Name}: this account is not in a clan");
         _clickTopAfter = Top(end);
-        throw new PlayStopException($"After clicking {target.Name}, expected {expected}; the screen shows {Top(end)}.");
+        // A message box's words say why (10 Dec 09:46, Doom Tower: taking #3 off the team brought a MessageBox, 10 times since 7 Dec, its words never logged).
+        var said = end.MessageBox is { } mb && (mb.Title ?? mb.Message) is not null ? $" (\"{mb.Title}\": \"{mb.Message}\")" : "";
+        throw new PlayStopException($"After clicking {target.Name}, expected {expected}; the screen shows {Top(end)}{said}.");
         }
     }
 

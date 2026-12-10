@@ -1229,6 +1229,13 @@ public sealed partial class LivePlayGame(LiveGame game, UnityUi ui, string folde
             if (Game.Window.GameWindow.Find().Window is not { } w || Input.MouseInput.SendEscape(w) is { } why) throw;
             log($"autoplay: {view}: its close is off the window ({e.Message}): Esc sent");
             await Pause(1200, ct);
+            // Up to 4 s more and one more Esc (10 Dec 17:50, 165181897: the third summon's PortalHeroInfoDialog was still there 1.2 s after its Esc; Mystery
+            // shards paused until tomorrow, 15 times on the accounts): an animation can hold the screen a moment.
+            for (var i = 0; i < 4 && Top(await ReadState(ct)) == view; i++)
+            {
+                if (i == 1 && Game.Window.GameWindow.Find().Window is { } w2) { Input.MouseInput.SendEscape(w2); log($"autoplay: {view}: still open: Esc sent again"); }
+                await Pause(1000, ct);
+            }
             if (Top(await ReadState(ct)) == view) throw;
         }
     }

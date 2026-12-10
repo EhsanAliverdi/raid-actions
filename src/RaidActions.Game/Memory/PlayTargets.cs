@@ -584,8 +584,12 @@ public static partial class PlayTargets
             var box = Try(() => g.Ref(n.Context!.Address, ClanTeamDialog, "_quickBattleCheckbox"), 0UL, notes, "HeroesSelectionAllianceBossDialogContext._quickBattleCheckbox");
             var on = box == 0 ? null : Try(() => BoolValue(g, g.Ref(box, ClanQuickBox, "_active")), null, notes, "AllianceBossQuickBattleCheckboxContext._active");
             var locked = box == 0 ? null : Try(() => BoolValue(g, g.Ref(box, ClanQuickBox, "_locked")), null, notes, "AllianceBossQuickBattleCheckboxContext._locked");
-            if (nodes.FirstOrDefault(x => x.Name == "QuickBattleCheckbox_h" && x.ActiveInHierarchy && x.Screen is not null) is { } node)
-                targets.Add(Make("clan-quick-battle", $"clan team screen: Quick Battle box{(locked == true ? " (locked)" : "")}", node, node, on is null ? "unknown" : on.Value ? "on" : "off"));
+            // A click event with no Selectable (10 Dec 13:37, BlackLord65: "clan-quick-battle: not interactable (on)", like the instant-upgrade box): clickable as such,
+            // the tap on its left 60% (the box and its words; the info button sits at its right end).
+            if (nodes.FirstOrDefault(x => x.Name == "QuickBattleCheckbox_h" && x.ActiveInHierarchy && x.Screen is not null) is { Screen: { } r } node)
+                targets.Add(new UiTarget("clan-quick-battle", $"clan team screen: Quick Battle box{(locked == true ? " (locked)" : "")}", null, t.View,
+                    new ClientRect(r.X, r.Y, r.Width * 0.6f, r.Height), true, true, node.FullyVisible, false, node.Path, on is null ? "unknown" : on.Value ? "on" : "off",
+                    ClientWidth: t.ClientWidth, ClientHeight: t.ClientHeight));
         }
         // A Campaign chapter's stage list (StorylineRegionDialogContext; its difficulty is a Dropdown like the dungeons').
         var storyDialog = nodes.Any(x => x.Context?.Class == StoryRegionDialog);

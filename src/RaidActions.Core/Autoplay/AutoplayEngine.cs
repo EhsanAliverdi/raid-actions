@@ -413,7 +413,8 @@ public sealed class AutoplayEngine(IReadOnlyList<IActivity> activities, IPlayGam
                     _protectedChain = true;
                 }
                 // Key and token content that has waited too long (DueTracker) goes before the urgent areas, the chores window and the red-dot rewards: it kept losing every pick.
-                if (_due.Overdue(now) is { } overdueId && wanting.FirstOrDefault(a => a.Id == overdueId) is { } overdue && act != overdue)
+                if (_due.Overdue(now) is { } overdueId && wanting.FirstOrDefault(a => a.Id == overdueId) is { } overdue && act != overdue
+                    && !(_protectedChain && act?.Id == EnergyActivity.AreaId && DeepChainKeeps(ctx, EnergyActivity.AreaId, overdueId)))
                 {
                     act = overdue;
                     reason = $"it was due for {_due.WaitedMinutes(overdueId, now):0} min and lost every pick to the urgent areas: " + _decisions[overdueId].Why;
@@ -1122,6 +1123,20 @@ public sealed class AutoplayEngine(IReadOnlyList<IActivity> activities, IPlayGam
         _protectedChain && self == EnergyActivity.AreaId
         && a is not ClanBossActivity && !(a is TagArenaActivity && TagGoesFirst(a, ctx)) && !(a is ClassicArenaActivity arena && arena.NearCap(ctx));
 
+    /// <summary>Energy at twice its cap or more: how far over the cap a protected chain goes on past overdue content (owner 2026-12-10).</summary>
+    public const double DeepOverCap = 2.0;
+
+    /// <summary>
+    /// A protected energy chain with the energy at <see cref="DeepOverCap"/> times its cap or more goes on past overdue key content (owner 2026-12-10: "yes, but
+    /// keep quests and key rows first"; 10 Dec 10:36-11:08, killer8465 at 914 of 130: Faction Wars, overdue after 6 min, cut each chain after 3-4 runs, 46 net
+    /// energy down in a turn), except when that content serves an open quest or its keys are lost soon (the plan's Quest and Expiring tiers).
+    /// Inside the energy, quest rows and own-key rows (Iron Twins) still go first: the energy planner's order.
+    /// </summary>
+    private bool DeepChainKeeps(PlayContext ctx, string self, string dueId) =>
+        _protectedChain && self == EnergyActivity.AreaId
+        && ctx.LastResources is { } r && r.Energy >= (r.EnergyCap ?? 124) * DeepOverCap
+        && !_plan.Any(s => s.Area.Id == dueId && s.Tier is StepTier.Quest or StepTier.Expiring or StepTier.NearCap);
+
     /// <summary>Tag Team goes before the energy at its cap only with its tokens near their cap or for an open quest (owner 2026-12-10: no account sits at its energy cap).</summary>
     private bool TagGoesFirst(IActivity tag, PlayContext ctx) =>
         tag is TagArenaActivity { TokensKnown: false } || tag.Full(ctx) || _plan.Any(s => s.Area.Id == tag.Id && s.Tier == StepTier.Quest);   // not read yet: one look
@@ -1140,7 +1155,8 @@ public sealed class AutoplayEngine(IReadOnlyList<IActivity> activities, IPlayGam
         // gear task holds the account's turn while it plays).
         if (self == FactionWarsActivity.AreaId) return null;
         // Key and token content that has waited too long ends any other chain (DueTracker; Energy chains of 20 minutes kept Faction Wars from a single battle on 4 Dec).
-        if (_due.Overdue(ctx.Utc, self) is { } dueId && _decisions.TryGetValue(dueId, out var dueDecision) && dueDecision.Act && enabled.FirstOrDefault(a => a.Id == dueId) is { } dueArea)
+        if (_due.Overdue(ctx.Utc, self) is { } dueId && _decisions.TryGetValue(dueId, out var dueDecision) && dueDecision.Act && enabled.FirstOrDefault(a => a.Id == dueId) is { } dueArea
+            && !DeepChainKeeps(ctx, self, dueId))
             return $"{dueArea.Name}: due for {_due.WaitedMinutes(dueId, ctx.Utc):0} min";
         // Only an area the next turn would really give to (2026-11-06: arena tokens full broke every Campaign chain, and the next turn went to Energy again,
         // full too and first in the order): an urgent one, or a full one while this area is not full or comes after it.

@@ -133,3 +133,41 @@ public class EnergyAtCapTagFirstTests
         else Assert.True(tagTurnsBefore <= 1, $"tag turns before the energy: {tagTurnsBefore}");   // only its first look (tokens not read yet)
     }
 }
+
+public class EnergyDeepOverCapTests
+{
+    private sealed class Crypts : IActivity
+    {
+        public string Id => FactionWarsActivity.AreaId;
+        public string Name => "Faction Wars";
+        public bool IsEnabled(AutoplaySettings settings) => true;
+        public int Turns { get; private set; }
+        public Decision Decide(PlayContext ctx) => Decision.Now("crypt keys to spend");
+        public Task<string> RunTurnAsync(PlayContext ctx, CancellationToken ct) { Turns++; return Task.FromResult("Victory: crypt"); }
+        public AreaStatus Status(PlayContext ctx, Decision decision) => new(Id, Name, true, AreaState.Waiting, "", null, [], []);
+    }
+
+    // Owner 2026-12-10: "yes, but keep quests and key rows first": with energy at twice its cap or more the chain goes on past overdue Faction Wars
+    // (10 Dec, killer8465 at 914 of 130: each chain ended after 3-4 runs, "Faction Wars: due for 6 min"); under twice the cap overdue content still ends it.
+    [Theory]
+    [InlineData(300, false)]
+    [InlineData(200, true)]
+    public async Task Overdue_faction_wars_ends_an_energy_chain_only_below_twice_the_cap(double energy, bool ends)
+    {
+        var host = new FakeHost(new DateTime(2026, 12, 10, 10, 36, 0, DateTimeKind.Utc))
+        {
+            Settings = new AutoplaySettings
+            {
+                Enabled = true, Pacing = new PacingSettings { SessionMinutes = 0 },
+                Energy = new EnergyPlaySettings { Enabled = true, Targets = [new EnergyTarget { Id = "farm", Difficulty = "Hard" }] },
+            },
+        };
+        var game = new FakeEnergyGame(() => host.UtcNow) { Energy = energy, Chain = true };
+        var runs = 0;
+        game.OnRun = () => { host.UtcNow += TimeSpan.FromMinutes(2); if (++runs >= 12) host.Stop = true; };
+        var engine = new AutoplayEngine([new Crypts(), new EnergyActivity(game)], new FakeArenaGame(() => host.UtcNow) { Energy = energy }, host, false);
+        await engine.RunAsync(once: false, new CancellationTokenSource(TimeSpan.FromSeconds(20)).Token);
+        var broke = host.Events.Any(e => e.Kind == "chain" && e.Area == EnergyActivity.AreaId && e.Text.Contains("Faction Wars: due for", StringComparison.Ordinal));
+        Assert.Equal(ends, broke);
+    }
+}

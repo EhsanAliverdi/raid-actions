@@ -92,8 +92,12 @@ public sealed class FakeEnergyGame(Func<DateTime> now) : IEnergyGame
             Costs, progress, SuperRaidMultiplier, Champions?.ToList(), MysteryShards));
     }
 
+    /// <summary>Called at each run (a test moves its clock here: a run takes time).</summary>
+    public Action? OnRun { get; set; }
+
     public Task<BattleOutcome> RunStageAsync(EnergyRun run, bool dryRun, CancellationToken ct)
     {
+        OnRun?.Invoke();
         Regen();
         if (dryRun)
         {

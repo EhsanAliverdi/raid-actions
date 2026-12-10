@@ -98,3 +98,37 @@ public sealed class EnergyOverflowKeysFirstTests
         Assert.Contains("Iron Twins (Magic)", battles[0].Text, StringComparison.Ordinal);
     }
 }
+
+public sealed class EnergyOverflowAllToFoodTests
+{
+    // 10 Dec 15:24, Eli1990 ("all energy to food"): the burn's quest rows sent it to a dungeon stage it could not play. With that rule the burn plays the food farm only.
+    [Fact]
+    public async Task With_all_energy_to_food_the_burn_takes_no_quest_row()
+    {
+        var start = new DateTime(2026, 11, 25, 3, 40, 0, DateTimeKind.Utc);
+        var host = new FakeHost(start)
+        {
+            Settings = new AutoplaySettings
+            {
+                Enabled = true, Pacing = new PacingSettings { SessionMinutes = 0 },
+                Rules = new BotRules { AllEnergyToFood = true },
+                Quests = new QuestSettings { Enabled = true },
+                Energy = new EnergyPlaySettings
+                {
+                    Enabled = true,
+                    Overflow = new() { Enabled = true, TriggerPercent = 200, TargetPercent = 40, RowId = "farm" },
+                    Targets = [new EnergyTarget { Id = "farm", Area = "Story", Region = "Region12", Difficulty = "Brutal", Stage = 3 }],
+                },
+            },
+        };
+        var game = new FakeEnergyGame(() => host.UtcNow) { Energy = 300 };
+        game.Costs = [new StageCostOut(1_012_003, "Story", "Region12", "Brimstone Path", "Brutal", 3, new() { ["Energy"] = 8 })];
+        var engine = new AutoplayEngine([new EnergyActivity(game)], new FakeArenaGame(() => host.UtcNow) { Energy = 300 }, host, false)
+            { StartNeeds = [new QuestNeed(QuestNeedKind.DungeonBoss, 5, "Beat a Dungeon Boss 5 times", "Advanced", true)] };
+        await engine.RunAsync(once: true, new CancellationTokenSource(TimeSpan.FromSeconds(20)).Token);
+        var battles = host.Events.Where(e => e.Kind == "battle").ToList();
+        Assert.NotEmpty(battles);
+        Assert.All(battles, b => Assert.DoesNotContain("quest-", b.Text, StringComparison.Ordinal));
+        Assert.All(battles, b => Assert.DoesNotContain("Shogun", b.Text, StringComparison.Ordinal));
+    }
+}

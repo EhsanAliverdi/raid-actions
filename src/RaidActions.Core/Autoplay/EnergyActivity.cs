@@ -456,7 +456,9 @@ public sealed class EnergyActivity(IEnergyGame game) : IActivity
                 // farm has no food to level (2026-11-29 12:05: named "-overflow" it ranked as a list row, before the food farm, and Kael farmed alone).
                 // Quest rows and own-key rows (Iron Twins) first (Ehsan 2026-12-10: "energy consumption should be smart": a burn of the food farm down to 40%
                 // of the cap left too little for 6 Iron Twins keys, 18 energy a run, or for an energy quest); the burn takes what they leave.
-                Targets = [.. QuestRows(ctx).Where(t => !_dryShown.Contains(t.Id)).Select(t => Smart(ctx, t, w)),
+                // Not with "all energy to food" (10 Dec 15:24, Eli1990: the burn took a quest row to Phantom Shogun's Grove stage 15, a stage it cannot play): that
+                // account's energy stays on its food farm (and its own-key rows), as in the normal order.
+                Targets = [.. (ctx.Settings.Rules.AllEnergyToFood ? [] : QuestRows(ctx)).Where(t => !_dryShown.Contains(t.Id)).Select(t => Smart(ctx, t, w)),
                     .. EnergyGroups.Playable(s).Where(t => t.Enabled && EnergyPlanOrder.OwnKeys(t) && !_dryShown.Contains(t.Id) && ctx.Held(PushKey(t)) is null).Select(t => Smart(ctx, t, w)),
                     Smart(ctx, farm, w), Smart(ctx, farm with { Id = farm.Id + "-overflow-surplus", Food = false }, w)],
                 Food = s.Food with { RankUp = s.Food.RankUp && ctx.Utc >= _rankUpBlockedUntil, SummonMystery = s.Food.SummonMystery && ctx.Utc >= _summonBlockedUntil },

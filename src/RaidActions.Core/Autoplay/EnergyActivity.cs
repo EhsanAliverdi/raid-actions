@@ -327,6 +327,15 @@ public sealed class EnergyActivity(IEnergyGame game) : IActivity
                 if (n.Tab == "Mission") missions.Add(id);
                 continue;
             }
+            // A quest for a stage the account has not reached is not played (10 Dec 15:24, Eli1990: "Clear Stage 15 or higher of the Phantom Shogun's Grove" with no
+            // stage beaten there: the row went to stage 15, its button not there, energy held after 2 errors): a quest row replays, it never climbs.
+            var reached = n.Region is { } rr ? Math.Max(EnergyPlanner.HighestBeaten(new EnergyTarget { Area = "Dungeon", Region = rr, Difficulty = "Normal" }, _account?.Progress ?? []) ?? 0,
+                EnergyPlanner.HighestBeaten(new EnergyTarget { Area = "Dungeon", Region = rr, Difficulty = "Hard" }, _account?.Progress ?? []) ?? 0) : 0;
+            if (n.Region is not null && n.MinStage is { } need && _account is not null && reached < need)
+            {
+                GearTold(ctx, id, $"quest \"{n.Text}\": not reachable yet (highest beaten {(reached > 0 ? reached.ToString(System.Globalization.CultureInfo.InvariantCulture) : "none")}, needs {need}): left for a later day");
+                continue;
+            }
             var best = ctx.Settings.Quests.HighestStage;
             // "Beat a Dungeon Boss" counts on any stage; it used to play stage 1 (cheapest). Bot round 9 (Ehsan 2026-11-25: "why did the bot do Dragon Normal 1 while
             // it can do 12?"): the highest stage the account reliably wins, as every other quest row does; a cheaper stage only when the energy cannot pay for it.

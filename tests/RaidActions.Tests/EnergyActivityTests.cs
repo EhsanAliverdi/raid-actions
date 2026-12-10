@@ -521,3 +521,30 @@ public class PushGateTests
     [InlineData("FireGolemCave", PushEngine.None)]
     public void Each_area_has_its_engine(string region, PushEngine engine) => Assert.Equal(engine, PushGate.EngineFor("Dungeon", region));
 }
+
+public class QuestStageReachedTests
+{
+    // 10 Dec 15:24, Eli1990: "Clear Stage 15 or higher of the Phantom Shogun's Grove" with no stage beaten there sent the quest row to stage 15 (not on the list);
+    // a quest row replays a beaten stage, it never climbs: a quest for a stage not reached is left for a later day.
+    [Theory]
+    [InlineData("DragonsLair", true)]   // the fake account has beaten Dragon's Lair 25
+    [InlineData("SpiderCave", false)]   // nothing beaten there
+    public async Task A_dungeon_quest_is_played_only_once_its_stage_is_reached(string region, bool plays)
+    {
+        var host = new FakeHost(new DateTime(2026, 12, 10, 5, 0, 0, DateTimeKind.Utc))
+        {
+            Settings = new AutoplaySettings
+            {
+                Enabled = true, Pacing = new PacingSettings { SessionMinutes = 0 }, Quests = new QuestSettings { Enabled = true },
+                Energy = new EnergyPlaySettings { Enabled = true, Targets = [new EnergyTarget { Id = "farm", Difficulty = "Hard" }] },
+            },
+        };
+        var game = new FakeEnergyGame(() => host.UtcNow) { Energy = 100 };
+        var engine = new AutoplayEngine([new EnergyActivity(game)], new FakeArenaGame(() => host.UtcNow), host, false)
+            { StartNeeds = [new QuestNeed(QuestNeedKind.DungeonBoss, 3, $"Clear Stage 15 or higher of the {region} 3 times", "Advanced", true, region, 15)] };
+        await engine.RunAsync(once: true, new CancellationTokenSource(TimeSpan.FromSeconds(20)).Token);
+        var quest = host.Events.Any(e => e.Kind == "battle" && e.Text.Contains($"[row quest-dungeon-{region}]", StringComparison.Ordinal));
+        Assert.Equal(plays, quest);
+        Assert.NotEmpty(host.Events.Where(e => e.Kind == "battle"));   // the energy is spent all the same (the farm)
+    }
+}

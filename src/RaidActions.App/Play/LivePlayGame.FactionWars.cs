@@ -405,14 +405,10 @@ public sealed partial class LivePlayGame : IFactionWarsGame
         {
             log($"autoplay: STEP {crypt.Name}: {string.Join(", ", inVault.Select(Who))} in a vault: taken out first");
             await Back(PlayTargets.FwTeamView, ct);
-            var prepared = await PrepareTeam($"Faction Wars: {crypt.Name} ({string.Join("+", wanted)})", "faction-wars", "factionwars", Math.Max(5, wanted.Count),
-                FactionChoice(crypt.Faction), dryRun, ct, team: wanted, faction: crypt.Faction);
-            if (prepared.Length == 0)
-            {
-                await RunCommand(["vault-withdraw", .. inVault.Select(i => i.ToString(System.Globalization.CultureInfo.InvariantCulture))], ct);
-                await HomeAsync(Action("after the vault"), ct);
-            }
-            else log($"autoplay: {crypt.Name}: team prepared: {prepared}");
+            // Only out of the vault, no gear move here: the crypt's gear step (GearTeamAsync) has run already today, or the turn's gear check left it out
+            // or put it off (10 Dec 11:19, 165514614 Demonspawn: "no gear move needed", then a full gear-up here took 18 min and the turn played 1 battle).
+            await RunCommand(["vault-withdraw", .. inVault.Select(i => i.ToString(System.Globalization.CultureInfo.InvariantCulture))], ct);
+            await HomeAsync(Action("after the vault"), ct);
             _cryptAgain = true;
             try { return await FightCryptAsync(crypt, stage, dryRun, ct, superRaid); }
             finally { _cryptAgain = false; }

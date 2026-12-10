@@ -47,6 +47,14 @@ public class AnotherDeviceTests
     }
 
     [Fact]
+    public void A_box_with_only_re_log_in_is_taken_for_a_lost_session()
+    {
+        // 11 Dec 03:07, 165001576: the box's text did not say "another device"; its buttons were Re-log in, Support, FAQ.
+        Assert.True(AutoplayEngine.ReloginBox("MessageBox: no back/close element identified in memory; nothing pressed (its targets: message box: Re-log in, message box: Support, message box: FAQ)."));
+        Assert.False(AutoplayEngine.ReloginBox("MessageBox: no back/close element identified in memory; nothing pressed (its targets: message box: Continue, message box: Support)."));
+    }
+
+    [Fact]
     public void A_paused_account_is_skipped_and_its_own_turn_ends()
     {
         var pool = new AccountPool { Rotate = true, Accounts = [new() { Id = 1, PausedUntilUtc = Start.AddHours(1) }, new() { Id = 2 }, new() { Id = 3 }] };

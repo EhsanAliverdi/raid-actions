@@ -159,6 +159,9 @@ public sealed class AutoplayEngine(IReadOnlyList<IActivity> activities, IPlayGam
     /// <summary>A read failing because the game's model is gone (it reloaded: logged out, e.g. the account opened on another device).</summary>
     public static bool GameReloaded(string error) => error.Contains("AppModel", StringComparison.Ordinal) && error.Contains("implausible pointer 0x0", StringComparison.Ordinal);
 
+    /// <summary>An error that names the game's Re-log in button (its message box offers no other way out).</summary>
+    public static bool ReloginBox(string error) => error.Contains("Re-log in", StringComparison.OrdinalIgnoreCase);
+
     /// <summary>How the host's block reason starts when the account is open on another device (LivePlayGame.SessionTaken).</summary>
     public const string AnotherDevice = "the account is open on another device";
     /// <summary>The input layer's message when Windows keeps the game behind another window (MouseInput.EnsureForeground).</summary>
@@ -570,6 +573,10 @@ public sealed class AutoplayEngine(IReadOnlyList<IActivity> activities, IPlayGam
                     // move to the next account in rotation").
                     if (!once && GameReloaded(e.Message) && host.CanRotate())
                         return Stop($"rotation: {AnotherDevice} (the game reloaded mid-turn: {e.Message})");
+                    // A box whose only way out is Re-log in (11 Dec 03:07, 165001576: the session lost after a server outage, energy held an hour and the turn
+                    // sat behind the box): the account's turn ends; Re-log in is never pressed.
+                    if (!once && ReloginBox(e.Message) && host.CanRotate())
+                        return Stop($"rotation: {AnotherDevice} (a Re-log in box: {e.Message})");
                     // The same area failing again: it alone waits an hour, so one area that cannot be played never stops the others (2026-11-04).
                     _areaErrors[act.Id] = _areaErrors.GetValueOrDefault(act.Id) + 1;
                     if (_areaErrors[act.Id] >= AreaErrorsToHold && enabled.Count > 1)

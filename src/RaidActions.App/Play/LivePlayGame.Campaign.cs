@@ -122,17 +122,27 @@ public sealed partial class LivePlayGame
     /// <summary>Champions a team screen refused (not food for this run's planning).</summary>
     private readonly HashSet<int> _notPickable = [];
 
+    /// <summary>
+    /// Champions one area's team screen refused, kept for that screen only (10 Dec 23:34, 165001576: the Hydra screen refused its team with Kael in it,
+    /// Kael went into the shared set, and the food farm, where he is free, was left with energy at its cap: "the row's farmer Kael (#1) is not available").
+    /// </summary>
+    private readonly Dictionary<string, HashSet<int>> _refusedOn = [];
+
+    private HashSet<int> RefusedOn(string teamView) => _refusedOn.TryGetValue(teamView, out var set) ? set : _refusedOn[teamView] = [];
+
     /// <returns>False when a planned champion could not be picked (the team screen closed; the next plan leaves it out).</returns>
     private async Task<bool> SetRunTeam(IReadOnlyList<int> team, string teamView, CancellationToken ct, bool vault = true,
-        Func<int, IReadOnlyList<TeamPickRead>, IReadOnlyCollection<int>, int?>? standIn = null, int? leader = null)
+        Func<int, IReadOnlyList<TeamPickRead>, IReadOnlyCollection<int>, int?>? standIn = null, int? leader = null, bool shared = true)
     {
         log($"autoplay: STEP team: {string.Join(", ", team.Select(Who))}{(leader is { } l ? $" ({Who(l)} leads)" : "")}");
         try { await SetTeam(team, ct, teamView, vault, standIn, leader); }
         catch (LockedHeroException e)
         {
             // Food the screen will not take (state 99 seen 2026-10-31): never planned again this run, nor any other the list showed so.
-            _notPickable.Add(e.HeroId);
-            foreach (var (id, _) in e.Shown) if (!team.Take(1).Contains(id)) _notPickable.Add(id);
+            // An area's own screen (Hydra, the arenas, ...) keeps its refusals to itself: its locks are its own.
+            var refused = shared ? _notPickable : RefusedOn(teamView);
+            refused.Add(e.HeroId);
+            foreach (var (id, _) in e.Shown) if (!team.Take(1).Contains(id)) refused.Add(id);
             await Back(teamView, ct);
             return false;
         }

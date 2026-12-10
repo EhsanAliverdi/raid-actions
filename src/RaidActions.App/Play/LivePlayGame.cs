@@ -448,7 +448,8 @@ public sealed partial class LivePlayGame(LiveGame game, UnityUi ui, string folde
         // An empty team screen with no team saved for it (Ehsan 2026-11-09: "when there is no team setup for an account for specific area, robot can
         // choose the team"): the strongest geared champions, as many as the screen's slots.
         // Champions a screen refused this run left out (2026-11-17, KaelStormVex's Tag Team: Thenasil, locked, refused the whole pick).
-        var pickable = data.Champions.Where(c => !_unpickable.Contains(c.Id) && !_notPickable.Contains(c.Id)).ToList();
+        var screenRefused = RefusedOn(teamView);
+        var pickable = data.Champions.Where(c => !_unpickable.Contains(c.Id) && !_notPickable.Contains(c.Id) && !screenRefused.Contains(c.Id)).ToList();
         var pick = TeamRules.Resolve(teams, TeamVariant.Default, shown, pickable, slots: play.TeamSlots ?? 0, fillEmpty: play.TeamSlots is > 0);
         if (shown.Count == 0 && pick.Team is { Count: > 0 } chosen)
             log($"autoplay: {area}: no team on its screen and none saved: the bot chooses the {chosen.Count} strongest geared champions ({play.TeamSlots} slots)");
@@ -461,7 +462,7 @@ public sealed partial class LivePlayGame(LiveGame game, UnityUi ui, string folde
         if (pick.Team is not { } team || team.ToHashSet().SetEquals(shown)) return true;
         log($"autoplay: STEP {area}: the default team from the Teams card");
         // Slot 1 leads (its aura; Ehsan 2026-11-13: "it is important who sits in slot 1"); Tag Team's three teams keep their order.
-        return await SetRunTeam(team, teamView, ct, leader: area == "tag-arena" || teams?.Default.Mode != TeamMode.Saved ? null : team[0]);
+        return await SetRunTeam(team, teamView, ct, leader: area == "tag-arena" || teams?.Default.Mode != TeamMode.Saved ? null : team[0], shared: false);
     }
 
     /// <summary>The team screen set to this team (the arena's own screen); Cursed City's remembered team is left as it was.</summary>

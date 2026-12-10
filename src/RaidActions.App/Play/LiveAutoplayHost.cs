@@ -176,7 +176,9 @@ public sealed class LiveAutoplayHost(string dir, Action<string> print, bool watc
         // bot restarted the game as frozen, a minute into the load): up to 5 minutes for it to load.
         if (_connectionTries > 0 && DateTime.UtcNow - _lastRetry < TimeSpan.FromMinutes(5) && GameReadable?.Invoke() == false)
             return "the game is loading again after Retry";
-        _connectionTries = 0;
+        // Counted again only after 5 minutes with no Retry (11 Dec 02:52, 165001576: the box closed a moment after each Retry, the game read fine, the count
+        // went back to 1, and the restart after 6 tries never came while the box kept coming back).
+        if (DateTime.UtcNow - _lastRetry >= TimeSpan.FromMinutes(5)) _connectionTries = 0;
         if (w.Minimized || MouseInput.OffScreen(w) is null) return null;
         var (after, problem) = Game.Window.WindowFit.Apply(w, Game.Window.WindowFit.Plan(w, w.Client.Width, w.Client.Height));
         if (after is null) return "the game window is off the screen and could not be moved: " + problem;

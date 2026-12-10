@@ -123,6 +123,8 @@ public sealed partial class LivePlayGame(LiveGame game, UnityUi ui, string folde
             }
             if (Top(s) == PlayTargets.BattleMenuView)
             {
+                // Dragged into view first like the other modes (11 Dec 09:17, 165514614: the Arena tile at x -11, off the window; 6 such misses).
+                await DragIntoView("mode-arena", ct);
                 await Click("mode-arena", null, (s2, _) => Has(s2, PlayTargets.ArenaMapView), "the arena map opens", ct);
                 continue;
             }

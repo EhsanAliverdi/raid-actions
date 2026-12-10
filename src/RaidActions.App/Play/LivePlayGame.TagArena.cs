@@ -51,6 +51,8 @@ public sealed partial class LivePlayGame : ITagArenaGame
             if (Has(s, PlayTargets.ArenaMapView)) throw new PlayStopException($"The arena map is open but its Tag Team Arena is not recognised. Screen dump: {DumpScreen("tag arena")}");
             if (Top(s) == PlayTargets.BattleMenuView)
             {
+                // Dragged into view first like the other modes (11 Dec 09:17, 165514614: the Arena tile at x -11, off the window; 6 such misses).
+                await DragIntoView("mode-arena", ct);
                 await Click("mode-arena", null, (s2, _) => Has(s2, PlayTargets.ArenaMapView), "the arena map opens", ct);
                 continue;
             }

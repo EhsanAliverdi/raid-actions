@@ -146,6 +146,7 @@ public sealed class FactionWarsActivity(IFactionWarsGame game) : IActivity
         _day = await game.PlanDayAsync(ct);
         _dayAt = ctx.Utc;
         Sync(ctx);
+        if (!ctx.DryRun) Prefetch(ctx.Settings.FactionWars);
         if (NeedCvcRead(ctx)) await ReadCvcAsync(ctx, ct);
         var s = ctx.Settings.FactionWars;
         await ResolveBossAsync(ctx, ct);
@@ -507,8 +508,37 @@ public sealed class FactionWarsActivity(IFactionWarsGame game) : IActivity
     private async Task<StageForecast?> ForecastAsync(CryptPlan c, int stage, CancellationToken ct)
     {
         var key = $"{c.Name}|{stage}";
-        if (!_rates.TryGetValue(key, out var fc)) _rates[key] = fc = await game.ForecastStageAsync(c, stage, ct);
+        if (_rates.TryGetValue(key, out var fc)) return fc;
+        // From the background forecasts (Prefetch) when there is one: ready, or awaited here (as long as it takes, as before).
+        var state = _ahead.Poll(key, t => game.ForecastStageAsync(c, stage, t), out fc, out _);
+        while (state == SearchState.Pending)
+        {
+            await _ahead.WaitAsync(key, TimeSpan.FromSeconds(5), ct);
+            state = _ahead.Poll(key, t => game.ForecastStageAsync(c, stage, t), out fc, out _);
+        }
+        _ahead.Remove(key);
+        _rates[key] = fc = state == SearchState.Done ? fc : await game.ForecastStageAsync(c, stage, ct);
         return fc;
+    }
+
+    /// <summary>
+    /// The day's crypt forecasts run beside the bot (10 Dec 13:22-13:24, BlackLord65: the village stood still for 80 s while Sylvan Watchers' stages 17 and 16 were
+    /// simulated, 20 s each, and so at every crypt; Ehsan: "black lord is on village doing nothing"): once the day's crypts are read, every open crypt's stages the
+    /// fight step asks (the next stage and the highest beaten) are simulated one after the other on a worker thread, in the crypts' order.
+    /// </summary>
+    private readonly BackgroundSearch<string, StageForecast?> _ahead = new(maxAge: TimeSpan.FromHours(12));
+
+    private void Prefetch(FactionWarsSettings s)
+    {
+        if (_day is null) return;
+        foreach (var c in _day.Open.Where(c => c.Keys > 0 && c.Team.Count > 0 && c.HighestPassed >= 1))
+            foreach (var stage in new[] { Run(c, s)?.Stage ?? Stage(c, s), c.HighestPassed }.Distinct())
+            {
+                var key = $"{c.Name}|{stage}";
+                if (_rates.ContainsKey(key) || _ahead.Has(key)) continue;
+                var (crypt, st) = (c, stage);
+                _ahead.Poll(key, t => game.ForecastStageAsync(crypt, st, t), out _, out _);
+            }
     }
 
     /// <summary>
@@ -561,7 +591,7 @@ public sealed class FactionWarsActivity(IFactionWarsGame game) : IActivity
         if (today == _date) return;
         _date = today;
         _stripped = false;
-        _geared.Clear(); _gearSkipped.Clear(); _gearDeferred.Clear(); _removed.Clear(); _forecast.Clear(); _farmAt.Clear(); _noSuper.Clear(); _rates.Clear(); _bossPick = null; _bossGaveUp = false; _dryShown.Clear(); _defeatsInARow.Clear(); _recordSaid.Clear();
+        _geared.Clear(); _gearSkipped.Clear(); _gearDeferred.Clear(); _removed.Clear(); _forecast.Clear(); _farmAt.Clear(); _noSuper.Clear(); _rates.Clear(); _ahead.Clear(); _bossPick = null; _bossGaveUp = false; _dryShown.Clear(); _defeatsInARow.Clear(); _recordSaid.Clear();
         _battles = _wins = _losses = 0;
         _day = null;
     }

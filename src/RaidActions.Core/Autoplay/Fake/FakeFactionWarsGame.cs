@@ -43,7 +43,7 @@ public sealed class FakeFactionWarsGame(Func<DateTime> now) : IFactionWarsGame
 
     public Task<StageForecast?> ForecastStageAsync(CryptPlan crypt, int stage, CancellationToken ct)
     {
-        Forecasts.Add($"{crypt.Faction} {stage}");
+        lock (Forecasts) Forecasts.Add($"{crypt.Faction} {stage}");   // the bot runs a day's forecasts on a worker thread
         return Task.FromResult((ForecastFor?.Invoke(crypt.Faction, stage) ?? Forecast) is { } r ? new StageForecast(r, "fake") : null);
     }
 

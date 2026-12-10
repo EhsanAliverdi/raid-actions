@@ -76,3 +76,32 @@ public class BotRound25Tests
         Assert.Equal(0, search.Completed);
     }
 }
+
+/// <summary>10 Dec 13:22, BlackLord65: the village stood still 80 s while a crypt's stages were simulated; the day's forecasts now run beside the bot.</summary>
+public class FactionWarsForecastAheadTests
+{
+    [Fact]
+    public async Task Every_open_crypt_is_forecast_once_the_day_is_read_not_at_its_own_turn()
+    {
+        var start = new DateTime(2026, 11, 20, 3, 0, 0, DateTimeKind.Utc);
+        var host = new FakeHost(start)
+        {
+            Settings = new AutoplaySettings
+            {
+                Enabled = true, Pacing = new PacingSettings { SessionMinutes = 0 },
+                FactionWars = new FactionWarsSettings { Enabled = true, GearTeam = false, RemoveGearAfter = false, StripYesterdaysTeams = false },
+            },
+        };
+        var fw = new FakeFactionWarsGame(() => host.UtcNow) { Delay = host.DelayAsync, Forecast = 0.95 };
+        fw.Open.Add(new FakeFactionWarsGame.Crypt { Faction = "SacredOrder", Keys = 4, HighestPassed = 10, Team = [1, 2, 3] });
+        fw.Open.Add(new FakeFactionWarsGame.Crypt { Faction = "Dwarves", Keys = 4, HighestPassed = 8, Team = [4, 5, 6] });
+        var engine = new AutoplayEngine([new FactionWarsActivity(fw)], new FakeArenaGame(() => host.UtcNow), host, false);
+        await engine.RunAsync(once: true, new CancellationTokenSource(TimeSpan.FromSeconds(20)).Token);
+        // One turn plays one crypt; the other crypt's forecast was asked as well (in the background), so its own turn does not wait for it.
+        for (var i = 0; i < 50 && !Snapshot(fw).Any(f => f.StartsWith("Dwarves", StringComparison.Ordinal)); i++) await Task.Delay(100);
+        Assert.Contains(Snapshot(fw), f => f.StartsWith("Dwarves", StringComparison.Ordinal));
+        Assert.Contains(Snapshot(fw), f => f.StartsWith("SacredOrder", StringComparison.Ordinal));
+    }
+
+    private static List<string> Snapshot(FakeFactionWarsGame fw) { lock (fw.Forecasts) return [.. fw.Forecasts]; }
+}

@@ -454,7 +454,11 @@ public sealed class EnergyActivity(IEnergyGame game) : IActivity
             {
                 // The copy without food is a surplus row (its id's "-surplus" puts it after the food farm in the planner's order): it plays only when the food
                 // farm has no food to level (2026-11-29 12:05: named "-overflow" it ranked as a list row, before the food farm, and Kael farmed alone).
-                Targets = [Smart(ctx, farm, w), Smart(ctx, farm with { Id = farm.Id + "-overflow-surplus", Food = false }, w)],
+                // Quest rows and own-key rows (Iron Twins) first (Ehsan 2026-12-10: "energy consumption should be smart": a burn of the food farm down to 40%
+                // of the cap left too little for 6 Iron Twins keys, 18 energy a run, or for an energy quest); the burn takes what they leave.
+                Targets = [.. QuestRows(ctx).Where(t => !_dryShown.Contains(t.Id)).Select(t => Smart(ctx, t, w)),
+                    .. EnergyGroups.Playable(s).Where(t => t.Enabled && EnergyPlanOrder.OwnKeys(t) && !_dryShown.Contains(t.Id) && ctx.Held(PushKey(t)) is null).Select(t => Smart(ctx, t, w)),
+                    Smart(ctx, farm, w), Smart(ctx, farm with { Id = farm.Id + "-overflow-surplus", Food = false }, w)],
                 Food = s.Food with { RankUp = s.Food.RankUp && ctx.Utc >= _rankUpBlockedUntil, SummonMystery = s.Food.SummonMystery && ctx.Utc >= _summonBlockedUntil },
             };
         }

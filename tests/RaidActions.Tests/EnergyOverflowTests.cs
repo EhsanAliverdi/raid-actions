@@ -1,4 +1,6 @@
 using RaidActions.Autoplay;
+using RaidActions.Autoplay.Fake;
+using RaidExtractor;
 using RaidExtractor.Autoplay;
 using Xunit;
 
@@ -55,4 +57,44 @@ public sealed class FeatureLevelTests
 
     [Fact]
     public void An_unknown_account_level_closes_nothing() => Assert.Null(FeatureLevels.NotYet("live-arena", null));
+}
+
+public sealed class EnergyOverflowKeysFirstTests
+{
+    // Ehsan 2026-12-10: "energy consumption should be smart": the burn played the food farm alone, down to 40% of the cap, and left too little energy
+    // for the Iron Twins keys (18 energy a run besides the key). Rows with their own keys and quest rows go before the burn.
+    [Fact]
+    public async Task The_overflow_burn_plays_the_iron_twins_keys_before_the_farm()
+    {
+        var start = new DateTime(2026, 11, 25, 3, 40, 0, DateTimeKind.Utc);   // Wednesday: the Magic fortress is open
+        var host = new FakeHost(start)
+        {
+            Settings = new AutoplaySettings
+            {
+                Enabled = true, Pacing = new PacingSettings { SessionMinutes = 0 },
+                Energy = new EnergyPlaySettings
+                {
+                    Enabled = true,
+                    Overflow = new() { Enabled = true, TriggerPercent = 200, TargetPercent = 40, RowId = "farm" },
+                    Targets =
+                    [
+                        new EnergyTarget { Id = "farm", Area = "Story", Region = "Region12", Difficulty = "Brutal", Stage = 3 },
+                        new EnergyTarget { Id = "ironany", Area = "Dungeon", Region = EnergyPlaces.AnyIronTwins, Difficulty = "Normal", Stage = 5, RunsPerDay = 1 },
+                    ],
+                },
+            },
+        };
+        var game = new FakeEnergyGame(() => host.UtcNow) { FortressKeys = 6, Energy = 300 };
+        game.Costs =
+        [
+            .. new[] { "Void", "Spirit", "Magic", "Force" }.SelectMany((a, i) => Enumerable.Range(1, 15).Select(n =>
+                new StageCostOut(2_110_000 + i * 10_000 + n, "Dungeon", $"{a}DoubleAscendDungeon", $"Iron Twins ({a})", "None", n, new() { ["Energy"] = 12 + n / 2 }))),
+            new StageCostOut(1_012_003, "Story", "Region12", "Brimstone Path", "Brutal", 3, new() { ["Energy"] = 8 }),
+        ];
+        var engine = new AutoplayEngine([new EnergyActivity(game)], new FakeArenaGame(() => host.UtcNow) { Energy = 300 }, host, false);
+        await engine.RunAsync(once: true, new CancellationTokenSource(TimeSpan.FromSeconds(20)).Token);
+        var battles = host.Events.Where(e => e.Kind == "battle").ToList();
+        Assert.NotEmpty(battles);
+        Assert.Contains("Iron Twins (Magic)", battles[0].Text, StringComparison.Ordinal);
+    }
 }

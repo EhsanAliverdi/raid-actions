@@ -394,7 +394,9 @@ public sealed partial class NavigatingDriver(LiveGame game, UnityUi ui, Plan? pl
             if (target is null) throw new StopException($"{top}: {problem} Nothing pressed.");
             // An offers overlay showing several offers (DoubleOffersOverlay, 2026-11-13): each close shows the next one, so its close twice more. Any offer overlay
             // (10 Dec 07:38, AggressiveOfferOverlay: the first close was read 1 s after the click, still there; the second, 3 s later, closed it).
-            if (target.Path == lastPath && (!top.Contains("Offer", StringComparison.Ordinal) || ++repeats > 2))
+            // Any overlay likewise (11 Dec 04:43 and 05:14, CompensationInfoOverlay after the maintenance: the first close did not take, the second closed it;
+            // the area counted an error each time).
+            if (target.Path == lastPath && (!top.EndsWith("Overlay", StringComparison.Ordinal) || ++repeats > 2))
                 throw new StopException($"{top}: {target.Name} was clicked and is still there; stopped.");
             if (target.Path != lastPath) repeats = 0;
             lastPath = target.Path;

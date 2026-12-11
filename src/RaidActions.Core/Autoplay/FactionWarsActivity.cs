@@ -505,8 +505,10 @@ public sealed class FactionWarsActivity(IFactionWarsGame game) : IActivity
         }
         var pieces = Math.Max(1, c.Team.Count) * (AutoEquipPlan.Uses(s) ? 2 : 6);   // Auto-Equip: two presses a champion
         var recent = ctx.Host.RecentEvents();
+        // The whole prep counts, not only the pieces: the vault, the gear upgrade and the level push come with it (measured a champion from the logged gear-ups).
+        var prep = GearBudget.PrepSecondsPerChampion(recent, AreaId, Name) * Math.Max(1, c.Team.Count);
         var (go, why) = GearBudget.Decide(pieces, RunsLeft(c, s, out _), ctx.TurnLeft, GearBudget.PieceSeconds(recent.Where(e => e.Kind == "timing").Select(e => e.Text)),
-            GearBudget.BattleSeconds(recent, AreaId), winsNow, GearBudget.FactionWarsMinBattles);
+            GearBudget.BattleSeconds(recent, AreaId), winsNow, GearBudget.FactionWarsMinBattles, prep);
         if (go) return null;
         if (winsNow) { _gearSkipped.Add(c.Name); _geared.Add(c.Name); }
         else _gearDeferred[c.Name] = ctx.Utc + GearBudget.Defer;

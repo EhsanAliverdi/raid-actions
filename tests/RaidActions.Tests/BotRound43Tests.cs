@@ -146,4 +146,25 @@ public class BotRound43Tests
     [Fact]
     public void A_dot_left_with_nothing_to_claim_stays_left_for_days() =>
         Assert.True(ChoresActivity.NotClaimableMax <= TimeSpan.FromHours(12));   // 2026-11-29: hours, capped at the reset, not 3 days
+
+    // Live 11 Dec 09:18-09:43, killer8465: a Sacred Order gear-up for 4 champions estimated at 8 min took 25.6.
+    [Fact]
+    public void A_gear_up_is_timed_from_the_logged_gear_ups_a_champion()
+    {
+        var t0 = new DateTime(2026, 12, 11, 9, 18, 0, DateTimeKind.Utc);
+        AutoplayEvent[] events =
+        [
+            new(t0, "engine", "order", "next: Faction Wars because it was due for 11 min: reading today's crypts"),
+            new(t0.AddMinutes(24), FactionWarsActivity.AreaId, "gear", "Sacred Order: Judicator, Warpriest, Purgator, Templar. 24 piece(s) for 4 champion(s), 4 out of a vault"),
+            new(t0.AddMinutes(30), "engine", "order", "next: Classic Arena because its tokens are at the cap"),
+            new(t0.AddMinutes(31), FactionWarsActivity.AreaId, "gear", "Orcs: Shaman. 6 piece(s) for 1 champion(s)"),   // no Faction Wars order before it: not counted
+        ];
+        Assert.Equal(360, GearBudget.PrepSecondsPerChampion(events, FactionWarsActivity.AreaId, "Faction Wars"), 3);
+        Assert.Equal(GearBudget.DefaultPrepSecondsPerChampion, GearBudget.PrepSecondsPerChampion([], FactionWarsActivity.AreaId, "Faction Wars"));
+        // 4 champions at 6 min each leave 1 battle in 26 min: not started (needs 4).
+        var (go, _) = GearBudget.Decide(24, 12, TimeSpan.FromMinutes(26), 20.4, 110, minFit: GearBudget.FactionWarsMinBattles, prepSeconds: 360.0 * 4);
+        Assert.False(go);
+        // Pieces alone (8 min) would have let it start.
+        Assert.True(GearBudget.Decide(24, 12, TimeSpan.FromMinutes(26), 20.4, 110, minFit: GearBudget.FactionWarsMinBattles).Start);
+    }
 }

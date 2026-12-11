@@ -736,9 +736,20 @@ public sealed partial class NavigatingDriver(LiveGame game, UnityUi ui, Plan? pl
             var png = Shot(a, $"step {a.Step}: CLICK {t.Name} at {r}", r);
             await Task.Delay(_random.Next(30, 80), ct); // bot round 20: was 60-150 ms (the cursor move waits 40 ms more)
             ct.ThrowIfCancellationRequested();
-            if (MouseInput.Click(w, x, y, _random) is { } notSent) throw new StopException($"Not clicked ({t.Name}): {notSent}");
-            Clicks.Add((a.Step, t.Name, r, true, png ?? "-"));
-            log($"step {a.Step}: clicked {t.Name} at ({x:0},{y:0})" + (attempt > 1 ? $" (attempt {attempt} of {attempts})" : ""));
+            // A back/close the game ignored twice gets a real Esc on the last try (12 Dec 06:33, Eli1990: a champion's info overlay kept
+            // its HideButton through 9 clicks and the game was restarted; the game's own Esc closes the overlay on top).
+            if (attempt == attempts && attempts > 1 && BackKinds.Contains(kind))
+            {
+                if (MouseInput.SendRealEscape(w) is { } escNotSent) throw new StopException($"Esc not sent ({t.Name}): {escNotSent}");
+                Clicks.Add((a.Step, t.Name + " (Esc)", r, true, png ?? "-"));
+                log($"step {a.Step}: {t.Name} ignored {attempt - 1} clicks: a real Esc sent (attempt {attempt} of {attempts})");
+            }
+            else
+            {
+                if (MouseInput.Click(w, x, y, _random) is { } notSent) throw new StopException($"Not clicked ({t.Name}): {notSent}");
+                Clicks.Add((a.Step, t.Name, r, true, png ?? "-"));
+                log($"step {a.Step}: clicked {t.Name} at ({x:0},{y:0})" + (attempt > 1 ? $" (attempt {attempt} of {attempts})" : ""));
+            }
 
             var until = DateTime.Now + TimeSpan.FromSeconds(6);
             while (DateTime.Now < until)

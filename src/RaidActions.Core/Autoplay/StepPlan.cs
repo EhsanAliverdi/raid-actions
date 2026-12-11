@@ -31,11 +31,22 @@ public sealed record PlanStep(IActivity Area, StepTier Tier, string Why);
 /// </summary>
 public static class StepPlan
 {
+    /// <summary>
+    /// The Live Arena quests ("Complete 1 Live Arena battle", "Win 1 ranked Live Arena battle"): the quest reader files them as arena quests; they are Live
+    /// Arena's (12 Dec, BlackLord65: Classic Arena was played for them, Live Arena never, and the Advanced quests' 250 energy was missed). A kind of this
+    /// planner only (the reader's list is not changed).
+    /// </summary>
+    public const QuestNeedKind LiveArenaQuest = (QuestNeedKind)1001;
+
+    /// <summary>An arena quest that is about Live Arena.</summary>
+    public static bool IsLiveArena(QuestNeed n) => n.Kind is QuestNeedKind.ArenaBattle or QuestNeedKind.ArenaWin && n.Text.Contains("Live Arena", StringComparison.OrdinalIgnoreCase);
+
     /// <summary>The quest kinds each area's steps advance.</summary>
     public static IReadOnlyList<QuestNeedKind> QuestKinds(string areaId) => areaId switch
     {
         ClassicArenaActivity.AreaId => [QuestNeedKind.ArenaBattle, QuestNeedKind.ArenaWin, QuestNeedKind.ArenaAffinities],
         TagArenaActivity.AreaId => [QuestNeedKind.TagArena],
+        LiveArenaActivity.AreaId => [LiveArenaQuest],
         FactionWarsActivity.AreaId => [QuestNeedKind.FactionWars, QuestNeedKind.FactionWarsBoss],
         ClanBossActivity.AreaId => [QuestNeedKind.ClanBoss],
         HydraActivity.AreaId => [QuestNeedKind.Hydra],

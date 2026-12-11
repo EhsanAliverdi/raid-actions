@@ -99,7 +99,9 @@ public sealed class PlayContext(AutoplaySettings settings, IPlayGame game, IAuto
     public DayRecord Day { get; set; } = DayRecord.New(host.UtcNow);
 
     /// <summary>What is left of a quest kind now (0: no open quest asks it, or quests are off).</summary>
-    public int QuestLeft(QuestNeedKind kind) => Settings.Quests.Enabled ? QuestPlanner.Left(QuestNeeds, kind) : 0;
+    public int QuestLeft(QuestNeedKind kind) => !Settings.Quests.Enabled ? 0
+        : kind == StepPlan.LiveArenaQuest ? Math.Max(QuestPlanner.Left(QuestNeeds.Where(StepPlan.IsLiveArena), QuestNeedKind.ArenaBattle), QuestPlanner.Left(QuestNeeds.Where(StepPlan.IsLiveArena), QuestNeedKind.ArenaWin))
+        : QuestPlanner.Left(QuestNeeds.Where(n => !StepPlan.IsLiveArena(n)), kind);
 
     /// <summary>Reads the resources and feeds the clocks.</summary>
     public async Task<GameResources> ReadResourcesAsync(CancellationToken ct)

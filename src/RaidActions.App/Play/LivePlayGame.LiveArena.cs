@@ -22,9 +22,8 @@ public sealed partial class LivePlayGame : ILiveArenaGame
 
     public async Task<LiveArenaState> ReadLiveArenaAsync(CancellationToken ct)
     {
-        // From the village its badge tells, without opening anything.
-        var (s0, t0, _) = await Read(ct);
-        if (Input.NavigatingDriver.AtVillage(s0) && !t0.Any(t => t.Kind == "live-badge")) return new LiveArenaState(false, false);
+        // The village badge is not trusted to say "closed" (8-12 Dec, BlackLord65: no badge read for four days while Live Arena was open; no match played and
+        // its Advanced quests were missed): the battle menu's Live Arena button is what tells.
         // Out of its hours the battle menu has no Live Arena button (seen 2026-11-01): closed, not an error.
         if (!await OpenLiveArena(ct)) return new LiveArenaState(false, false);
         var (_, targets, _) = await Read(ct);

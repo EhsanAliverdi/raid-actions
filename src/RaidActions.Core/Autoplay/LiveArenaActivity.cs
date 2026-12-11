@@ -107,6 +107,12 @@ public sealed class LiveArenaActivity(ILiveArenaGame game, LiveArenaSchedule? ho
                 if (await game.ReadLiveTokensAsync(ct) is { } held && RefillGate.Wants(ctx.Day, "LiveArenaToken", held)) RefillGate.Cannot(ctx, "LiveArenaToken", state.Active ? "no match could be played" : "Live Arena is closed now");
                 _checkAt = OnSchedule(ctx.Utc + wait, ctx.Utc);
                 _last = state.Active ? "open, no token" : _hoursKnown == true ? _hours.Say(ctx.Utc) : "closed now";
+                // Read as closed inside its usual hours, or open with no match while the account holds tokens: told (once an hour), never silent.
+                if (ctx.Utc >= _skipToldAt && (!state.Active && _hours.IsOpen(ctx.Utc) || state.Active && await game.ReadLiveTokensAsync(ct) is >= 1))
+                {
+                    _skipToldAt = ctx.Utc + TimeSpan.FromHours(1);
+                    ctx.Event(AreaId, "skip", state.Active ? "Live Arena is open and the account has tokens, but the game offers no Find Opponent" : "Live Arena reads closed inside its usual hours");
+                }
                 if (state.Active && ctx.Utc >= _rewardsAt)
                 {
                     _rewardsAt = ctx.Utc + KeyGate.InboxTookRecheck;

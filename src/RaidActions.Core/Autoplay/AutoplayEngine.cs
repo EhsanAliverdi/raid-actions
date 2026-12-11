@@ -128,6 +128,8 @@ public sealed class AutoplayEngine(IReadOnlyList<IActivity> activities, IPlayGam
     private bool _fairOwed;
     // Energy at its cap played no run twice in this bot run: it no longer takes every pick (owner 2026-12-10 rule, guarded against starving the other areas).
     private bool _energyStalled;
+    /// <summary>Picks in a row that went to another area while the energy sat at its cap with something to play.</summary>
+    private int _energyPassedOver;
     // A chain at the cap is under way: only Clan Boss, Tag Team Arena, Classic Arena near its cap and overdue content end it.
     private bool _protectedChain;
     // Energy turns at the cap that played no run in this bot run.
@@ -422,6 +424,15 @@ public sealed class AutoplayEngine(IReadOnlyList<IActivity> activities, IPlayGam
                     act = overdue;
                     reason = $"it was due for {_due.WaitedMinutes(overdueId, now):0} min and lost every pick to the urgent areas: " + _decisions[overdueId].Why;
                 }
+                // Energy at its cap is passed over at most twice in a row (11 Dec 15:13-15:44, 165078741 at 194 of 130: Classic Arena, Tag Team twice, then
+                // overdue Clan Boss and Faction Wars took every pick of the turn, energy none, 69 lost over the cap). Clan Boss, Tag Team with its tokens near their cap and
+                // Classic Arena near its cap keep their place (owner 2026-12-10).
+                var energyCapped = _energyStalled ? null : enabled.FirstOrDefault(a => a.Id == EnergyActivity.AreaId && _decisions[a.Id].Act && ctx.Held(a.Id) is null && a.Full(ctx));
+                if (energyCapped is not null && act is not null && act != energyCapped && act is not ClanBossActivity && !(act is TagArenaActivity && TagGoesFirst(act, ctx)) && _energyPassedOver >= 2)
+                {
+                    act = energyCapped;
+                    reason = $"energy is at its cap and was passed over {_energyPassedOver} times in a row: spent under the cap now";
+                }
                 // Classic Arena tokens at the cap or within two of it go before everything else (owner 2026-12-07), the urgent areas and the chores window included.
                 if (plan.FirstOrDefault(s => s.Tier == StepTier.NearCap) is { } nearCapStep && act != nearCapStep.Area) { act = nearCapStep.Area; reason = nearCapStep.Why; }
                 // A Doom Tower auto-climb holds every battle area the game stops while it runs (2026-12-08 20:38-21:30 live, BlackLord65: a full Clan Boss key
@@ -432,6 +443,7 @@ public sealed class AutoplayEngine(IReadOnlyList<IActivity> activities, IPlayGam
                     act = keyed;
                     reason = "it goes before the Doom Tower auto-climb, which would hold it: " + _decisions[keyed.Id].Why;
                 }
+                _energyPassedOver = energyCapped is null || act == energyCapped ? 0 : _energyPassedOver + 1;
                 // Any energy chain that starts at the cap is protected, however it got the pick (the plan's own order included).
                 _protectedChain = !_energyStalled && act?.Id == EnergyActivity.AreaId && act.Full(ctx);
                 if (act is not null) SayChoice(act, reason ?? _decisions[act.Id].Why);

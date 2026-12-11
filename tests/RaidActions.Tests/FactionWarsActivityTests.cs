@@ -45,6 +45,21 @@ public class FactionWarsActivityTests
     }
 
     [Theory]
+    [InlineData(0.3, false)]
+    [InlineData(0.8, true)]
+    public async Task The_gear_up_is_made_only_for_a_fight_the_simulation_wins(double rate, bool geared)
+    {
+        // Owner 2026-12-11: 16 min of gear moves on 165181897 for one Demonspawn battle, lost.
+        var (host, game, engine) = Make(stopAfter: TimeSpan.FromHours(2));
+        game.ForecastFor = (_, stage) => stage <= 10 ? rate : 0.1;
+        game.Open.Add(new FakeFactionWarsGame.Crypt { Faction = "SacredOrder", Keys = 20, HighestPassed = 10, Team = [1, 2, 3, 4, 5] });
+        await engine.RunAsync(once: false, Limit());
+        Assert.True(geared == game.Calls.Contains("gear SacredOrder"), string.Join("; ", game.Calls) + " / " + string.Join("; ", host.Events.Where(e => e.Area == "faction-wars").Select(e => e.Kind + ": " + e.Text)));
+        Assert.Equal(!geared, host.Events.Any(e => e.Kind == "skip" && e.Text.Contains("gear move left out: simulated win", StringComparison.Ordinal)));
+        Assert.Contains(game.Calls, c => c.StartsWith("fight SacredOrder", StringComparison.Ordinal));   // played either way
+    }
+
+    [Theory]
     [InlineData(0.49, false)]
     [InlineData(0.51, true)]
     public async Task A_new_stage_is_tried_only_when_the_simulation_gives_more_than_50_percent(double rate, bool tried)

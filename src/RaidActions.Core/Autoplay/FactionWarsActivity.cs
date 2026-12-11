@@ -494,6 +494,15 @@ public sealed class FactionWarsActivity(IFactionWarsGame game) : IActivity
             fc = await ForecastAsync(c, stage, ct);
         }
         var winsNow = fc is { WinRate: >= GearBudget.ForecastWins };
+        // The gear-up only for a fight it should win (owner 2026-12-11: 08:13 on 165181897, 16 min of gear moves for one Demonspawn battle, lost): the forecast (with the
+        // gear the move would put on) over the push gate, else no gear move; the crypt plays with what the team wears.
+        if (!ctx.DryRun && fc is { } weak && !winsNow && PushHeld(weak.WinRate))
+        {
+            _gearSkipped.Add(c.Name);
+            _geared.Add(c.Name);
+            ctx.Event(AreaId, "skip", $"{c.Name}: gear move left out: simulated win {weak.WinRate:P0} at stage {stage} with the gear-up (needs over {PushThreshold:P0}): not worth its time. {weak.Text}");
+            return "";
+        }
         var pieces = Math.Max(1, c.Team.Count) * (AutoEquipPlan.Uses(s) ? 2 : 6);   // Auto-Equip: two presses a champion
         var recent = ctx.Host.RecentEvents();
         var (go, why) = GearBudget.Decide(pieces, RunsLeft(c, s, out _), ctx.TurnLeft, GearBudget.PieceSeconds(recent.Where(e => e.Kind == "timing").Select(e => e.Text)),

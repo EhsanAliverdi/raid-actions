@@ -59,6 +59,19 @@ public class FactionWarsActivityTests
         Assert.Contains(game.Calls, c => c.StartsWith("fight SacredOrder", StringComparison.Ordinal));   // played either way
     }
 
+    [Fact]
+    public async Task A_beaten_stage_the_simulation_loses_is_farmed_lower_where_it_wins()
+    {
+        // Live 12 Dec 00:02, BlackLord: Undead Hordes stage 13 at a simulated 15%, a Super Raid lost (2 keys), the same stage played again.
+        var (host, game, engine) = Make(stopAfter: TimeSpan.FromHours(2));
+        game.ForecastFor = (_, stage) => stage <= 8 ? 0.8 : 0.15;
+        game.Open.Add(new FakeFactionWarsGame.Crypt { Faction = "SacredOrder", Keys = 20, HighestPassed = 10, Team = [1, 2, 3, 4, 5] });
+        await engine.RunAsync(once: false, Limit());
+        var fights = game.Calls.Where(c => c.StartsWith("fight SacredOrder", StringComparison.Ordinal)).ToList();
+        Assert.True(fights.Count > 0 && fights.All(f => f.StartsWith("fight SacredOrder 8", StringComparison.Ordinal)), string.Join("; ", game.Calls));
+        Assert.Contains(host.Events, e => e.Kind == "sim" && e.Text.Contains("farms stage 8 today", StringComparison.Ordinal));
+    }
+
     [Theory]
     [InlineData(0.49, false)]
     [InlineData(0.51, true)]

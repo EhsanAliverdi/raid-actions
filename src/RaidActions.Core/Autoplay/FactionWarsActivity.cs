@@ -501,6 +501,16 @@ public sealed class FactionWarsActivity(IFactionWarsGame game) : IActivity
             _gearSkipped.Add(c.Name);
             _geared.Add(c.Name);
             ctx.Event(AreaId, "skip", $"{c.Name}: gear move left out: simulated win {weak.WinRate:P0} at stage {stage} with the gear-up (needs over {PushThreshold:P0}): not worth its time. {weak.Text}");
+            // A beaten stage the forecast loses is not farmed (owner 2026-12-08: stages by win rate; 12 Dec 00:02, BlackLord: Undead Hordes stage 13 at 15%, Super Raids
+            // lost 2 keys a battle): down to the highest of the next three lower stages the forecast wins; none: the stage stays and losses step it down.
+            if (stage <= c.HighestPassed)
+                for (var lower = stage - 1; lower >= Math.Max(1, stage - 3); lower--)
+                    if (await ForecastAsync(c, lower, ct) is { } down && !PushHeld(down.WinRate))
+                    {
+                        _farmAt[c.Name] = lower;
+                        ctx.Event(AreaId, "sim", $"{c.Name}: stage {stage} simulated {weak.WinRate:P0}, stage {lower} {down.WinRate:P0}: farms stage {lower} today. {down.Text}");
+                        break;
+                    }
             return "";
         }
         var pieces = Math.Max(1, c.Team.Count) * (AutoEquipPlan.Uses(s) ? 2 : 6);   // Auto-Equip: two presses a champion

@@ -179,10 +179,10 @@ public class ContentFixTests
 
     [Theory]
     [InlineData(0, false)]
-    [InlineData(1, false)]
+    [InlineData(1, true)]
     [InlineData(2, true)]
     [InlineData(6, true)]
-    public void Defeats_in_a_row_step_the_stage_down_from_the_second(int defeats, bool down) => Assert.Equal(down, FactionWarsActivity.StepDown(defeats));
+    public void Defeats_in_a_row_step_the_stage_down_from_the_first(int defeats, bool down) => Assert.Equal(down, FactionWarsActivity.StepDown(defeats));
 
     [Theory]
     [InlineData(0.0, true)]

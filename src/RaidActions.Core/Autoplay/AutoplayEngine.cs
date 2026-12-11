@@ -443,13 +443,28 @@ public sealed class AutoplayEngine(IReadOnlyList<IActivity> activities, IPlayGam
                     act = keyed;
                     reason = "it goes before the Doom Tower auto-climb, which would hold it: " + _decisions[keyed.Id].Why;
                 }
-                // Tag Team past its 5 battles of the day (the daily quest's 5, which pay the crypt keys) plays only when nothing else wants the pick
-                // (owner 2026-12-12: "limit tag team arena to max 5 when there is something else to do").
-                if (act is TagArenaActivity && ctx.Day.Count(act.Id + ":battles") >= TagDailyBattles
+                // The day's order (owner 2026-12-12): first the 5 Tag Team battles, won or lost ("at the start of each day play 5 tag team arena, even if you
+                // lose. that gives the key to faction wars"), then every crypt ("5 tag team and finish faction wars"), then the rest; Tag Team past its 5 only
+                // when nothing else wants the pick ("limit tag team arena to max 5 when there is something else to do"). The 5 are the game's daily quest,
+                // read from the quests (it resets with them); with no Tag token, Faction Wars does not wait.
+                var tagArea = enabled.FirstOrDefault(a => a is TagArenaActivity && _decisions[a.Id].Act && ctx.Held(a.Id) is null);
+                var tagPending = ctx.QuestLeft(QuestNeedKind.TagArena) > 0;
+                if (tagPending && tagArea is not null && act != tagArea)
+                {
+                    act = tagArea;
+                    reason = $"the day's Tag Team quest comes first ({ctx.QuestLeft(QuestNeedKind.TagArena)} battles left; it pays the crypt keys): " + _decisions[tagArea.Id].Why;
+                }
+                else if (act is not FactionWarsActivity && !(tagPending && tagArea is not null)
+                    && enabled.FirstOrDefault(a => a is FactionWarsActivity && _decisions[a.Id].Act && ctx.Held(a.Id) is null) is { } fwNext)
+                {
+                    act = fwNext;
+                    reason = "Faction Wars is finished before the other areas: " + _decisions[fwNext.Id].Why;
+                }
+                else if (act is TagArenaActivity && !tagPending
                     && plan.Select(s => s.Area).Concat(enabled).FirstOrDefault(a => a != act && a.Id != ChoresActivity.AreaId && _decisions[a.Id].Act && ctx.Held(a.Id) is null) is { } besidesTag)
                 {
                     act = besidesTag;
-                    reason = $"Tag Team has played its {TagDailyBattles} battles today and waits while other areas have work: " + _decisions[besidesTag.Id].Why;
+                    reason = "Tag Team has played its quest's battles today and waits while other areas have work: " + _decisions[besidesTag.Id].Why;
                 }
                 _energyPassedOver = energyCapped is null || act == energyCapped ? 0 : _energyPassedOver + 1;
                 // Any energy chain that starts at the cap is protected, however it got the pick (the plan's own order included).
@@ -1147,6 +1162,8 @@ public sealed class AutoplayEngine(IReadOnlyList<IActivity> activities, IPlayGam
         done.Contains("Victory", StringComparison.Ordinal) || done.Contains("Defeat", StringComparison.Ordinal) || done.Contains("runs from the result screen", StringComparison.Ordinal);
 
     private bool ChainKeeps(IActivity a, PlayContext ctx, string self) =>
+        // Tag Team past its quest does not end a chain (owner 2026-12-12: past its 5 only when nothing else wants the pick).
+        a is TagArenaActivity && ctx.QuestLeft(QuestNeedKind.TagArena) == 0 ||
         _protectedChain && self == EnergyActivity.AreaId
         && a is not ClanBossActivity && !(a is TagArenaActivity && TagGoesFirst(a, ctx)) && !(a is ClassicArenaActivity arena && arena.NearCap(ctx));
 
@@ -1163,9 +1180,6 @@ public sealed class AutoplayEngine(IReadOnlyList<IActivity> activities, IPlayGam
         _protectedChain && self == EnergyActivity.AreaId
         && ctx.LastResources is { } r && r.Energy >= (r.EnergyCap ?? 124) * DeepOverCap
         && !_plan.Any(s => s.Area.Id == dueId && s.Tier is StepTier.Quest or StepTier.Expiring or StepTier.NearCap);
-
-    /// <summary>Tag Team battles a day that may take a pick from other areas (the daily quest's 5); more only when nothing else wants the pick.</summary>
-    public const int TagDailyBattles = 5;
 
     /// <summary>Tag Team goes before the energy at its cap only with its tokens near their cap or for an open quest (owner 2026-12-10: no account sits at its energy cap).</summary>
     private bool TagGoesFirst(IActivity tag, PlayContext ctx) =>

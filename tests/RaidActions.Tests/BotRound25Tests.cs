@@ -35,9 +35,10 @@ public class BotRound25Tests
     [Fact]
     public async Task Early_in_the_day_the_order_is_kept()
     {
+        // Owner 2026-12-12: "5 tag team and finish faction wars": the crypts go before the page's order (no Tag Team here).
         var (host, _, engine) = Make(Morning);
         await engine.RunAsync(once: false, Limit());
-        Assert.Equal("classic-arena", FirstBattleArea(host));
+        Assert.Equal("faction-wars", FirstBattleArea(host));
     }
 
     [Fact]

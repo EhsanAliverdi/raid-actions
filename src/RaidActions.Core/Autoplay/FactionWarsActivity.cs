@@ -134,6 +134,7 @@ public sealed class FactionWarsActivity(IFactionWarsGame game) : IActivity
         if (_day is null || ctx.Utc - _dayAt > PlanStale || _day.UtcDay != DateOnly.FromDateTime(ctx.Utc)) return Decision.Now("reading today's crypts");
         Sync(ctx);
         if (NeedCvcRead(ctx)) return Decision.Now("reading Clan vs Clan's start");
+        if (CvcWait(_cvc, ctx.Utc) is { } cvcUntil) return Decision.Wait(cvcUntil, "Clan vs Clan is on: Faction Wars after 20:00 Sydney time");
         return Next(ctx.Settings.FactionWars, ctx.DryRun, ctx.Settings.Teams) is { } step ? Decision.Now(step.Why)
             : HoldDecision(ctx) ?? (_gearDeferred.Values.Where(d => d > ctx.Utc).DefaultIfEmpty().Min() is var back && back != default ? Decision.Wait(back, "a gear move was put off: no time for it and its battles in this turn")
             : Decision.Wait(NextUtcDay(ctx.Utc), _day.Open.Count == 0 ? "no crypt open today" : "today's keys are used: next crypts at the new day (UTC)"));
@@ -455,8 +456,30 @@ public sealed class FactionWarsActivity(IFactionWarsGame game) : IActivity
 
     private readonly HashSet<string> _noSuper = [];
 
-    /// <summary>Defeats in a row at one stage after which it is given up for the day even when the bot tries a new team each time.</summary>
-    public const int MaxLossesAtAStage = 2;
+    /// <summary>Defeats in a row at one stage after which it is given up for the day even when the bot tries a new team each time (owner 2026-12-12: "lower
+    /// the level playing in faction war after 1 lose"; was 2).</summary>
+    public const int MaxLossesAtAStage = 1;
+
+    /// <summary>
+    /// While Clan vs Clan runs, Faction Wars plays after 20:00 Sydney time (owner 2026-12-12: "the only exception is when clan vs clan is open. in that case
+    /// faction wars should be played after 8pm sydney time"); the keys come back at 11:00 Sydney (00:00 UTC), so 11:00 to 20:00 waits. Null: no wait.
+    /// </summary>
+    public static DateTime? CvcWait(CvcStatus? cvc, DateTime utc)
+    {
+        if (cvc is not { Phase: CvcPhase.Started }) return null;
+        var local = TimeZoneInfo.ConvertTimeFromUtc(utc, Sydney);
+        if (local.Hour < 11 || local.Hour >= 20) return null;
+        return TimeZoneInfo.ConvertTimeToUtc(local.Date.AddHours(20), Sydney);
+    }
+
+    private static readonly TimeZoneInfo Sydney = FindSydney();
+
+    private static TimeZoneInfo FindSydney()
+    {
+        foreach (var id in new[] { "Australia/Sydney", "AUS Eastern Standard Time" })
+            try { return TimeZoneInfo.FindSystemTimeZoneById(id); } catch (TimeZoneNotFoundException) { } catch (InvalidTimeZoneException) { }
+        return TimeZoneInfo.CreateCustomTimeZone("Sydney+11", TimeSpan.FromHours(11), "Sydney", "Sydney");
+    }
 
     /// <summary>The push gate: a new stage with this simulated win rate is not tried.</summary>
     public static bool PushHeld(double winRate) => winRate <= PushThreshold;

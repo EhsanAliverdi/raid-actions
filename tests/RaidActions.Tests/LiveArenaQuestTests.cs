@@ -17,3 +17,17 @@ public class LiveArenaQuestTests
         Assert.DoesNotContain(StepPlan.LiveArenaQuest, StepPlan.QuestKinds(ClassicArenaActivity.AreaId));
     }
 }
+
+public class FactionWarsCvcTimeTests
+{
+    [Fact]
+    public void While_Clan_vs_Clan_runs_Faction_Wars_waits_for_20_00_Sydney()
+    {
+        var on = new RaidActions.Autoplay.CvcStatus(RaidActions.Autoplay.CvcPhase.Started, DateTime.UtcNow);
+        // 12 Dec 2026, Sydney UTC+11: 03:00 UTC = 14:00 Sydney (waits until 09:00 UTC); 10:00 UTC = 21:00 (plays); 23:00 UTC = 10:00 next day (plays).
+        Assert.Equal(new DateTime(2026, 12, 12, 9, 0, 0, DateTimeKind.Utc), FactionWarsActivity.CvcWait(on, new DateTime(2026, 12, 12, 3, 0, 0, DateTimeKind.Utc)));
+        Assert.Null(FactionWarsActivity.CvcWait(on, new DateTime(2026, 12, 12, 10, 0, 0, DateTimeKind.Utc)));
+        Assert.Null(FactionWarsActivity.CvcWait(on, new DateTime(2026, 12, 12, 23, 0, 0, DateTimeKind.Utc)));
+        Assert.Null(FactionWarsActivity.CvcWait(null, new DateTime(2026, 12, 12, 3, 0, 0, DateTimeKind.Utc)));
+    }
+}

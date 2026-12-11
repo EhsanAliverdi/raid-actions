@@ -105,7 +105,7 @@ public class EnergyAtCapTagFirstTests
     }
 
     [Theory]
-    [InlineData(10, true)]   // tokens at their cap: Tag Team first, then the energy
+    [InlineData(10, false)]  // tokens at their cap, no quest: the energy first too (owner 2026-12-12: Tag Team past its quest only when nothing else wants the pick)
     [InlineData(2, false)]   // a few tokens, no quest: the energy at its cap first (10 Dec 09:52-10:21: 7 Tag Team battles took the turn, energy none)
     public async Task Tag_team_goes_before_the_energy_at_its_cap_only_with_its_tokens_near_their_cap(double tokens, bool tagFirst)
     {
@@ -127,7 +127,7 @@ public class EnergyAtCapTagFirstTests
         // Tag Team looks first either way (its tokens are not known before); it fights before the energy only with its tokens near their cap.
         var energyTurn = host.Events.FirstOrDefault(e => e.Kind == "turn" && e.Area == EnergyActivity.AreaId);
         Assert.NotNull(energyTurn);
-        Assert.Contains("runs from the result screen", energyTurn!.Text, StringComparison.Ordinal);
+        Assert.True(energyTurn!.Text.Contains("runs from the result screen", StringComparison.Ordinal), string.Join(" / ", host.Events.Select(e => $"{e.Area} {e.Kind} {e.Text}")));
         var tagTurnsBefore = host.Events.TakeWhile(e => e != energyTurn).Count(e => e.Kind == "turn" && e.Area == TagArenaActivity.AreaId);
         if (tagFirst) Assert.True(log.Count >= 3, $"tag battles before the energy: {log.Count}");
         else Assert.True(tagTurnsBefore <= 1, $"tag turns before the energy: {tagTurnsBefore}");   // only its first look (tokens not read yet)

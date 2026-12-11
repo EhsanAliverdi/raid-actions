@@ -376,6 +376,17 @@ public sealed partial class NavigatingDriver(LiveGame game, UnityUi ui, Plan? pl
                     continue;
                 }
             }
+            // The game's server-error box (no close; Continue and Support): its Continue, once per box.
+            if (top == UiState.MessageBoxView && RaidActions.Autoplay.MessageBoxTable.ServerIssue(s.MessageBox?.Title, s.MessageBox?.Message)
+                && mine.Where(t => t.Kind == "message-button" && t.NotClickable is null && string.Equals(t.Note?.Trim(), "Continue", StringComparison.OrdinalIgnoreCase)).ToList() is [var cont]
+                && left.Count(x => x == "MessageBox via \"Continue\"") < 3)
+            {
+                log($"go home: the game's server-error box \"{s.MessageBox?.Title}\": \"{s.MessageBox?.Message}\": Continue");
+                _once = "message-button";
+                await Click(a, "message-button", cont.Id, null, (s2, _) => s2.Top?.Name != UiState.MessageBoxView, "the message box closes", ct, view: top, read: fresh);
+                left.Add("MessageBox via \"Continue\"");
+                continue;
+            }
             var kind = BackKinds.FirstOrDefault(k => mine.Any(t => t.Kind == k && t.NotClickable is null && !t.Forbidden));
             // The gem bank (BankOverlay): too big to read, a posted Esc ignored (2026-11-26 18:06): one real Esc, nothing on it pressed.
             if (kind is null && top == "BankOverlay" && !left.Contains("BankOverlay via Esc"))

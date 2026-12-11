@@ -79,4 +79,12 @@ public class BotRound23Tests
         foreach (var r in MessageBoxTable.Rules.Where(r => r.Class == BoxClass.Yes))
             Assert.DoesNotMatch("purchase|sell|destroy|sacrifice|delete", r.Pattern);
     }
+
+    [Fact]
+    public void The_game_s_server_error_box_is_known_and_no_other_box_is()
+    {
+        Assert.True(MessageBoxTable.ServerIssue("Error", "The game is currently experiencing some issues. If you continue to see this error, please contact the Support Team."));
+        Assert.False(MessageBoxTable.ServerIssue("Error", "Server connection failed. Please check your internet connection."));
+        Assert.False(MessageBoxTable.ServerIssue("Sell", "Do you want to sell this artifact?"));
+    }
 }

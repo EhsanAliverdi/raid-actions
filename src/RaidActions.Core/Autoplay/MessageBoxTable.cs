@@ -93,6 +93,11 @@ public static class MessageBoxTable
     }
 
     /// <summary>May a flow answer this box yes? A box the table calls Yes, or one it does not know (the bot's own confirmation flows are written for those); never a declined or left-alone one.</summary>
+    /// <summary>The game's own server-error box (11 Dec 14:28, BlackLord: "Error": "The game is currently experiencing some issues...", buttons Continue and
+    /// Support, no close; the bot stood on it). Its Continue only dismisses it; Support opens a web page and is never pressed.</summary>
+    public static bool ServerIssue(string? title, string? message) =>
+        Regex.IsMatch($"{title} {message}", @"experiencing (some )?issues", RegexOptions.IgnoreCase);
+
     public static bool MayAnswerYes(string? title, string? message) => Classify(title, message) is null or { Class: BoxClass.Yes };
 
     /// <summary>The rest of an area after the box is closed: the rule's own, else the generic hour. A zero rest is allowed (none).</summary>

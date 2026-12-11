@@ -443,6 +443,14 @@ public sealed class AutoplayEngine(IReadOnlyList<IActivity> activities, IPlayGam
                     act = keyed;
                     reason = "it goes before the Doom Tower auto-climb, which would hold it: " + _decisions[keyed.Id].Why;
                 }
+                // Tag Team past its 5 battles of the day (the daily quest's 5, which pay the crypt keys) plays only when nothing else wants the pick
+                // (owner 2026-12-12: "limit tag team arena to max 5 when there is something else to do").
+                if (act is TagArenaActivity && ctx.Day.Count(act.Id + ":battles") >= TagDailyBattles
+                    && plan.Select(s => s.Area).Concat(enabled).FirstOrDefault(a => a != act && a.Id != ChoresActivity.AreaId && _decisions[a.Id].Act && ctx.Held(a.Id) is null) is { } besidesTag)
+                {
+                    act = besidesTag;
+                    reason = $"Tag Team has played its {TagDailyBattles} battles today and waits while other areas have work: " + _decisions[besidesTag.Id].Why;
+                }
                 _energyPassedOver = energyCapped is null || act == energyCapped ? 0 : _energyPassedOver + 1;
                 // Any energy chain that starts at the cap is protected, however it got the pick (the plan's own order included).
                 _protectedChain = !_energyStalled && act?.Id == EnergyActivity.AreaId && act.Full(ctx);
@@ -1155,6 +1163,9 @@ public sealed class AutoplayEngine(IReadOnlyList<IActivity> activities, IPlayGam
         _protectedChain && self == EnergyActivity.AreaId
         && ctx.LastResources is { } r && r.Energy >= (r.EnergyCap ?? 124) * DeepOverCap
         && !_plan.Any(s => s.Area.Id == dueId && s.Tier is StepTier.Quest or StepTier.Expiring or StepTier.NearCap);
+
+    /// <summary>Tag Team battles a day that may take a pick from other areas (the daily quest's 5); more only when nothing else wants the pick.</summary>
+    public const int TagDailyBattles = 5;
 
     /// <summary>Tag Team goes before the energy at its cap only with its tokens near their cap or for an open quest (owner 2026-12-10: no account sits at its energy cap).</summary>
     private bool TagGoesFirst(IActivity tag, PlayContext ctx) =>

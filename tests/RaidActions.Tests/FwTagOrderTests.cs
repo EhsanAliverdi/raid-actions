@@ -25,7 +25,7 @@ public class FwTagOrderTests
         public Task<ArenaBoard?> RefreshTagFreeAsync(bool dryRun, CancellationToken ct) => Task.FromResult<ArenaBoard?>(null);
     }
 
-    private static (FakeHost Host, FakeFactionWarsGame Fw, FakeTag Tag, List<string> Log, AutoplayEngine Engine) Make(double tokens, bool needTag = true, bool gear = false)
+    private static (FakeHost Host, FakeFactionWarsGame Fw, FakeTag Tag, List<string> Log, AutoplayEngine Engine) Make(double tokens, bool needTag = true, bool gear = false, bool tagFirst = false)
     {
         var host = new FakeHost(Start)
         {
@@ -44,7 +44,8 @@ public class FwTagOrderTests
         fw.Open.Add(new FakeFactionWarsGame.Crypt { Faction = "SacredOrder", Keys = 4, HighestPassed = 10, Team = [1, 2, 3] });
         // Faction Wars first in the order, so only the rule puts Tag Team before it.
         var need = needTag ? [new QuestNeed(QuestNeedKind.TagArena, 5, "Fight 5 Tag Team Arena battles", "Daily", true)] : new List<QuestNeed>();
-        var engine = new AutoplayEngine([new FactionWarsActivity(fw), new TagArenaActivity(tag)], new FakeArenaGame(() => host.UtcNow), host, false) { StartNeeds = need };
+        IActivity[] areas = tagFirst ? [new TagArenaActivity(tag), new FactionWarsActivity(fw)] : [new FactionWarsActivity(fw), new TagArenaActivity(tag)];
+        var engine = new AutoplayEngine(areas, new FakeArenaGame(() => host.UtcNow), host, false) { StartNeeds = need };
         return (host, fw, tag, log, engine);
     }
 
@@ -62,6 +63,20 @@ public class FwTagOrderTests
         Assert.True(order.Take(5).All(a => a == "tag-arena"), Dump(host));
         Assert.Contains("faction-wars", order.Skip(5));
         Assert.Contains(host.Events, e => e.Area == "faction-wars" && e.Kind == "battle");
+    }
+
+    [Fact]
+    public async Task Past_its_five_battles_of_the_day_Tag_Team_waits_while_another_area_has_work()
+    {
+        // Owner 2026-12-12: "limit tag team arena to max 5 when there is something else to do".
+        var (host, _, _, log, engine) = Make(tokens: 10, tagFirst: true);   // Tag Team first in the order: only the rule puts Faction Wars before its 6th battle
+        await engine.RunAsync(once: false, Limit());
+        var order = host.Events.Where(e => e.Kind == "battle").Select(e => e.Area).ToList();
+        Assert.True(order.Take(5).All(a => a == "tag-arena"), Dump(host));
+        var lastFw = order.LastIndexOf("faction-wars");
+        Assert.True(lastFw > 5, Dump(host));
+        Assert.Equal(5, order.Take(lastFw).Count(a => a == "tag-arena"));
+        Assert.True(log.Count(x => x == "tag") > 5, Dump(host));   // the rest once nothing else wants the pick
     }
 
     [Fact]

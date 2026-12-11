@@ -1236,7 +1236,8 @@ public sealed partial class LivePlayGame(LiveGame game, UnityUi ui, string folde
             // shards paused until tomorrow, 15 times on the accounts): an animation can hold the screen a moment.
             for (var i = 0; i < 4 && Top(await ReadState(ct)) == view; i++)
             {
-                if (i == 1 && Game.Window.GameWindow.Find().Window is { } w2) { Input.MouseInput.SendEscape(w2); log($"autoplay: {view}: still open: Esc sent again"); }
+                // A real Esc this time (11 Dec 12:26, 165181897: the posted Esc was sent twice and the summon card stayed; the Shop ignores a posted Esc too).
+                if (i == 1 && Game.Window.GameWindow.Find().Window is { } w2) { Input.MouseInput.SendRealEscape(w2); log($"autoplay: {view}: still open: a real Esc sent"); }
                 await Pause(1000, ct);
             }
             if (Top(await ReadState(ct)) == view) throw;

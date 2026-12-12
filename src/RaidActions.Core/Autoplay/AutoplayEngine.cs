@@ -227,7 +227,9 @@ public sealed class AutoplayEngine(IReadOnlyList<IActivity> activities, IPlayGam
         ctx.Reported = () => { if (host.UtcNow - _nowWritten >= TimeSpan.FromSeconds(2) || _now is null) WriteStatus(); };
         // The day record (bot round 7): what the account's earlier bots did today; a new bot carries on from it.
         ctx.Day = host.LoadDay(host.UtcNow) is { } kept && kept.IsDay(host.UtcNow) ? kept : DayRecord.New(host.UtcNow);
-        if (StartNeeds.Count == 0 && ctx.Day.QuestsKnown) ctx.QuestNeeds = [.. ctx.Day.Needs];   // known today: planned on from the record (the read itself is skipped when no dot says otherwise)
+        // The game's daily quests reset at 00:00 UTC, inside the record's day (12 Dec 11:02 Sydney, BlackLord65: yesterday's read had no Tag Team quest and
+        // Faction Wars went first): a read from before today's 00:00 UTC is not used.
+        if (StartNeeds.Count == 0 && ctx.Day.QuestsKnown && ctx.Day.QuestsReadUtc?.Date == host.UtcNow.Date) ctx.QuestNeeds = [.. ctx.Day.Needs];   // known today: planned on from the record (the read itself is skipped when no dot says otherwise)
         ctx.RestoreHolds(host.RecentEvents());
         // What the areas knew when the last bot here stopped (Ehsan 2026-11-06: "track stuff, don't just check them": the arena's board and refresh, the
         // reward checks' times), so a rotation's new bot does not go and look again.
@@ -454,7 +456,8 @@ public sealed class AutoplayEngine(IReadOnlyList<IActivity> activities, IPlayGam
                     act = tagArea;
                     reason = $"the day's Tag Team quest comes first ({ctx.QuestLeft(QuestNeedKind.TagArena)} battles left; it pays the crypt keys): " + _decisions[tagArea.Id].Why;
                 }
-                else if (act is not FactionWarsActivity && !(tagPending && tagArea is not null)
+                // Not before the day's quests are read (12 Dec 11:02, BlackLord65: Faction Wars first after the reset, the new Tag Team quest not read yet).
+                else if (act is not FactionWarsActivity && !(tagPending && tagArea is not null) && !(ctx.Settings.Quests.Enabled && ctx.QuestsStale)
                     && enabled.FirstOrDefault(a => a is FactionWarsActivity && _decisions[a.Id].Act && ctx.Held(a.Id) is null) is { } fwNext)
                 {
                     act = fwNext;

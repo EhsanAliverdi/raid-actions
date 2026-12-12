@@ -451,8 +451,10 @@ public sealed class AutoplayEngine(IReadOnlyList<IActivity> activities, IPlayGam
                 // read from the quests (it resets with them); with no Tag token, Faction Wars does not wait.
                 // The new day's quests not read yet (none read since 00:00 UTC, the game's quest reset): their read first, before the energy at its cap too
                 // (12 Dec 11:09, BlackLord65: the energy chain went before the read and the Tag Team quest was not known). Other runs keep the owner's
-                // 10 Dec order (one energy chain before the read).
-                if (ctx.Settings.Quests.Enabled && ctx.QuestsStale && ctx.Day.QuestsReadUtc?.Date != now.Date && act is not FreeRewardsActivity
+                // 10 Dec order (one energy chain before the read), unless the last read still had the Tag Team quest open (12 Dec 11:23, BlackLord65: after
+                // a restart the energy chain went first and the Tag Team quest waited).
+                if (ctx.Settings.Quests.Enabled && ctx.QuestsStale && (ctx.Day.QuestsReadUtc?.Date != now.Date || ctx.Day.Needs.Any(n => n.Kind == QuestNeedKind.TagArena && n.Remaining > 0))
+                    && act is not FreeRewardsActivity
                     && enabled.FirstOrDefault(a => a is FreeRewardsActivity && _decisions[a.Id].Act && ctx.Held(a.Id) is null
                         && _decisions[a.Id].Why.Contains("reading the quests", StringComparison.Ordinal)) is { } questRead)
                 {

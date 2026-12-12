@@ -302,6 +302,14 @@ public sealed class FactionWarsActivity(IFactionWarsGame game) : IActivity
                     else await game.LeaveCryptResultAsync(ct);
                 }
                 outcome ??= await game.FightCryptAsync(c, stage, ctx.DryRun, ct, super);
+                // Every team the bot tried lost at this stage: one stage lower, not the crypt left for the day (owner 2026-12-12: "lower the level playing in
+                // faction war after 1 lose"; 12 Dec 13:19, MoneyMaker001: Sylvan Watchers' 12 keys left unplayed at stage 2).
+                if (outcome.Result == BattleResult.NotStarted && !ctx.DryRun && stage > 1 && outcome.Text.Contains("team tried at stage", StringComparison.Ordinal))
+                {
+                    _farmAt[c.Name] = stage - 1;
+                    ctx.Event(AreaId, "keys", $"{c.Name} stage {stage}: {outcome.Text}: stage {stage - 1} now");
+                    return "";
+                }
                 if (outcome.Result == BattleResult.NotStarted && super && !ctx.DryRun)
                 {
                     // The keys did not pay for a Super Raid (a cost not read right): normal runs for this crypt today.

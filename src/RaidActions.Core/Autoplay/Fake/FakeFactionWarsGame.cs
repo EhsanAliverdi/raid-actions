@@ -77,6 +77,11 @@ public sealed class FakeFactionWarsGame(Func<DateTime> now) : IFactionWarsGame
             Calls.Add($"show-fight {c.Faction} {stage}");
             return new BattleOutcome(BattleResult.NotStarted, "Start shown");
         }
+        if (AllTeamsLostFrom is { } lostFrom && stage >= lostFrom)
+        {
+            Calls.Add($"all-tried {c.Faction} {stage}");
+            return new BattleOutcome(BattleResult.NotStarted, $"every {c.Faction} team tried at stage {stage} lost");
+        }
         var cost = crypt.Cost(stage) * (superRaid ? 2 : 1);
         if (c.Keys < cost) return new BattleOutcome(BattleResult.NotStarted, "not enough keys for this stage (Start did nothing)");
         Calls.Add($"fight {c.Faction} {stage}{(superRaid ? " super" : "")}");
@@ -90,6 +95,8 @@ public sealed class FakeFactionWarsGame(Func<DateTime> now) : IFactionWarsGame
 
     /// <summary>A won battle leaves its result screen open (Replay is offered); round 33.</summary>
     public bool ResultStaysOpen { get; set; }
+    /// <summary>From this stage up, the bot's team tries are used up: the game reports "every ... team tried at stage N lost" (no battle, no key).</summary>
+    public int? AllTeamsLostFrom { get; set; }
     private (string Faction, int Stage, bool Super)? _open;
 
     public async Task<BattleOutcome?> ReplayCryptAsync(CryptPlan crypt, int stage, bool superRaid, CancellationToken ct)

@@ -177,6 +177,19 @@ public class ContentFixTests
         Assert.Contains(fights, f => f.StartsWith("fight BannerLords 13", StringComparison.Ordinal));
     }
 
+    [Fact]
+    public async Task When_every_team_tried_at_a_stage_lost_the_crypt_plays_one_stage_lower()
+    {
+        // 2026-12-12 13:19 and 16:34, MoneyMaker001: Sylvan Watchers' 12 keys left unplayed all day: "every Sylvan Watchers team tried at stage 2 lost".
+        var (_, game, engine) = MakeFw();
+        game.AllTeamsLostFrom = 2;
+        game.Open.Add(new FakeFactionWarsGame.Crypt { Faction = "SylvanWatchers", Keys = 12, HighestPassed = 1, Team = [1, 2, 3, 4] });
+        await engine.RunAsync(once: false, Limit());
+        Assert.Contains("all-tried SylvanWatchers 2", game.Calls);
+        Assert.Contains(game.Calls, c => c.StartsWith("fight SylvanWatchers 1", StringComparison.Ordinal));
+        Assert.Equal(0, game.Open[0].Keys);
+    }
+
     [Theory]
     [InlineData(0, false)]
     [InlineData(1, true)]

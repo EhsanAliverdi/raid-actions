@@ -41,6 +41,10 @@ public class EnergyAtCapTests
     public async Task Energy_at_its_cap_plays_one_chain_before_the_quest_read()
     {
         var (host, engine) = Make(300);
+        // A later run of the day (the quests read once today): the first run after the quest reset reads them first (owner 2026-12-12, Tag Team first).
+        var day = DayRecord.New(Start);
+        day.QuestsReadUtc = Start.AddMinutes(-30);
+        host.SaveDay(day);
         await engine.RunAsync(once: false, new CancellationTokenSource(TimeSpan.FromSeconds(20)).Token);
         var turns = host.Events.Where(e => e.Kind == "turn").ToList();
         Assert.Equal(EnergyActivity.AreaId, turns[0].Area);

@@ -449,9 +449,19 @@ public sealed class AutoplayEngine(IReadOnlyList<IActivity> activities, IPlayGam
                 // lose. that gives the key to faction wars"), then every crypt ("5 tag team and finish faction wars"), then the rest; Tag Team past its 5 only
                 // when nothing else wants the pick ("limit tag team arena to max 5 when there is something else to do"). The 5 are the game's daily quest,
                 // read from the quests (it resets with them); with no Tag token, Faction Wars does not wait.
+                // The new day's quests not read yet (none read since 00:00 UTC, the game's quest reset): their read first, before the energy at its cap too
+                // (12 Dec 11:09, BlackLord65: the energy chain went before the read and the Tag Team quest was not known). Other runs keep the owner's
+                // 10 Dec order (one energy chain before the read).
+                if (ctx.Settings.Quests.Enabled && ctx.QuestsStale && ctx.Day.QuestsReadUtc?.Date != now.Date && act is not FreeRewardsActivity
+                    && enabled.FirstOrDefault(a => a is FreeRewardsActivity && _decisions[a.Id].Act && ctx.Held(a.Id) is null
+                        && _decisions[a.Id].Why.Contains("reading the quests", StringComparison.Ordinal)) is { } questRead)
+                {
+                    act = questRead;
+                    reason = "the day's quests are read first: " + _decisions[questRead.Id].Why;
+                }
                 var tagArea = enabled.FirstOrDefault(a => a is TagArenaActivity && _decisions[a.Id].Act && ctx.Held(a.Id) is null);
                 var tagPending = ctx.QuestLeft(QuestNeedKind.TagArena) > 0;
-                if (tagPending && tagArea is not null && act != tagArea)
+                if (tagPending && tagArea is not null && act != tagArea && act is not FreeRewardsActivity)
                 {
                     act = tagArea;
                     reason = $"the day's Tag Team quest comes first ({ctx.QuestLeft(QuestNeedKind.TagArena)} battles left; it pays the crypt keys): " + _decisions[tagArea.Id].Why;

@@ -63,6 +63,12 @@ public sealed class LiveArenaActivity(ILiveArenaGame game, LiveArenaSchedule? ho
     /// <summary>The window is open by the schedule (and the game agreed, or has not been asked yet): Live Arena goes before the plain order of the plan.</summary>
     public bool KeysExpiring(PlayContext ctx) => _hoursKnown != false && _hours.IsOpen(ctx.Utc);
 
+    /// <summary>
+    /// The window is open and a Live Arena quest is still open (12 Dec 18:14, BlackLord65: the Advanced quests' 250 energy waited while energy over its cap
+    /// took every pick, and the window closes before the account's next turn): Live Arena ends a chain and goes before the energy at its cap.
+    /// </summary>
+    public bool Urgent(PlayContext ctx) => KeysExpiring(ctx) && ctx.QuestLeft(StepPlan.LiveArenaQuest) > 0;
+
     private readonly RefillTaker _refill = new("LiveArenaToken");
 
     public bool IsEnabled(AutoplaySettings settings) => settings.LiveArena.Enabled;

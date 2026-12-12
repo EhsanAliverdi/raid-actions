@@ -405,13 +405,13 @@ public sealed class AutoplayEngine(IReadOnlyList<IActivity> activities, IPlayGam
                 // Clan Boss or Tag Team wanting to act take the pick themselves (10 Dec 08:42, 165001576: energy took each pick, the Tag Team look ended its turn
                 // after a rank-up and before a run, and Tag Team never got the pick).
                 // Tag Team only with its tokens near the cap or for a quest (10 Dec 09:52-10:21, 165078741 at 326 of 130: 7 Tag Team battles took the turn, energy none).
-                var firstAnyway = enabled.FirstOrDefault(a => (a is ClanBossActivity || a is TagArenaActivity && TagGoesFirst(a, ctx)) && _decisions[a.Id].Act && ctx.Held(a.Id) is null);
+                var firstAnyway = enabled.FirstOrDefault(a => (a is ClanBossActivity || a is TagArenaActivity && TagGoesFirst(a, ctx) || a is LiveArenaActivity && a.Urgent(ctx)) && _decisions[a.Id].Act && ctx.Held(a.Id) is null);
                 if (firstAnyway is not null && act != firstAnyway && act is not ClanBossActivity && enabled.Any(a => a.Id == EnergyActivity.AreaId && a.Full(ctx)))
                 {
                     act = firstAnyway;
                     reason = "it goes before the energy at its cap: " + _decisions[firstAnyway.Id].Why;
                 }
-                if (!_energyStalled && act is not null && act.Id != EnergyActivity.AreaId && act is not ClanBossActivity && !(act is TagArenaActivity && TagGoesFirst(act, ctx))
+                if (!_energyStalled && act is not null && act.Id != EnergyActivity.AreaId && act is not ClanBossActivity && !(act is TagArenaActivity && TagGoesFirst(act, ctx)) && !(act is LiveArenaActivity && act.Urgent(ctx))
                     && enabled.FirstOrDefault(a => a.Id == EnergyActivity.AreaId && _decisions[a.Id].Act && ctx.Held(a.Id) is null && a.Full(ctx)) is { } energy)
                 {
                     var before = dotChores is not null ? "the red dots" : act.Name;

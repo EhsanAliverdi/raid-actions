@@ -1,3 +1,4 @@
+using RaidActions.Autoplay.Fake;
 using RaidActions.Autoplay;
 using RaidExtractor.Autoplay;
 
@@ -15,6 +16,20 @@ public class LiveArenaQuestTests
         Assert.False(StepPlan.IsLiveArena(classic));
         Assert.Contains(StepPlan.LiveArenaQuest, StepPlan.QuestKinds(LiveArenaActivity.AreaId));
         Assert.DoesNotContain(StepPlan.LiveArenaQuest, StepPlan.QuestKinds(ClassicArenaActivity.AreaId));
+    }
+
+    [Fact]
+    public void Inside_its_hours_an_open_Live_Arena_quest_makes_Live_Arena_urgent()
+    {
+        // 12 Dec 18:14 Sydney (07:14 UTC, window 06-10 UTC), BlackLord65: energy over its cap took every pick, the quest's window closed first.
+        var host = new FakeHost(new DateTime(2026, 12, 12, 7, 14, 0, DateTimeKind.Utc)) { Settings = new AutoplaySettings { Enabled = true, Quests = new QuestSettings { Enabled = true } } };
+        var ctx = new PlayContext(host.Settings, new FakeArenaGame(() => host.UtcNow), host, false, host.Events.Add);
+        var live = new LiveArenaActivity(null!);
+        Assert.False(((IActivity)live).Urgent(ctx));
+        ctx.QuestNeeds = [new QuestNeed(QuestNeedKind.ArenaWin, 1, "Win 1 ranked Live Arena battle", "Advanced", true)];
+        Assert.True(((IActivity)live).Urgent(ctx));
+        host.UtcNow = new DateTime(2026, 12, 12, 11, 0, 0, DateTimeKind.Utc);   // closed (10-12 UTC)
+        Assert.False(((IActivity)live).Urgent(ctx));
     }
 }
 

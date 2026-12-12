@@ -86,6 +86,16 @@ public class EnergyChainUsedTests
     public void Only_a_run_uses_up_the_turns_chain_at_the_cap(string done, bool ran) =>
         // Live 10 Dec 07:31, MoneyMaker001 at 339 of 130: "rank-up: none done" then the chain ended; the turn had no other chance.
         Assert.Equal(ran, RaidActions.Autoplay.AutoplayEngine.PlayedARun(done));
+
+    [Theory]
+    [InlineData("rank-up: none done", true)]
+    [InlineData("", true)]
+    [InlineData("rank-up: 4 food", false)]
+    [InlineData("summon: 10 Mystery shard(s)", false)]
+    [InlineData("Victory: Campaign 12: Brimstone Path Brutal 12-3 (Super Raid): 16 Energy", false)]
+    public void Groundwork_that_did_something_is_not_a_stall_at_the_cap(string done, bool stalled) =>
+        // 12 Dec 23:18, killer8465: a summon of 10 shards and a rank-up of 4 food, each cut before its run, stopped energy going first for the rest of the run.
+        Assert.Equal(stalled, RaidActions.Autoplay.AutoplayEngine.StalledAtCap(done));
 }
 
 public class EnergyAtCapTagFirstTests

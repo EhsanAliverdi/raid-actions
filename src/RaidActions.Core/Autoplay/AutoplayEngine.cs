@@ -542,7 +542,9 @@ public sealed class AutoplayEngine(IReadOnlyList<IActivity> activities, IPlayGam
                     if (done.Length > 0) Remember(new AutoplayEvent(host.UtcNow, act.Id, "turn", done));
                     // An energy turn at the cap that played no run, twice in this bot run (an empty rank-up, a row that cannot start): energy stops taking every
                     // pick until the next bot run, so the other areas are not starved by an energy that cannot be spent.
-                    if (_protectedChain && act.Id == EnergyActivity.AreaId && !PlayedARun(done) && ++_energyNoRun >= 2)
+                    // Groundwork that did something (food summoned or ranked up) is progress, not a stall (12 Dec 23:18, killer8465: a summon and a rank-up,
+                    // each cut before its run by Tag Team past its quest, stopped energy going first for the rest of the run).
+                    if (_protectedChain && act.Id == EnergyActivity.AreaId && StalledAtCap(done) && ++_energyNoRun >= 2)
                     {
                         _energyStalled = true;
                         Remember(new AutoplayEvent(host.UtcNow, act.Id, "warn", "energy at its cap played no run twice: it no longer goes before the other areas this run"));
@@ -1178,6 +1180,10 @@ public sealed class AutoplayEngine(IReadOnlyList<IActivity> activities, IPlayGam
     public static bool PlayedARun(string done) =>
         done.Contains("Victory", StringComparison.Ordinal) || done.Contains("Defeat", StringComparison.Ordinal) || done.Contains("runs from the result screen", StringComparison.Ordinal);
 
+    /// <summary>An energy turn at the cap that neither played a run nor did groundwork (a summon, a rank-up that ranked someone): a stall.</summary>
+    public static bool StalledAtCap(string done) =>
+        !PlayedARun(done) && !(EnergyActivity.IsGroundwork(done) && !done.Contains("none done", StringComparison.Ordinal));
+
     private bool ChainKeeps(IActivity a, PlayContext ctx, string self) =>
         // Tag Team past its quest does not end a chain (owner 2026-12-12: past its 5 only when nothing else wants the pick).
         a is TagArenaActivity && ctx.QuestLeft(QuestNeedKind.TagArena) == 0 ||
@@ -1216,8 +1222,9 @@ public sealed class AutoplayEngine(IReadOnlyList<IActivity> activities, IPlayGam
         // gear task holds the account's turn while it plays).
         if (self == FactionWarsActivity.AreaId) return null;
         // Key and token content that has waited too long ends any other chain (DueTracker; Energy chains of 20 minutes kept Faction Wars from a single battle on 4 Dec).
+        // Tag Team past its quest's battles is not overdue for a chain (owner 2026-12-12: past its 5 only when nothing else wants the pick).
         if (_due.Overdue(ctx.Utc, self) is { } dueId && _decisions.TryGetValue(dueId, out var dueDecision) && dueDecision.Act && enabled.FirstOrDefault(a => a.Id == dueId) is { } dueArea
-            && !DeepChainKeeps(ctx, self, dueId))
+            && !DeepChainKeeps(ctx, self, dueId) && !(dueArea is TagArenaActivity && ctx.QuestLeft(QuestNeedKind.TagArena) == 0))
             return $"{dueArea.Name}: due for {_due.WaitedMinutes(dueId, ctx.Utc):0} min";
         // Only an area the next turn would really give to (2026-11-06: arena tokens full broke every Campaign chain, and the next turn went to Energy again,
         // full too and first in the order): an urgent one, or a full one while this area is not full or comes after it.

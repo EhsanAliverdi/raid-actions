@@ -809,7 +809,7 @@ public sealed class EnergyActivity(IEnergyGame game) : IActivity
         return runs > 1 ? $"{done} ({runs} runs from the result screen)" : done;
     }
 
-    private static bool IsGroundwork(string done) =>
+    public static bool IsGroundwork(string done) =>
         done.StartsWith("rank-up:", StringComparison.Ordinal) || done.StartsWith("summon:", StringComparison.Ordinal)
         || done.StartsWith("quest summon:", StringComparison.Ordinal) || done.StartsWith("gear review:", StringComparison.Ordinal);
 

@@ -180,7 +180,7 @@ public static class AutoplayCommand
             }
             var game = new LivePlayGame(live, ui, folder, policy, GameLog, GameCommands.LivePaths(outDir).RaidExtractorRoot, outDir) { SetsDefence = !dry };
             var fwActivity = new FactionWarsActivity(game);
-            fwActivity.Restore(LiveAutoplayHost.Today(dir), DateOnly.FromDateTime(DateTime.UtcNow));
+            fwActivity.Restore(LiveAutoplayHost.Recent(dir), DateOnly.FromDateTime(DateTime.UtcNow));   // the UTC day starts at 11:00 Sydney: yesterday's local file holds its first hours (13 Dec 03:06, MoneyMaker001: Sylvan Watchers, done at 20:09, played again)
             fwActivity.Record.Load(LiveAutoplayHost.LastDays(dir, CryptRecord.Days));
             var ccActivity = new CursedCityActivity(game);
             ccActivity.Restore(LiveAutoplayHost.Today(dir));

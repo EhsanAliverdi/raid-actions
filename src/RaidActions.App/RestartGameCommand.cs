@@ -45,6 +45,8 @@ public static class RestartGameCommand
     /// No click in the game. False when Plarium Play is missing or the wait runs out.
     /// </summary>
     public static readonly TimeSpan PollFirst = TimeSpan.FromSeconds(15), PollEvery = TimeSpan.FromSeconds(3);
+    /// <summary>A start that brings up no Raid.exe in this time is Plarium Play's fault (a normal start shows the game's process within seconds).</summary>
+    public static readonly TimeSpan LauncherGrace = TimeSpan.FromSeconds(90);
 
     public static async Task<bool> StartAndWaitAsync(string outDir, TextWriter output, TimeSpan wait)
     {
@@ -57,8 +59,20 @@ public static class RestartGameCommand
         string last = "Raid not running yet";
         var watch = Stopwatch.StartNew();
         var first = true;
+        var launcherRestarted = false;
         while (DateTime.Now < until)
         {
+            // Raid.exe never started: Plarium Play itself is stuck (13 Dec 07:03-07:24: a launcher running since 11 Dec, updated on disk under it, showed
+            // Install for the installed game and started nothing; closing and starting it again fixed it). Once per start.
+            if (!launcherRestarted && watch.Elapsed > LauncherGrace && Process.GetProcessesByName("Raid").Length == 0)
+            {
+                launcherRestarted = true;
+                output.WriteLine($"Raid.exe did not start in {LauncherGrace.TotalSeconds:0} s: Plarium Play is closed and started again.");
+                foreach (var pp in Process.GetProcessesByName("PlariumPlay")) try { pp.Kill(); pp.WaitForExit(10_000); } catch (InvalidOperationException) { } catch (System.ComponentModel.Win32Exception) { }
+                await Task.Delay(TimeSpan.FromSeconds(3));
+                Process.Start(new ProcessStartInfo(plarium, "-gameid=101 -tray-start") { UseShellExecute = true });
+                until = DateTime.Now + wait;
+            }
             // The game never loads in under 15 s; then a look every 3 s (it was every 10 s: on average 5 s of the switch went on the wait after the village showed).
             await Task.Delay(first ? PollFirst : PollEvery);
             first = false;

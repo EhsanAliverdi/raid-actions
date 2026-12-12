@@ -453,8 +453,9 @@ public sealed class AutoplayEngine(IReadOnlyList<IActivity> activities, IPlayGam
                 // (12 Dec 11:09, BlackLord65: the energy chain went before the read and the Tag Team quest was not known). Other runs keep the owner's
                 // 10 Dec order (one energy chain before the read), unless the last read still had the Tag Team quest open (12 Dec 11:23, BlackLord65: after
                 // a restart the energy chain went first and the Tag Team quest waited).
-                if (ctx.Settings.Quests.Enabled && ctx.QuestsStale && (ctx.Day.QuestsReadUtc?.Date != now.Date || ctx.Day.Needs.Any(n => n.Kind == QuestNeedKind.TagArena && n.Remaining > 0))
-                    && act is not FreeRewardsActivity
+                var tagQuestUnknown = ctx.Settings.Quests.Enabled && ctx.QuestsStale
+                    && (ctx.Day.QuestsReadUtc?.Date != now.Date || ctx.Day.Needs.Any(n => n.Kind == QuestNeedKind.TagArena && n.Remaining > 0));
+                if (tagQuestUnknown && act is not FreeRewardsActivity
                     && enabled.FirstOrDefault(a => a is FreeRewardsActivity && _decisions[a.Id].Act && ctx.Held(a.Id) is null
                         && _decisions[a.Id].Why.Contains("reading the quests", StringComparison.Ordinal)) is { } questRead)
                 {
@@ -468,8 +469,9 @@ public sealed class AutoplayEngine(IReadOnlyList<IActivity> activities, IPlayGam
                     act = tagArea;
                     reason = $"the day's Tag Team quest comes first ({ctx.QuestLeft(QuestNeedKind.TagArena)} battles left; it pays the crypt keys): " + _decisions[tagArea.Id].Why;
                 }
-                // Not before the day's quests are read (12 Dec 11:02, BlackLord65: Faction Wars first after the reset, the new Tag Team quest not read yet).
-                else if (act is not FactionWarsActivity && !(tagPending && tagArea is not null) && !(ctx.Settings.Quests.Enabled && ctx.QuestsStale)
+                // Not while the Tag Team quest may be open and unread (12 Dec 11:02, BlackLord65: Faction Wars first after the reset, the new Tag Team quest not read
+                // yet); any stale read blocked it too and Faction Wars got no pick for a whole turn (12 Dec 12:03-12:21, 165078741).
+                else if (act is not FactionWarsActivity && !(tagPending && tagArea is not null) && !tagQuestUnknown
                     && enabled.FirstOrDefault(a => a is FactionWarsActivity && _decisions[a.Id].Act && ctx.Held(a.Id) is null) is { } fwNext)
                 {
                     act = fwNext;

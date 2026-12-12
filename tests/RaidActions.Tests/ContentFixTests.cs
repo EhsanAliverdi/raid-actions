@@ -190,6 +190,18 @@ public class ContentFixTests
         Assert.Equal(0, game.Open[0].Keys);
     }
 
+    [Fact]
+    public void After_a_restart_a_stage_where_every_team_lost_is_one_stage_lower_not_the_crypt_done()
+    {
+        // 12 Dec 19:01, 165078741: the 15:47 event "every Sylvan Watchers team tried at stage 4 lost" held its 18 keys for the rest of the day.
+        var (host, game, _) = MakeFw();
+        var fw = new FactionWarsActivity(game);
+        var day = DateOnly.FromDateTime(host.UtcNow);
+        fw.Restore([new AutoplayEvent(host.UtcNow, FactionWarsActivity.AreaId, "keys", "Sylvan Watchers stage 4: every Sylvan Watchers team tried at stage 4 lost")], day);
+        var crypt = new CryptPlan("SylvanWatchers", "Sylvan Watchers", 18, 3, 21, [1, 2, 3, 4], ["a", "b", "c", "d"], "yours", [], []);
+        Assert.True(fw.RunsLeft(crypt, host.Settings.FactionWars, out _) > 0);
+    }
+
     [Theory]
     [InlineData(0, false)]
     [InlineData(1, true)]

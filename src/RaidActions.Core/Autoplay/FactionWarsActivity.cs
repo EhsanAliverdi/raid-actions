@@ -101,6 +101,15 @@ public sealed class FactionWarsActivity(IFactionWarsGame game) : IActivity
                 case "quest" when e.Text.StartsWith("no Faction Wars boss beatable", StringComparison.Ordinal): _bossGaveUp = true; break;
                 case "gear": _geared.Add(name); break;
                 case "remove": _removed.Add(name); break;
+                // "Sylvan Watchers stage 4: every Sylvan Watchers team tried at stage 4 lost": one stage lower after a restart too, not the crypt done
+                // (12 Dec 19:01, 165078741: the 15:47 event held Sylvan Watchers' 18 keys for the rest of the day).
+                case "keys" when System.Text.RegularExpressions.Regex.Match(e.Text, @"^(.+) stage (\d+): every .* team tried at stage") is { Success: true } tm:
+                {
+                    var stage = int.Parse(tm.Groups[2].Value, System.Globalization.CultureInfo.InvariantCulture);
+                    if (stage > 1) _farmAt[tm.Groups[1].Value] = _farmAt.TryGetValue(tm.Groups[1].Value, out var at) ? Math.Min(at, stage - 1) : stage - 1;
+                    else _dryShown.Add(tm.Groups[1].Value);
+                    break;
+                }
                 // "Demonspawn stage 9: not enough keys ...": the crypt stays done for today after a restart too.
                 case "keys": _dryShown.Add(name.Split(" stage ")[0]); break;
                 // "Demonspawn stage 22: simulated win 49% ...": the crypt stays on its highest beaten stage after a restart too.

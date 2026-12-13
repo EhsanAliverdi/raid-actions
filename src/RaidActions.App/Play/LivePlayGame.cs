@@ -1349,7 +1349,9 @@ public sealed partial class LivePlayGame(LiveGame game, UnityUi ui, string folde
         if (before?.Invoke(play) is { } changed) throw new PlayStopException(changed);
         var all = targets.Where(t => t.Kind == kind && (which is null || which(t)) && (view is null || t.View == view)).ToList();
         if (kind == "dialog-close") all = all.Where(t => t.View == top && t.Path.EndsWith("/BTN_Close1", StringComparison.Ordinal)).ToList();
-        var ok = all.Where(t => t.NotClickable is null).ToList();
+        // The same element read twice is one target (13 Dec 14:53, 165514614: the pause menu's Resume came from both the UI scan and the play scan,
+        // "2 clickable elements claim it", and a paused Tag Team battle sat 15 minutes).
+        var ok = all.Where(t => t.NotClickable is null).DistinctBy(t => t.Path).ToList();
         if (ok.Count != 1)
         {
             var dump = DumpScreen($"{kind} not found");

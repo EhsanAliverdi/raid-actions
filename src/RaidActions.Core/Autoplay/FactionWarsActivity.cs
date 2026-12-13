@@ -533,7 +533,9 @@ public sealed class FactionWarsActivity(IFactionWarsGame game) : IActivity
             stage = c.HighestPassed;
             fc = await ForecastAsync(c, stage, ct);
         }
-        var winsNow = fc is { WinRate: >= GearBudget.ForecastWins };
+        // Wins with the gear it wears now (13 Dec 11:38, 165001576: Dwarves forecast 100% with the gear-up's gear, the gear move left out as "already wins", the team
+        // fought bare at levels 1-40 and lost 5 Super Raids in a row, 10 keys): the rate without a gear move decides that, not the gear-up's.
+        var winsNow = fc is { } now && (now.NowRate ?? now.WinRate) >= GearBudget.ForecastWins;
         // The gear-up only for a fight it should win (owner 2026-12-11: 08:13 on 165181897, 16 min of gear moves for one Demonspawn battle, lost): the forecast (with the
         // gear the move would put on) over the push gate, else no gear move; the crypt plays with what the team wears.
         if (!ctx.DryRun && fc is { } weak && !winsNow && PushHeld(weak.WinRate))

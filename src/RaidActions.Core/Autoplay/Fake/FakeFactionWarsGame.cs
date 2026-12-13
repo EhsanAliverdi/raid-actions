@@ -39,12 +39,14 @@ public sealed class FakeFactionWarsGame(Func<DateTime> now) : IFactionWarsGame
     public double? Forecast { get; set; } = 0.8;   // bot round 43: under GearBudget.ForecastWins (0.9), so a fake team is still geared
     /// <summary>A rate per crypt and stage (overrides Forecast): faction, stage.</summary>
     public Func<string, int, double?>? ForecastFor { get; set; }
+    /// <summary>The rate with the gear worn now (null: not simulated).</summary>
+    public double? NowForecast { get; set; }
     public List<string> Forecasts { get; } = [];
 
     public Task<StageForecast?> ForecastStageAsync(CryptPlan crypt, int stage, CancellationToken ct)
     {
         lock (Forecasts) Forecasts.Add($"{crypt.Faction} {stage}");   // the bot runs a day's forecasts on a worker thread
-        return Task.FromResult((ForecastFor?.Invoke(crypt.Faction, stage) ?? Forecast) is { } r ? new StageForecast(r, "fake") : null);
+        return Task.FromResult((ForecastFor?.Invoke(crypt.Faction, stage) ?? Forecast) is { } r ? new StageForecast(r, "fake", NowForecast) : null);
     }
 
     public Task<FactionWarsDay> PlanDayAsync(CancellationToken ct) => Task.FromResult(new FactionWarsDay(DateOnly.FromDateTime(now()),

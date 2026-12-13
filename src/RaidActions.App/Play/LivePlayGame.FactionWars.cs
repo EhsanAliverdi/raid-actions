@@ -316,7 +316,10 @@ public sealed partial class LivePlayGame : IFactionWarsGame
         var sc = ForecastTeam(FactionWarsActivity.AreaId, 0, d, g, stageId, crypt.Team, plan);
         var (rate, why) = (sc.Rate, sc.Why);
         if (EngineOf(FactionWarsActivity.AreaId) == EngineKind.Old && !why.Contains("not in the static data", StringComparison.Ordinal)) SecondOpinion(FactionWarsActivity.AreaId, stageId, crypt.Team, plan, rate, d, g);
-        return why.Contains("not in the static data", StringComparison.Ordinal) ? null : new StageForecast(rate, $"{sc.Engine}: {why}");
+        if (why.Contains("not in the static data", StringComparison.Ordinal)) return null;
+        // With the gear the team wears now too, when the gear-up wins: that rate decides whether the gear move can be left out (13 Dec, 165001576: Dwarves bare, lost).
+        double? now = rate >= GearBudget.ForecastWins ? ForecastTeam(FactionWarsActivity.AreaId, 0, d, g, stageId, crypt.Team, null).Rate : null;
+        return new StageForecast(rate, $"{sc.Engine}: {why}" + (now is { } worn ? $"; with the gear worn now {worn * 100:0}%" : ""), now);
     }
 
     public async Task<BattleOutcome> FightCryptAsync(CryptPlan crypt, int stage, bool dryRun, CancellationToken ct, bool superRaid = false)

@@ -105,7 +105,9 @@ public sealed record BattleOutcome(BattleResult Result, string Text, IReadOnlyLi
 }
 
 /// <summary>A stage's simulated win rate for the team the bot would field (the push gate), with a one-line why.</summary>
-public sealed record StageForecast(double WinRate, string Text);
+/// <summary>A crypt stage's forecast: <paramref name="WinRate"/> with the gear the gear-up would put on, <paramref name="NowRate"/> with the gear the team wears now
+/// (null: not simulated; then the gear-up's rate stands in, as before).</summary>
+public sealed record StageForecast(double WinRate, string Text, double? NowRate = null);
 
 /// <summary>The game is not where it should be, or a check failed: nothing more is clicked in this turn.</summary>
 public sealed class PlayStopException(string message) : Exception(message);

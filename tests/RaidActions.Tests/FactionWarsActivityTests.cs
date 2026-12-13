@@ -60,6 +60,30 @@ public class FactionWarsActivityTests
     }
 
     [Fact]
+    public async Task A_team_that_wins_only_with_the_gear_up_gets_the_gear_move()
+    {
+        // 13 Dec 11:38, 165001576: Dwarves forecast 100% with the gear-up's gear, the move left out as "already wins", the bare team lost 5 Super Raids.
+        var (host, game, engine) = Make(stopAfter: TimeSpan.FromHours(2));
+        game.ForecastFor = (_, stage) => stage <= 10 ? 1.0 : 0.1;
+        game.NowForecast = 0.0;
+        game.Open.Add(new FakeFactionWarsGame.Crypt { Faction = "SacredOrder", Keys = 20, HighestPassed = 10, Team = [1, 2, 3, 4, 5] });
+        await engine.RunAsync(once: false, Limit());
+        Assert.Contains("gear SacredOrder", game.Calls);
+        Assert.DoesNotContain(host.Events, e => e.Kind == "skip" && e.Text.Contains("already wins", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task A_team_that_wins_in_the_gear_it_wears_needs_no_gear_move()
+    {
+        var (host, game, engine) = Make(stopAfter: TimeSpan.FromHours(2));
+        game.ForecastFor = (_, stage) => stage <= 10 ? 1.0 : 0.1;
+        game.NowForecast = 0.95;
+        game.Open.Add(new FakeFactionWarsGame.Crypt { Faction = "SacredOrder", Keys = 20, HighestPassed = 10, Team = [1, 2, 3, 4, 5] });
+        await engine.RunAsync(once: false, Limit());
+        Assert.DoesNotContain("gear SacredOrder", game.Calls);
+    }
+
+    [Fact]
     public async Task A_beaten_stage_the_simulation_loses_is_farmed_lower_where_it_wins()
     {
         // Live 12 Dec 00:02, BlackLord: Undead Hordes stage 13 at a simulated 15%, a Super Raid lost (2 keys), the same stage played again.

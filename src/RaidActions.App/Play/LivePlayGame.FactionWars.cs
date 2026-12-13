@@ -66,6 +66,7 @@ public sealed partial class LivePlayGame : IFactionWarsGame
         {
             Open = [.. day.Open.Select(c =>
             {
+                c = FactionWarsKeyCost.Known(c);
                 if (FactionChoice(c.Faction) is not { Mode: TeamMode.BotChooses }) return c;
                 var pick = BotTeams.Pick(data, gd, extractorRoot, "factionwars", Math.Max(5, c.Team.Count), c.Faction);
                 if (pick.Count == 0) return c;

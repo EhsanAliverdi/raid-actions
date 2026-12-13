@@ -166,15 +166,18 @@ public sealed class EnergyActivity(IEnergyGame game) : IActivity
     // The pauses kept for the next bot on the account (2026-11-18: killer8465's full roster stopped the summon "until tomorrow", and the restarted bot
     // tried again 20 minutes later).
     // The quest rows' losses too, for the day (2026-11-19, Smasher8465: Dragon's Lair 13 lost 4 times across rotations, each new turn starting from 0).
-    private sealed record Saved(DateTime SummonBlockedUntil, DateTime RankUpBlockedUntil, Dictionary<string, int>? QuestRowLosses = null, DateOnly? LossDay = null);
+    private sealed record Saved(DateTime SummonBlockedUntil, DateTime RankUpBlockedUntil, Dictionary<string, int>? QuestRowLosses = null, DateOnly? LossDay = null, int? SummonFails = null);
 
     public string? SaveState() => System.Text.Json.JsonSerializer.Serialize(
-        new Saved(_summonBlockedUntil, _rankUpBlockedUntil, new(_questRowLosses), _lossDay), AutoplayJson.Options);
+        new Saved(_summonBlockedUntil, _rankUpBlockedUntil, new(_questRowLosses), _lossDay, _summonFailsToday), AutoplayJson.Options);
 
     public void LoadState(string json, DateTime utc)
     {
         if (System.Text.Json.JsonSerializer.Deserialize<Saved>(json, AutoplayJson.Options) is not { } s) return;
         (_summonBlockedUntil, _rankUpBlockedUntil) = (s.SummonBlockedUntil, s.RankUpBlockedUntil);
+        // A day's pause saved before failures were counted (one failure paused the summon all day): lifted; a new failure pauses it 15 minutes.
+        if (s.SummonFails is null && _summonBlockedUntil > utc + TimeSpan.FromMinutes(15)) _summonBlockedUntil = utc;
+        if (s.SummonFails is { } f && s.SummonBlockedUntil > utc) { _day = DateOnly.FromDateTime(utc); _summonFailsToday = f; }
         if (s.LossDay == DateOnly.FromDateTime(utc) && s.QuestRowLosses is { } l)
         {
             _lossDay = s.LossDay;
@@ -240,6 +243,19 @@ public sealed class EnergyActivity(IEnergyGame game) : IActivity
         _labels.Clear();
         _todaySaved = "";
         _refillsToday = 0;
+        _summonFailsToday = 0;
+    }
+
+    private int _summonFailsToday;
+
+    /// <summary>A failed summon pauses it: the first failure of the day for 15 minutes, a second one until tomorrow (13 Dec 12:20, BlackLord: one screen still
+    /// loading after the Clan Boss closed paused the day's summon quest at 1/3 until tomorrow).</summary>
+    private string PauseSummon(PlayContext ctx)
+    {
+        _summonFailsToday++;
+        if (_summonFailsToday >= 2) { _summonBlockedUntil = ctx.Utc.Date.AddDays(1); return "until tomorrow"; }
+        _summonBlockedUntil = ctx.Utc + TimeSpan.FromMinutes(15);
+        return "for 15 minutes";
     }
 
     private EnergyWorld World(PlayContext ctx, EnergyAccount a, bool expected)
@@ -854,8 +870,7 @@ public sealed class EnergyActivity(IEnergyGame game) : IActivity
             try { got = await game.SummonMysteryAsync(want, ctx.DryRun, ct); }
             catch (Exception e) when (e is not OperationCanceledException)
             {
-                _summonBlockedUntil = ctx.Utc.Date.AddDays(1);
-                ctx.Event(AreaId, "error", $"the quest's summon paused until tomorrow: {e.Message}");
+                ctx.Event(AreaId, "error", $"the quest's summon paused {PauseSummon(ctx)}: {e.Message}");
                 return "";
             }
             if (got == 0) _summonBlockedUntil = ctx.Utc + TimeSpan.FromHours(1);
@@ -898,8 +913,7 @@ public sealed class EnergyActivity(IEnergyGame game) : IActivity
                 try { opened = await game.SummonMysteryAsync(Math.Min(count, 10), ctx.DryRun, ct); }
                 catch (Exception e) when (e is not OperationCanceledException)
                 {
-                    _summonBlockedUntil = ctx.Utc.Date.AddDays(1);
-                    ctx.Event(AreaId, "error", $"Mystery shards paused until tomorrow: {e.Message}");
+                    ctx.Event(AreaId, "error", $"Mystery shards paused {PauseSummon(ctx)}: {e.Message}");
                     return "";
                 }
                 _summoned += opened;

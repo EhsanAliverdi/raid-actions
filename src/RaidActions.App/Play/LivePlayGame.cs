@@ -918,6 +918,7 @@ public sealed partial class LivePlayGame(LiveGame game, UnityUi ui, string folde
         // power and can not eliminate each other"): each battle of a run (Super Raid counts them) gets StallMinutes; the long boss fights (Clan Boss,
         // Hydra, Chimera) are left alone. The skip is a defeat; the run goes on with the next battle or area.
         var pveSkip = skipAt is null;
+        var skipLate = DateTime.MinValue;   // a skip's pause menu that may still open
         string? battleCount = null;
         var battleStart = DateTime.UtcNow;
         var infoAt = DateTime.MinValue;
@@ -946,6 +947,21 @@ public sealed partial class LivePlayGame(LiveGame game, UnityUi ui, string folde
             if (!s.InBattle) return null; // the battle ended somewhere else (the game moved on)
             // The battle paused by a stray click (2026-12-03 07:33, 165078741: the Auto click opened the pause menu and the arena battle sat paused for
             // 15 minutes; the round skip then could not find Pause): Resume. The bot's own skips open this menu inside their own clicks, never here.
+            // The pause menu of the bot's own skip, opened after the skip gave up waiting (13 Dec 15:42, Eli1990: the menu came after 6 s, the wait
+            // resumed it, and the round went on): the skip goes on.
+            if (Top(s) == "BattlePauseDialog" && DateTime.UtcNow < skipLate)
+            {
+                skipLate = DateTime.MinValue;
+                try
+                {
+                    await Click("battle-giveup", null, (s2, _) => Top(s2) == UiState.MessageBoxView, "Skip Battle", ct, within: TimeSpan.FromSeconds(12));
+                    await Task.Delay(500, ct);
+                    await PressYes("the skip confirmed", ct);
+                    log("autoplay: the skip's pause menu came late: the round is skipped");
+                }
+                catch (PlayStopException e) { log($"autoplay: the late skip did not go through ({e.Message})"); }
+                continue;
+            }
             if (Top(s) == "BattlePauseDialog")
             {
                 try { await Click("battle-resume", null, (s2, _) => Top(s2) != "BattlePauseDialog", "the battle resumes", ct, within: TimeSpan.FromSeconds(6)); log("autoplay: the battle was paused (pause menu open): resumed"); }
@@ -965,14 +981,14 @@ public sealed partial class LivePlayGame(LiveGame game, UnityUi ui, string folde
                 skipAt = DateTime.UtcNow + TimeSpan.FromMinutes(skipMinutes); // the next round's own limit
                 try
                 {
-                    await Click("battle-pause", null, (s2, _) => Top(s2) == "BattlePauseDialog", "the pause menu", ct, within: TimeSpan.FromSeconds(6));
+                    await Click("battle-pause", null, (s2, _) => Top(s2) == "BattlePauseDialog", "the pause menu", ct, within: TimeSpan.FromSeconds(12));
                     await Task.Delay(500, ct);
                     await Click("battle-giveup", null, (s2, _) => Top(s2) == UiState.MessageBoxView, "Skip Battle", ct, within: TimeSpan.FromSeconds(6));
                     await Task.Delay(500, ct);
                     await PressYes("the skip confirmed", ct);
                 }
                 // The round ended under the click (or the pause menu did not open): the battle goes on, watched as before (auto, the result).
-                catch (PlayStopException e) { log($"autoplay: the round was not skipped ({e.Message}); the battle goes on"); }
+                catch (PlayStopException e) { log($"autoplay: the round was not skipped ({e.Message}); the battle goes on"); skipLate = DateTime.UtcNow + TimeSpan.FromSeconds(90); }
                 until = DateTime.UtcNow + TimeSpan.FromMinutes(20);
                 continue;
             }

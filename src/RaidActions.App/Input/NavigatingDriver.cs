@@ -38,7 +38,7 @@ public sealed partial class NavigatingDriver(LiveGame game, UnityUi ui, Plan? pl
     /// <summary>The only kinds this driver may click. Equip, Remove, Sell, PowerUp, Auto-Equip and everything else are refused.</summary>
     public static readonly IReadOnlySet<string> AllowedClicks = new HashSet<string>
     {
-        "open-champions", "screen-close", "champion-tile", "gear-tab", "gear-slot", "inventory-item", "battle-resume",
+        "open-champions", "screen-close", "champion-tile", "gear-tab", "gear-slot", "inventory-item", "battle-resume", "battle-auto",
         "picker-close", "popup-close-selected", "popup-close-worn", "manage-close", "dialog-close", "swap-cancel", "back",
         // The game's equip warning (ascension/faction/grade, 2026-11-21): only its close/cancel, never a confirm; the piece is skipped.
         "equip-warning-close",
@@ -681,7 +681,7 @@ public sealed partial class NavigatingDriver(LiveGame game, UnityUi ui, Plan? pl
         if (!IsAllowed(kind) && !once) throw new StopException($"Refused: {kind} is not an allowed click.");
         // The pause menu's Resume is clicked from inside the battle wait itself: waiting for "no battle" first would find the same pause menu and click
         // Resume again, without end (2026-12-04 14:53 BlackLord: stack overflow after a Tag Arena battle stayed paused).
-        if (kind != "battle-resume") await NoBattle(ct, resultScreenOk: view is not null && UiState.IsBattleResultView(view));
+        if (kind is not ("battle-resume" or "battle-auto")) await NoBattle(ct, resultScreenOk: view is not null && UiState.IsBattleResultView(view));
         // The window first: rectangles are read at the size the click is sent at.
         var (w, why) = GameWindow.Find();
         if (w is null) throw new StopException(why!);
@@ -1042,6 +1042,7 @@ public sealed partial class NavigatingDriver(LiveGame game, UnityUi ui, Plan? pl
     {
         var until = DateTime.Now + BattleWait;
         var said = false;
+        var autoAt = DateTime.Now + TimeSpan.FromSeconds(6);
         while (true)
         {
             await GearGate.CheckpointAsync("the battle wait", ct);
@@ -1082,6 +1083,19 @@ public sealed partial class NavigatingDriver(LiveGame game, UnityUi ui, Plan? pl
             }
             var running = resultScreenOk ? s.BattleRunning : s.InBattle;
             if (!running && !s.UiBlocked) return;
+            // A battle with Auto off waits for a move that never comes (13 Dec 14:05, 165514614: the bot restarted during a Tag Team battle, the next
+            // round began with Auto off and the wait sat there): Auto on, as the bot's own battles do.
+            if (s.BattleRunning && s.Top?.Name == PlayTargets.BattleHudView && !s.UiBlocked && DateTime.Now >= autoAt)
+            {
+                autoAt = DateTime.Now + TimeSpan.FromSeconds(10);
+                var (_, targets) = await Read(ct);
+                if (targets.FirstOrDefault(t => t.Kind == "battle-auto") is { Note: { } note } && note.StartsWith("auto off", StringComparison.Ordinal))
+                {
+                    try { await Click(new UiAction(ActionKind.OpenChampion, 0, "switch the battle's Auto on"), "battle-auto", null, null, (_, t2) => t2.FirstOrDefault(t => t.Kind == "battle-auto")?.Note?.StartsWith("auto on", StringComparison.Ordinal) == true, "auto is on", ct); log("The battle had Auto off: switched on."); }
+                    catch (StopException e) { log($"The battle's Auto did not switch on ({e.Message})."); }
+                    continue;
+                }
+            }
             if (DateTime.Now > until) throw new StopException("A battle (or its result screen) stayed open for 30 minutes.");
             if (!said && s.InBattle) log("A battle (or its result screen) is open: waiting for it to end, no input.");
             said = true;

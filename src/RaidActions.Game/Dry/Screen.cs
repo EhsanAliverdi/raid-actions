@@ -26,6 +26,10 @@ public static class Screen
                 // driver never saw them, so every upgrade went level by level).
                 if (name is UiState.PowerUpView || name == PlayTargets.InstantConfirmView)
                     result.AddRange(PlayTargets.Scan(tree, game.Objects).Targets.Where(t => UpgradeScanKinds.Contains(t.Kind)));
+                // The battle's Auto button, for the driver's battle wait (13 Dec 14:05, 165514614: a Tag Team battle left with Auto off by a restart
+                // waited for a move that never came).
+                if (name == PlayTargets.BattleHudView)
+                    result.AddRange(PlayTargets.Scan(tree, game.Objects).Targets.Where(t => t.Kind == "battle-auto"));
             }
             catch (Exception e) when (e is UiReadException or RaidExtractor.ReadCheckException) { }
         }

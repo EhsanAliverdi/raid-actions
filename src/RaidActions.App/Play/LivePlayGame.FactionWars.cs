@@ -434,8 +434,10 @@ public sealed partial class LivePlayGame : IFactionWarsGame
                 }
                 catch (LockedHeroException e)
                 {
+                    // Not an error: the crypt cannot field a team today, so it is done for the day (14 Dec 20:22, killer8465: a third member locked in Banner Lords
+                    // after a loss; the error came back each pick and Faction Wars was held after 2 errors).
                     await Back(PlayTargets.FwTeamView, ct);
-                    throw new PlayStopException($"{crypt.Name}: {Who(e.HeroId)} cannot be put in the crypt team (state {e.State}); nothing started.");
+                    return new BattleOutcome(BattleResult.NotStarted, $"{Who(e.HeroId)} cannot be put in the crypt team (state {e.State}), the third member locked here: no team today");
                 }
             }
             (_, targets, _) = await Read(ct);

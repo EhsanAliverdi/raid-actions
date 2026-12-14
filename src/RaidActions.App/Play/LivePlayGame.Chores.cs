@@ -1119,7 +1119,13 @@ public sealed partial class LivePlayGame : IChoresGame
         var (_, vt, _) = await Read(ct);
         if (!vt.Any(t => t.Kind == "village-cvc" && t.NotClickable is null)) return "nothing: no Clan vs Clan button on the village";
         log("autoplay: STEP Clan vs Clan: claiming its rewards");
-        await Click("village-cvc", null, (s2, _) => Top(s2) == "CvcTournamentDialog", "Clan vs Clan opens", ct, within: TimeSpan.FromSeconds(10));
+        // Between events the button opens a teaser of the next one: nothing to claim (17 errors 8-15 Dec, every account, 3 a day).
+        await Click("village-cvc", null, (s2, _) => Top(s2) is "CvcTournamentDialog" or "CvcTeaserOverlay", "Clan vs Clan opens", ct, within: TimeSpan.FromSeconds(10));
+        if (Top(await Settled(ct)) == "CvcTeaserOverlay")
+        {
+            await HomeAsync(Action("from the Clan vs Clan teaser"), ct);
+            return "nothing: Clan vs Clan is between events (its teaser shows)";
+        }
         await Pause(1200, ct);
         var claimed = 0;
         foreach (var tab in new[] { "Milestones", "PersonalMilestones_h", "Versus" })

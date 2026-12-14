@@ -795,7 +795,9 @@ public sealed class EnergyActivity(IEnergyGame game) : IActivity
         // food for 5 min and handed over with no run; energy came back 33 min later): the runs follow in the same pick, after at most 3 such steps.
         for (var prep = 0; prep < 3 && !ctx.DryRun && IsGroundwork(done); prep++)
         {
-            if (ctx.ChainBreak?.Invoke(Id) is { } why)
+            // Energy at its cap gets its run before a due area takes the pick (15 Dec 00:20, 165514614: 180 of 130, a rank-up that could not be done,
+            // then Hydra "due for 12 min" took the pick with no run; the energy lost its place for the run and stayed capped two turns).
+            if (!Full(ctx) && ctx.ChainBreak?.Invoke(Id) is { } why)
             {
                 ctx.Event(AreaId, "chain", $"back after {done}: {why}");
                 return done;
@@ -805,7 +807,9 @@ public sealed class EnergyActivity(IEnergyGame game) : IActivity
             done = after;
         }
         var runs = 1;
-        while (runs < MaxChain && !ctx.DryRun && (done.StartsWith("Victory", StringComparison.Ordinal) || done.StartsWith("Defeat", StringComparison.Ordinal)) && _account is { } account)
+        // A rank-up between runs (food maxed by the run) is groundwork: the chain goes on after it (15 Dec 00:16, 165514614: the chain ended after 1 run and its rank-up).
+        while (runs < MaxChain && !ctx.DryRun && (done.StartsWith("Victory", StringComparison.Ordinal) || done.StartsWith("Defeat", StringComparison.Ordinal)
+                   || runs > 0 && done.StartsWith("rank-up:", StringComparison.Ordinal)) && _account is { } account)
         {
             var world = World(ctx, account, expected: false);
             var effective = Effective(ctx, world);

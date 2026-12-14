@@ -69,7 +69,7 @@ public class CampaignActivityTests
         Assert.Contains(game.Calls, c => c.StartsWith("run Brutal 3", StringComparison.Ordinal));
         var rankUp = game.Calls.FindIndex(c => c.StartsWith("rank-up", StringComparison.Ordinal));
         Assert.Contains(game.Calls.Skip(rankUp + 1), c => c.StartsWith("run Brutal 3", StringComparison.Ordinal));   // the runs follow the empty pass
-        var turn = host.Events.First(e => e.Area == EnergyActivity.AreaId && e.Kind == "turn" && e.Text.StartsWith("rank-up", StringComparison.Ordinal));
+        var turn = host.Events.First(e => e.Area == EnergyActivity.AreaId && e.Kind == "turn");   // the chain goes on after a rank-up, so the turn may end on a run
         Assert.Contains("runs from the result screen", turn.Text, StringComparison.Ordinal);   // in the same turn
     }
 

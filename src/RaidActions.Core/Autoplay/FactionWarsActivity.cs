@@ -327,7 +327,7 @@ public sealed class FactionWarsActivity(IFactionWarsGame game) : IActivity
                     }
                     return "";
                 }
-                if (outcome.Result == BattleResult.NotStarted && super && !ctx.DryRun)
+                if (outcome.Result == BattleResult.NotStarted && super && !ctx.DryRun && !outcome.Text.Contains("no team today", StringComparison.Ordinal))
                 {
                     // The keys did not pay for a Super Raid (a cost not read right): normal runs for this crypt today.
                     _noSuper.Add(c.Name);

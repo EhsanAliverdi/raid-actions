@@ -498,6 +498,16 @@ public sealed partial class LivePlayGame : IDoomTowerGame
         {
             // The checkbox itself (the account's AutoClimbMode follows it only at Start: 20:17, one tap, the stored value still on).
             bool? CheckboxOn() => ReadSync().Targets.FirstOrDefault(t => t.Kind == "autoclimb-state")?.Note switch { "on" => true, "off" => false, _ => null };
+            // A Normal boss floor hides the box but keeps its value from the last floor climb (14 Dec 15:35, BlackLord65, floor 80: "on", no box to tap, Doom Tower
+            // held after 2 errors). Ehsan 2026-11-26: Normal climbs with the game's auto-climb, also from boss floors: Start as it is. Hard keeps the rule.
+            if (!autoClimb && difficulty == "Normal" && boss is not null && !ReadSync().Targets.Any(t => t.Kind == "autoclimb-checkbox")
+                && CheckboxOn() == true)
+            {
+                log("autoplay: auto-climb on, its box hidden on this Normal boss floor: Start as it is (Normal climbs on from boss floors)");
+                autoClimb = true;   // Start may go to the battle or to a background climb: both are taken below
+            }
+            else
+            {
             var guard = await AutoClimbGuard.EnsureAsync(autoClimb, CheckboxOn,
                 () => Click("autoclimb-checkbox", t => t.View == teamView, (_, _) => true, "the checkbox answers", ct),
                 ms => Pause(ms, ct), log);
@@ -505,6 +515,7 @@ public sealed partial class LivePlayGame : IDoomTowerGame
             {
                 await Back(teamView, ct);
                 return new BattleOutcome(BattleResult.NotStarted, guard.Message);
+            }
             }
         }
         if (autoClimb && teamView == PlayTargets.DoomTowerTeamView)

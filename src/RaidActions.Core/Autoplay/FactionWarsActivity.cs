@@ -317,6 +317,14 @@ public sealed class FactionWarsActivity(IFactionWarsGame game) : IActivity
                 {
                     _farmAt[c.Name] = stage - 1;
                     ctx.Event(AreaId, "keys", $"{c.Name} stage {stage}: {outcome.Text}: stage {stage - 1} now");
+                    // The quest's boss pick lost here too: not picked again today (14 Dec 11:31, BlackLord65: Banner Lords boss stage 14 lost, then the boss
+                    // pick set stage 14 and the step-down stage 13 in turn, every 13 s, no battle).
+                    if (_bossPick is { } lost && lost.Crypt == c.Name && lost.Stage == stage)
+                    {
+                        _bossLost.Add($"{c.Name}|{stage}");
+                        _bossPick = null;
+                        ctx.Event(AreaId, "quest", $"{c.Name}: the quest's boss at stage {stage} lost: not picked again today");
+                    }
                     return "";
                 }
                 if (outcome.Result == BattleResult.NotStarted && super && !ctx.DryRun)
@@ -506,6 +514,9 @@ public sealed class FactionWarsActivity(IFactionWarsGame game) : IActivity
 
     private readonly Dictionary<string, StageForecast?> _rates = [];
     private (string Crypt, int Stage, double Rate)? _bossPick;
+
+    /// <summary>Boss stages ("crypt|stage") the quest's pick lost at today: not picked again.</summary>
+    private readonly HashSet<string> _bossLost = [];
     private bool _bossGaveUp;
 
     /// <summary>The simulated win rate of a crypt's team at a stage, asked once a day for each pair.</summary>
@@ -619,6 +630,7 @@ public sealed class FactionWarsActivity(IFactionWarsGame game) : IActivity
             for (var stage = 7; stage <= c.StageCount; stage += 7)
             {
                 if (stage > c.HighestPassed + 1) break; // not unlocked yet
+                if (_bossLost.Contains($"{c.Name}|{stage}")) continue;
                 var fc = await ForecastAsync(c, stage, ct);
                 var rate = fc?.WinRate ?? (stage <= c.HighestPassed ? 1.0 : 0.0);
                 if (nearest is null || stage > nearest.Value.Stage || stage == nearest.Value.Stage && rate > nearest.Value.Rate) nearest = (c.Name, stage, rate);
@@ -654,7 +666,7 @@ public sealed class FactionWarsActivity(IFactionWarsGame game) : IActivity
         if (today == _date) return;
         _date = today;
         _stripped = false;
-        _geared.Clear(); _gearSkipped.Clear(); _gearDeferred.Clear(); _removed.Clear(); _forecast.Clear(); _farmAt.Clear(); _noSuper.Clear(); _rates.Clear(); _ahead.Clear(); _bossPick = null; _bossGaveUp = false; _dryShown.Clear(); _defeatsInARow.Clear(); _recordSaid.Clear();
+        _geared.Clear(); _gearSkipped.Clear(); _gearDeferred.Clear(); _removed.Clear(); _forecast.Clear(); _farmAt.Clear(); _noSuper.Clear(); _rates.Clear(); _ahead.Clear(); _bossPick = null; _bossLost.Clear(); _bossGaveUp = false; _dryShown.Clear(); _defeatsInARow.Clear(); _recordSaid.Clear();
         _battles = _wins = _losses = 0;
         _day = null;
     }

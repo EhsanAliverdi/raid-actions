@@ -147,6 +147,19 @@ public class FwTagOrderTests
     }
 
     [Fact]
+    public async Task A_boss_stage_every_team_lost_at_is_not_picked_again_for_the_quest()
+    {
+        // 14 Dec 11:31, BlackLord65: the boss pick set stage 14 and the step-down stage 13 in turn, every 13 s, with no battle.
+        var (host, fw, engine) = MakeBoss(true, (f, st) => st == 21 ? 0.3 : st == 14 ? (f == "SacredOrder" ? 0.9 : 0.8) : 0.95);
+        fw.AllTeamsLostFrom = 14;
+        await engine.RunAsync(once: false, Limit());
+        Assert.Equal(1, fw.Calls.Count(c => c == "all-tried SacredOrder 14"));
+        Assert.True(fw.Calls.Count(c => c.StartsWith("all-tried", StringComparison.Ordinal)) <= 2, string.Join(" | ", fw.Calls));
+        Assert.Contains(fw.Calls, c => c.StartsWith("fight", StringComparison.Ordinal));
+        Assert.Contains(host.Events, e => e.Kind == "quest" && e.Text.StartsWith("SacredOrder: the quest's boss at stage 14 lost", StringComparison.Ordinal));
+    }
+
+    [Fact]
     public async Task Without_a_boss_quest_the_normal_choice_is_played_and_no_boss_is_simulated()
     {
         var (_, fw, engine) = MakeBoss(false, (f, st) => 0.9);

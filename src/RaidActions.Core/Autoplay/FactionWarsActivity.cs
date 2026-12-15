@@ -327,7 +327,8 @@ public sealed class FactionWarsActivity(IFactionWarsGame game) : IActivity
                     }
                     return "";
                 }
-                if (outcome.Result == BattleResult.NotStarted && super && !ctx.DryRun && !outcome.Text.Contains("no team today", StringComparison.Ordinal))
+                if (outcome.Result == BattleResult.NotStarted && super && !ctx.DryRun && !outcome.Text.Contains("no team today", StringComparison.Ordinal)
+                    && !outcome.Text.Contains("team tried at stage", StringComparison.Ordinal))   // stage 1 lost by every team: done, not a normal run (15 Dec 13:10, killer8465)
                 {
                     // The keys did not pay for a Super Raid (a cost not read right): normal runs for this crypt today.
                     _noSuper.Add(c.Name);

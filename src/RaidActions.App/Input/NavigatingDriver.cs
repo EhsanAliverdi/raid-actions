@@ -396,6 +396,16 @@ public sealed partial class NavigatingDriver(LiveGame game, UnityUi ui, Plan? pl
                 left.Add("BankOverlay via Esc");
                 continue;
             }
+            // A screen with nothing read on it (15 Dec 11:31, BlackLord: HeroesInfoOverlay after a gear slot tap, "its targets: none"; three areas failed on it
+            // and the turn stopped): one real Esc, the game's own back, before giving up.
+            if (kind is null && !mine.Any(t => t.NotClickable is null) && !left.Contains($"{top} via Esc"))
+            {
+                log($"go home: {top} shows nothing to press: one Esc");
+                if (GameWindow.Find().Window is { } ew) MouseInput.SendRealEscape(ew);
+                await Task.Delay(1500, ct);
+                left.Add($"{top} via Esc");
+                continue;
+            }
             if (kind is null)
             {
                 var seen = mine.Where(t => t.NotClickable is null).Select(t => t.Name).Distinct().Take(12);
